@@ -275,6 +275,50 @@
 		return times;
 	}
 
+	// round(value, digits): the value rounded to digits decimals, on its decimal text and never on its binary double.
+	// 1.005 is stored as 1.00499999999999989…, so Math.round(1.005 * 100) / 100 gave 1; the shortest text of the
+	// double ("1.005", what an author wrote and what a response shows) gives 1.01. A half goes away from zero, as
+	// RoundingMode.HALF_UP and as number.format: round(2.5) is 3, round(-2.5) is -3, round(-1.005, 2) is -1.01.
+	// digits is a whole count (truncated), 0 when absent, negative for tens and hundreds: round(1250, -2) is 1300.
+	// A text of a decimal and a Java BigDecimal or BigInteger are rounded on all their digits, then become a number;
+	// NaN and the infinities come back as they are. Plain JavaScript, the same under Rhino and Node.
+	var DECIMAL_TEXT = /^([+-]?)(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$/;
+
+	function roundDecimal(value, digits) {
+		var places = digits === undefined || digits === null ? 0 : Number(digits);
+		places = places !== places ? 0 : places < 0 ? Math.ceil(places) : Math.floor(places);
+		var text = typeof value === "number" ? String(value) : value === undefined || value === null ? "" : String(value).trim();
+		var parts = DECIMAL_TEXT.exec(text);
+		if (!parts || (!parts[2] && !parts[3])) {
+			// not written as a decimal (true, "0x1F", a date, NaN, Infinity): the number JavaScript reads, when finite
+			var number = Number(value);
+			if (number !== number || number === Infinity || number === -Infinity) {
+				return number;
+			}
+			text = String(number);
+			parts = DECIMAL_TEXT.exec(text);
+		}
+		var whole = (parts[2] || "").replace(/^0+/, ""), fraction = parts[3] || "";
+		// the digits of the value without its point, and the count of them before the point
+		var figures = whole + fraction, point = whole.length + Number(parts[4] || 0);
+		var kept = point + places;
+		if (kept >= figures.length) {
+			// nothing to drop (1e21 at 2 decimals, an integer at 0): the value itself
+			return Number(text) || 0;
+		}
+		if (kept < 0) {
+			// below half a unit of the last place kept
+			return 0;
+		}
+		var head = figures.substring(0, kept).split(""), up = figures.charCodeAt(kept) >= 53;
+		for (var i = head.length - 1; up && i >= 0; i--) {
+			up = head[i] === "9";
+			head[i] = up ? "0" : String(Number(head[i]) + 1);
+		}
+		var rounded = Number(((up ? "1" : "") + head.join("") || "0") + "e" + (-places));
+		return rounded === 0 ? 0 : parts[1] === "-" ? -rounded : rounded;
+	}
+
 	function functionTable(functions) {
 		var table = Object.create(null);
 		Object.keys(functions).forEach(function (name) {
@@ -321,10 +365,8 @@
 			"list.length": function (value) {
 				return value === undefined || value === null ? 0 : value.length || 0;
 			},
-			round: function (value, digits) {
-				var factor = Math.pow(10, Number(digits || 0));
-				return Math.round(Number(value) * factor) / factor;
-			},
+			// The decimal as it is written, half away from zero: round(1.005, 2) is 1.01 (roundDecimal)
+			round: roundDecimal,
 			// A count of pages, a whole part: floor(total / size), ceil(total / size); % gives the remainder
 			floor: function (value) {
 				return Math.floor(Number(value));
