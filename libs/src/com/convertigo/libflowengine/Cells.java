@@ -34,7 +34,11 @@ final class Cells {
 			String integer = Long.toString((long) value);
 			return digits == 0 ? integer : integer + "." + "0".repeat(digits);
 		}
-		String text = new BigDecimal(value).setScale(digits, RoundingMode.HALF_UP).toPlainString();
+		// a fraction is rounded on the decimal text of the double, as JavaScript writes it (1.005), not on its binary
+		// expansion (1.00499999999999989...): 1.005 at 2 decimals is 1.01, as fixedDecimal in rows.js
+		BigDecimal decimal = value == Math.rint(value) ? new BigDecimal(value)
+				: new BigDecimal(ScriptRuntime.numberToString(value, 10));
+		String text = decimal.setScale(digits, RoundingMode.HALF_UP).toPlainString();
 		if (value < 0 && new BigDecimal(text).signum() == 0)
 			return "-" + text;
 		return text;

@@ -211,6 +211,22 @@
 
   var ISO=/^([0-9]{4})-([0-9]{2})-([0-9]{2})(?:T([0-9]{2}):([0-9]{2})(?::([0-9]{2})(\.[0-9]{1,3})?)?(Z|[+-][0-9]{2}:[0-9]{2})?)?$/;
   function pad(v,n) { var s=String(v);while(s.length<n)s='0'+s;return s; }
+  // A number with digits decimals, rounded on its decimal text (String(n)) and not on its binary double: 1.005 is
+  // stored as 1.00499999999999989..., so (1.005).toFixed(2) is "1.00" and fixedDecimal(1.005, 2) is "1.01" (Cells.fixed
+  // in Java). Otherwise as toFixed: a half goes away from zero, an integer and a value from 1e21 are unchanged, and a
+  // negative value rounded to zero keeps its sign ("-0.00").
+  function fixedDecimal(n, digits) {
+    if (n === Math.floor(n) || Math.abs(n) >= 1e21) return n.toFixed(digits);
+    var m = /^(-?)(\d+)(?:\.(\d+))?(?:e([+-]\d+))?$/.exec(String(n));
+    var figures = m[2] + (m[3] || ''), kept = m[2].length + Number(m[4] || 0) + digits;
+    var head = (kept > 0 ? figures.substring(0, kept) : '').split('');
+    while (head.length < kept) head.push('0');
+    var up = kept >= 0 && kept < figures.length && figures.charCodeAt(kept) >= 53;
+    for (var i = head.length - 1; up && i >= 0; i--) { up = head[i] === '9'; head[i] = up ? '0' : String(Number(head[i]) + 1); }
+    var r = (up ? '1' : '') + head.join('');
+    while (r.length <= digits) r = '0' + r;
+    return m[1] + (digits ? r.substring(0, r.length - digits) + '.' + r.substring(r.length - digits) : r);
+  }
   function dateFormatter(column) {
     var pattern=text(column.pattern,'dd/MM/yyyy','columns[].pattern'), zone=text(column.timeZone,'UTC','columns[].timeZone'), locale=text(column.locale,'fr-FR','columns[].locale');
     if(pattern==='long')pattern='EEEE d MMMM yyyy';
@@ -261,7 +277,7 @@
         if(raw===null)rendered=p.nullText;
         else if(p.date) {rendered=p.date(raw);if(rendered===null)error('ROWS_DATE_INVALID','Invalid ISO date in column '+p.key+' at row '+i+'.');}
         else if(p.type==='boolean'){if(typeof raw!=='boolean')error('ROWS_VALUE_INVALID','Boolean column '+p.key+' needs true or false at row '+i+'.');rendered=raw?p.trueText:p.falseText;}
-        else if(p.type==='number'||p.type==='integer'){var n=typeof raw==='number'?raw:typeof raw==='string'&&raw.trim()!==''?Number(raw):NaN;if(!isFinite(n))error('ROWS_VALUE_INVALID','Numeric column '+p.key+' needs a finite number at row '+i+'.');rendered=n.toFixed(p.type==='integer'?0:p.digits);}
+        else if(p.type==='number'||p.type==='integer'){var n=typeof raw==='number'?raw:typeof raw==='string'&&raw.trim()!==''?Number(raw):NaN;if(!isFinite(n))error('ROWS_VALUE_INVALID','Numeric column '+p.key+' needs a finite number at row '+i+'.');rendered=fixedDecimal(n,p.type==='integer'?0:p.digits);}
         else rendered=p.type==='json'||typeof raw==='object'?JSON.stringify(raw):String(raw);
         if(escape)rendered=rendered.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
         var cell={value:raw,text:rendered};if(numeric)cell.numeric=/^-?[0-9]+([.][0-9]+)?$/.test(raw===null?'':String(raw));put(target,p.key,cell);

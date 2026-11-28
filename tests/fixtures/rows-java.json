@@ -2226,5 +2226,86 @@
         "maxDepth": 4
       }
     }
+  },
+  {
+    "name": "fixed-decimal-as-written",
+    "operation": "formatCells",
+    "input": {
+      "rows": [
+        {
+          "a": 1.005,
+          "b": -1.005,
+          "c": 0.005,
+          "d": 2.675,
+          "e": -0.001,
+          "f": 9.995,
+          "g": "1.005",
+          "h": 2.5,
+          "i": 1e-07,
+          "j": 1.0000000000000002,
+          "k": -2.5,
+          "l": 1152921504606846976,
+          "m": 8.345
+        }
+      ],
+      "columns": [
+        {
+          "name": "a",
+          "type": "number"
+        },
+        {
+          "name": "b",
+          "type": "number"
+        },
+        {
+          "name": "c",
+          "type": "number"
+        },
+        {
+          "name": "d",
+          "type": "number"
+        },
+        {
+          "name": "e",
+          "type": "number"
+        },
+        {
+          "name": "f",
+          "type": "number"
+        },
+        {
+          "name": "g",
+          "type": "number"
+        },
+        {
+          "name": "h",
+          "type": "integer"
+        },
+        {
+          "name": "i",
+          "type": "number",
+          "decimals": 6
+        },
+        {
+          "name": "j",
+          "type": "number",
+          "decimals": 20
+        },
+        {
+          "name": "k",
+          "type": "number",
+          "decimals": 0
+        },
+        {
+          "name": "l",
+          "type": "number",
+          "decimals": 0
+        },
+        {
+          "name": "m",
+          "type": "number"
+        }
+      ]
+    }
   }
 ]
