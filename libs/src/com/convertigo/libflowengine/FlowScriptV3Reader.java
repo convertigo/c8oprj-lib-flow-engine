@@ -70,6 +70,7 @@ public final class FlowScriptV3Reader {
 		Map.entry("FLOWSCRIPT_V3_OBJECT_CONDITION", "An object literal is not a Flow if or while condition"),
 		Map.entry("FLOWSCRIPT_V3_PATTERN", "A regular expression literal is lowered to its text block only as a whole value or in an if condition"),
 		Map.entry("FLOWSCRIPT_V3_CALL_RESULT", "A field of a block call result is read before the statement only as a whole value or where a value or an if condition always evaluates it"),
+		Map.entry("FLOWSCRIPT_V3_NESTED_CALL", "A block call is the value of a property of another block only as the select of list.map"),
 		Map.entry("FLOWSCRIPT_V3_COMPUTED_WRITE", "A value under a computed key is written only on a local object or map"),
 		Map.entry("FLOWSCRIPT_V3_SPREAD", "An object spread or Object.assign({}, …) is lowered to object.merge only as the whole value of a declaration, an assignment, a return or a push")
 	);
@@ -666,6 +667,13 @@ public final class FlowScriptV3Reader {
 	private Object propertyValue(String block, String key, AstNode expression, Scope scope) {
 		if (expression instanceof FunctionCall call && isBlockCall(call) && !merge(call)) {
 			String nested = resolve(compact(raw(call.getTarget())));
+			// A block call as the value of a property is a projection block, which list.map runs for each item. Any other block
+			// receives the call itself, never its result: text.trim({ text: value.toText({ … }) }) gave "[object Object]".
+			if (compact(raw(call.getTarget())).matches("(?:Object|JSON|Date)\\.[A-Za-z_$][\\w$]*"))
+				reject("FLOWSCRIPT_V3_GLOBAL_CALL", call, "Move the global call into its own assignment or return.");
+			if (!block.equals("list.map") || !key.equals("select"))
+				reject("FLOWSCRIPT_V3_NESTED_CALL", call, "Call " + nested + " in its own statement, then pass its local: const v = " +
+					nested + "({ … }); " + block + "({ " + key + ": v, … }).");
 			var properties = new LinkedHashMap<String, Object>();
 			for (var member : ((ObjectLiteral) call.getArguments().get(0)).getElements()) {
 				var field = property(member);

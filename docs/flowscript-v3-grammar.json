@@ -739,6 +739,12 @@
       "example": "const size = input.name != \"\" && text.trim({ text: input.name }).length"
     },
     {
+      "code": "FLOWSCRIPT_V3_NESTED_CALL",
+      "construct": "a block call as the value of a property of another block call or of a thrown object, except the select of list.map (run for each item)",
+      "rewrite": "const v = value.toText({ … }) in its own statement, then text.trim({ text: v })",
+      "example": "const shelf = text.trim({ text: value.toText({ value: input.shelf, fallback: \"\" }) })"
+    },
+    {
       "code": "FLOWSCRIPT_V3_COMPUTED_WRITE",
       "construct": "a write under a computed key elsewhere than on a local object or map (result[k], a loop item, a list item, a nested field, an input), groups[k].push(v)",
       "rewrite": "const groups = {} then groups[k] = v, and result.groups = groups; groups[k] = groups[k].concat([v])",

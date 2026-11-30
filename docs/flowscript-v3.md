@@ -377,6 +377,7 @@ function Notify({ input, config, result }) {
 | a regular expression literal in a lazy place (after `&&`, `\|\|`, `??`, in a list arrow, an argument, a `while` condition) or in another form | `FLOWSCRIPT_V3_PATTERN` | `const m = text.match({ text: String(s), pattern: "p" })` before the statement, then `m.matched` |
 | `{ ...a }` or `Object.assign({}, …)` in an argument or inside an expression | `FLOWSCRIPT_V3_SPREAD` | `const merged = { ...a, k: v }` in its own statement, then `merged` |
 | a field of a block call result read in a lazy place (after `&&`, `\|\|`, `??`, in an argument, a list arrow, a `while` condition, the list of a `for…of`) | `FLOWSCRIPT_V3_CALL_RESULT` | `const r = block({ … })` in its own statement, then `r.field` |
+| a block call as the value of a property of another block call or of a thrown object (`text.trim({ text: value.toText({ … }) })`), except the `select` of `list.map`, which runs it for each item | `FLOWSCRIPT_V3_NESTED_CALL` | `const v = value.toText({ … })` in its own statement, then `text.trim({ text: v })` |
 
 ```flowscript refused=FLOWSCRIPT_V3_BREAK id=refused-break
 const _flow = { sourceVersion: 3, inputs: { items: { type: "array" } } }

@@ -90,6 +90,7 @@
 				FLOWSCRIPT_V3_OBJECT_CONDITION: "An object literal is not a Flow if or while condition",
 				FLOWSCRIPT_V3_PATTERN: "A regular expression literal is lowered to its text block only as a whole value or in an if condition",
 				FLOWSCRIPT_V3_CALL_RESULT: "A field of a block call result is read before the statement only as a whole value or where a value or an if condition always evaluates it",
+				FLOWSCRIPT_V3_NESTED_CALL: "A block call is the value of a property of another block only as the select of list.map",
 				FLOWSCRIPT_V3_COMPUTED_WRITE: "A value under a computed key is written only on a local object or map",
 				FLOWSCRIPT_V3_SPREAD: "An object spread or Object.assign({}, …) is lowered to object.merge only as the whole value of a declaration, an assignment, a return or a push"
 			};
@@ -266,6 +267,16 @@
 					reject(mergeable(part) ? "FLOWSCRIPT_V3_SPREAD" : "FLOWSCRIPT_V3_GLOBAL_CALL", part, mergeable(part) ? SPREAD_HINT : ASSIGN_HINT);
 				if (k === "FunctionCall" && /^(?:Object|JSON|Date)\.[A-Za-z_$][\w$]*$/.test(raw(part.getTarget()).replace(/\s/g, ""))) reject("FLOWSCRIPT_V3_GLOBAL_CALL", part, "Move the global call into its own assignment or return.");
 				if (part !== node && readCall(part, current)) reject("FLOWSCRIPT_V3_CALL_RESULT", part, callResultHint(part, false));
+				// a block call as the value of a property of a block call or of a thrown object (propertyValue of the Java
+				// reader): only the select of list.map runs it, for each item
+				if (k === "FunctionCall" && returnedBlockCall(part) && kind(parent) === "ObjectProperty" && parent.getValue() === part) {
+					var literal = parent.getParent(), holder = literal && literal.getParent();
+					var outer = kind(holder) === "FunctionCall" && argument(holder).length === 1 && argument(holder)[0] === literal && returnedBlockCall(holder)
+						? resolved(raw(holder.getTarget()).replace(/\s/g, "")) : kind(holder) === "ThrowStatement" && holder.getExpression() === literal ? "throw" : "";
+					var field = raw(parent.getKey()).trim().replace(/^(["'])(.*)\1$/, "$2"), nested = resolved(raw(part.getTarget()).replace(/\s/g, ""));
+					if (outer && (outer !== "list.map" || field !== "select"))
+						reject("FLOWSCRIPT_V3_NESTED_CALL", part, "Call " + nested + " in its own statement, then pass its local: const v = " + nested + "({ … }); " + outer + "({ " + field + ": v, … }).");
+				}
 				if (k === "FunctionCall" && part !== node && ["filter", "map", "find", "some", "every", "toSorted", "sort"].indexOf(method(part)) >= 0) reject("FLOWSCRIPT_V3_CHAIN", part, "Split the chain into two const declarations.");
 				if (k === "FunctionNode") reject("FLOWSCRIPT_V3_FUNCTION", part, "Write the expression inline or use a project block.");
 				if (k === "RegExpLiteral") reject("FLOWSCRIPT_V3_PATTERN", part, patternHint(part));
