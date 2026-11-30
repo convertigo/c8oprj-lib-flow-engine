@@ -6221,10 +6221,11 @@
 		var targets = authoringPaletteTargets(focus, position, "inside");
 		var items = [];
 		// the candidates the query names that this node does not take (an action asked for on Events): said with where
-		// they go, instead of an empty list
+		// they go, instead of an empty list. All of them are kept until the closest five are chosen: the first five in catalog
+		// order left Text out of query "Text" (Badge, Combobox, EmptyState, Input and SearchField say text).
 		var elsewhere = [];
 		function noteElsewhere(descriptor) {
-			if (query && elsewhere.length < 5 && descriptorMatchesQuery(descriptor, query)) elsewhere.push(descriptor);
+			if (query && descriptorMatchesQuery(descriptor, query)) elsewhere.push(descriptor);
 		}
 		(descriptors || []).forEach(function (descriptor) {
 			if (sourceRecipeOccupied(descriptor, focusInfo, request)) return;
@@ -6335,6 +6336,14 @@
 			items: items
 		};
 		if (!eligibleCount && elsewhere.length) {
+			// the closest names first, then the catalog order (a stable sort), five at most
+			elsewhere = elsewhere.map(function (descriptor, index) {
+				return { descriptor: descriptor, index: index, rank: descriptorQueryRank(descriptor, query) };
+			}).sort(function (a, b) {
+				return a.rank - b.rank || a.index - b.index;
+			}).slice(0, 5).map(function (entry) {
+				return entry.descriptor;
+			});
 			result.queryElsewhere = elsewhere.map(function (descriptor) {
 				return { id: String(descriptor.id || ""), tag: String(descriptor.tag || ""), label: String(descriptor.label || descriptor.name || ""),
 					targetKinds: frontendArray(descriptor.targetKinds) };

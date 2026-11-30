@@ -64,6 +64,12 @@ try {
 	assert(onHandler.items.some(function (item) { return item.id === "flow.block.file.download"; }),
 		"the handler offers FileDownload: " + JSON.stringify(onHandler).substring(0, 400));
 	assert(onHandler.queryElsewhere === undefined && onHandler.hint === undefined, "no hint when the palette answers");
+	// The closest names come first: query "Text" on the Svelte builder answered Badge, Combobox, EmptyState, Input and
+	// SearchField, the first five in catalog order whose label or description says text, and not Text (Tigo test of 30/11).
+	var builder = findNode(tree, function (node) { return node.kind === "frontendBuilder"; });
+	var text = JSON.parse(engine.authoringPalette(JSON.stringify(Object.assign({}, request, { focusPath: builder.path, query: "Text" }))));
+	assert(text.eligibleCount === 0 && text.queryElsewhere && text.queryElsewhere.length <= 5 && text.queryElsewhere[0].tag === "Text" &&
+		/^Text /.test(text.hint || ""), "query Text names the Text component first: " + JSON.stringify(text.queryElsewhere) + " " + text.hint);
 	var nothing = JSON.parse(engine.authoringPalette(JSON.stringify(Object.assign({}, request, { focusPath: events.path, query: "NoSuchThingAnywhere" }))));
 	assert(nothing.eligibleCount === 0 && nothing.queryElsewhere === undefined, "a query that names nothing has no elsewhere");
 
