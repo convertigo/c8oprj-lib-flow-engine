@@ -69,14 +69,16 @@
 		return dataValue(current);
 	}
 
-	function comparableValue(value) {
+	// The number of a numeric text, or null. <, <=, > and >= compare two numeric texts as numbers (inputs often arrive as
+	// text); any other pair compares as in JavaScript: "a" > "9" compares two texts and is true, "a" > 9 is false.
+	function numericText(value) {
 		if (typeof value === "string" && value.trim() !== "") {
 			var number = Number(value);
 			if (!isNaN(number)) {
 				return number;
 			}
 		}
-		return value;
+		return null;
 	}
 
 	// FlowScript is written as JavaScript: === and !== keep strict equality, so a 0, false
@@ -1137,8 +1139,11 @@
 		}
 		function parseComparison() {
 			return binary(parseAdd, [">", ">=", "<", "<="], function (left, op, right) {
-				left = comparableValue(left);
-				right = comparableValue(right);
+				var leftNumber = numericText(left), rightNumber = numericText(right);
+				if (leftNumber !== null && rightNumber !== null) {
+					left = leftNumber;
+					right = rightNumber;
+				}
 				if (op === ">") {
 					return left > right;
 				}
