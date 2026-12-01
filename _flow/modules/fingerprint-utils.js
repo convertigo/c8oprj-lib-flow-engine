@@ -10,14 +10,18 @@
 		return files;
 	}
 
+	// The version of a file, a key of the caches, by its absolute path: a canonical path cost a millisecond per file on
+	// Windows (a native call per path component), 73 % of the creation of a runtime there (50 s). The same file reached
+	// through another path is only a cache miss.
 	function fileFingerprint(file, env) {
 		if (!file) {
 			return "null";
 		}
+		var path = String(file.getAbsolutePath());
 		if (!file.exists()) {
-			return "missing:" + env.canonicalPath(file);
+			return "missing:" + path;
 		}
-		return env.canonicalPath(file) + "#" + file.lastModified() + ":" + file.length();
+		return path + "#" + file.lastModified() + ":" + file.length();
 	}
 
 	function directoryFingerprint(dir, env) {
