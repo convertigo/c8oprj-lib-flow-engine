@@ -12029,15 +12029,20 @@
 				parts.push(String(new File(version, "bin").getAbsolutePath()));
 			});
 		}
+		// On Windows a program is <name>.exe or <name>.cmd: a file without extension beside them (the sh script the Node
+		// installer adds for Git Bash) passes canExecute() but cannot be started.
+		var windows = Packages.com.twinsoft.convertigo.engine.Engine.isWindows();
+		var names = windows ? [String(name) + ".exe", String(name) + ".cmd"] : [String(name)];
 		for (var i = 0; i < parts.length; i++) {
-			var candidate = new File(parts[i], name);
-			if (candidate.isFile() && candidate.canExecute()) {
-				return String(candidate.getAbsolutePath());
+			for (var n = 0; n < names.length; n++) {
+				var candidate = new File(parts[i], names[n]);
+				if (candidate.isFile() && candidate.canExecute()) {
+					return String(candidate.getAbsolutePath());
+				}
 			}
 		}
 		if (/^(node|npm|npx)$/.test(String(name))) {
 			var ProcessUtils = Packages.com.twinsoft.convertigo.engine.util.ProcessUtils;
-			var windows = Packages.com.twinsoft.convertigo.engine.Engine.isWindows();
 			var version = String(ProcessUtils.getDefaultNodeVersion());
 			var expectedDir = ProcessUtils.getDefaultNodeDir();
 			var expectedBin = windows || expectedDir && expectedDir.getName() === "bin" ? expectedDir : new File(expectedDir, "bin");
