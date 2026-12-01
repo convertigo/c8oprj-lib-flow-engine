@@ -1,6 +1,7 @@
 // A first frontend does not wait for its dependencies. In the Studio, a runtime created (the first Flow call, the start
-// of a conversation of the Assistant) prepares the dependencies of the Svelte builder in the background, once per engine
-// and builder folder (frontendBuilderWarmup), without any call of an agent. A dev start (the bootstrap of a frontend,
+// of a conversation of the Assistant) prepares the dependencies of the Svelte builder in the background, never twice at
+// the same time, and checks them again at the next runtime once finished (frontendBuilderWarmup), without any call of an
+// agent. A dev start (the bootstrap of a frontend,
 // dev.ensure) goes on by itself from the builder dependencies to the application (generated from the sources it has,
 // its dependencies installed) and to Vite, without any page synchronized (frontendStartDevActivationWatcher). A state
 // file is replaced in one step, retried while another process holds it (replaceFile): Windows refused the copy over the
@@ -35,13 +36,26 @@ try {
 	var toolRoot = builder;
 	function frontendSvelteToolRoot() { return toolRoot; }
 	var ensured = [];
-	var done = new java.util.concurrent.CountDownLatch(1);
-	function ensureFrontendDocumentDependencies(resourceRoot) { ensured.push(String(resourceRoot)); done.countDown(); }
+	var entered = new java.util.concurrent.CountDownLatch(1);
+	var release = new java.util.concurrent.CountDownLatch(1);
+	var finished = new java.util.concurrent.CountDownLatch(2);
+	function ensureFrontendDocumentDependencies(resourceRoot) {
+		ensured.push(String(resourceRoot));
+		entered.countDown();
+		release.await(10, java.util.concurrent.TimeUnit.SECONDS);
+		finished.countDown();
+	}
 	var frontendBuilderWarmup = extract("frontendBuilderWarmup", [["Packages.com.twinsoft.convertigo.engine.Engine", "TestEngine"]]);
 	assert(frontendBuilderWarmup() === true, "a runtime created in the Studio starts the preparation");
-	assert(done.await(10, java.util.concurrent.TimeUnit.SECONDS) && ensured.length === 1 && ensured[0] === String(builder),
+	assert(entered.await(10, java.util.concurrent.TimeUnit.SECONDS) && ensured.length === 1 && ensured[0] === String(builder),
 		"the builder dependencies are prepared in the background, without any call of an agent: " + ensured);
-	assert(frontendBuilderWarmup() === false && ensured.length === 1, "once per engine and builder folder");
+	assert(frontendBuilderWarmup() === false && ensured.length === 1, "never twice at the same time");
+	release.countDown();
+	for (var wait = 0; wait < 100 && java.lang.System.getProperties().containsKey(
+		"convertigo.flow.frontendBuilderWarmup.running." + String(builder.getAbsolutePath())); wait++) java.lang.Thread.sleep(50);
+	// dependencies removed or a new version of the builder: the next runtime created checks them again
+	assert(frontendBuilderWarmup() === true, "once finished, a runtime created checks them again");
+	assert(finished.await(10, java.util.concurrent.TimeUnit.SECONDS) && ensured.length === 2, "checked again: " + ensured);
 	TestEngine.studio = false;
 	toolRoot = new File(root, "other");
 	toolRoot.mkdirs();

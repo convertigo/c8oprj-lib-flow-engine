@@ -10285,8 +10285,9 @@
 	}
 
 	// In the Studio, the dependencies of the Svelte builder are installed in the background as soon as a runtime is
-	// created (the first Flow call of the Studio, the start of a conversation of the Assistant included), once per engine
-	// and version of the builder: the first frontend (its document server, its dev mode) does not wait for them.
+	// created (the first Flow call of the Studio, the start of a conversation of the Assistant included): the first
+	// frontend (its document server, its dev mode) does not wait for them. Each runtime created checks them again (a new
+	// version of the builder, dependencies removed), never twice at the same time.
 	// @return whether a preparation was started
 	function frontendBuilderWarmup() {
 		try {
@@ -10297,11 +10298,12 @@
 			if (!resourceRoot || !new File(resourceRoot, "package.json").isFile()) {
 				return false;
 			}
-			// once per engine and builder folder, whichever runtime is created first; nothing else runs in this thread
-			// (resolving npm may install the managed Node.js): ensureFrontendDocumentDependencies returns at once when
-			// the installed dependencies match their fingerprint
-			if (Packages.java.lang.System.getProperties().putIfAbsent(
-					"convertigo.flow.frontendBuilderWarmup." + canonicalPath(resourceRoot), "started") != null) {
+			// one preparation at a time per engine and builder folder, whichever runtime is created first; nothing else
+			// runs in this thread (resolving npm may install the managed Node.js): ensureFrontendDocumentDependencies
+			// returns at once when the installed dependencies match their fingerprint
+			var properties = Packages.java.lang.System.getProperties();
+			var running = "convertigo.flow.frontendBuilderWarmup.running." + String(resourceRoot.getAbsolutePath());
+			if (properties.putIfAbsent(running, "running") != null) {
 				return false;
 			}
 			var thread = new Packages.java.lang.Thread(new JavaAdapter(Packages.java.lang.Runnable, {
@@ -10312,6 +10314,8 @@
 					} catch (e) {
 						frontendStudioLog("[Svelte frontbuilder] Background builder preparation failed: "
 							+ String(e && e.message || e), true);
+					} finally {
+						properties.remove(running);
 					}
 				}
 			}), "Flow Svelte builder warm-up");
