@@ -9550,6 +9550,20 @@
 		}
 	}
 
+	// An install with --prefer-offline takes the package documents of the npm cache without revalidating them: a cache
+	// older than a pinned version fails (ETARGET, or ERESOLVE for a peer it cannot find). A failed install is retried
+	// once with --prefer-online, which revalidates them and still takes the packages the cache has; null for another
+	// command.
+	function frontendOnlineRetryArgs(args) {
+		var index = args.indexOf("--prefer-offline");
+		if (index < 0) {
+			return null;
+		}
+		var retry = args.slice(0);
+		retry[index] = "--prefer-online";
+		return retry;
+	}
+
 	function frontendRunCommandFor(action, npm, resourceRoot, projectRoot, projectName, modelPath, generatedRoot, generationMode) {
 		if (action === "installBuilder") {
 			return [npm, "--prefix", String(resourceRoot.getAbsolutePath()), "install", "--prefer-offline", "--no-audit", "--no-fund"];
@@ -10323,7 +10337,19 @@
 		}
 	}
 
+	// a failed install with --prefer-offline is run once more with --prefer-online (frontendOnlineRetryArgs)
 	function frontendRunProcess(args, cwd, envValues) {
+		var run = frontendRunProcessOnce(args, cwd, envValues);
+		var retryArgs = run.exitCode > 0 ? frontendOnlineRetryArgs(args) : null;
+		if (!retryArgs) {
+			return run;
+		}
+		frontendStudioLog("[Svelte frontbuilder] The install failed with --prefer-offline: retrying once with --prefer-online.");
+		var retried = frontendRunProcessOnce(retryArgs, cwd, envValues);
+		return { output: run.output + "\n" + retried.output, exitCode: retried.exitCode };
+	}
+
+	function frontendRunProcessOnce(args, cwd, envValues) {
 		var pb = new Packages.java.lang.ProcessBuilder(javaStringList(args));
 		pb.directory(cwd);
 		pb.redirectErrorStream(true);
@@ -12876,17 +12902,22 @@
 		entry.activationThread = thread;
 	}
 
-	function frontendStartDependencyPreparation(entry, args, cwd, envValues, setupRoot, fingerprint, kind) {
+	// append: a retry (frontendOnlineRetryArgs) adds to the log of the first attempt
+	function frontendStartDependencyPreparation(entry, args, cwd, envValues, setupRoot, fingerprint, kind, append) {
 		var setupLogFile = new File(entry.generatedRoot || String(setupRoot.getAbsolutePath()), kind + "-install.log");
 		setupLogFile.getParentFile().mkdirs();
 		entry.setupLogFile = String(setupLogFile.getAbsolutePath());
 		entry.setupRoot = setupRoot;
 		entry.setupFingerprint = fingerprint;
 		entry.setupKind = kind;
+		entry.setupStart = { args: args, cwd: cwd, envValues: envValues, setupRoot: setupRoot, fingerprint: fingerprint, kind: kind };
+		if (append !== true) {
+			entry.setupRetried = false;
+		}
 		var pb = new Packages.java.lang.ProcessBuilder(javaStringList(args));
 		pb.directory(cwd);
 		pb.redirectErrorStream(true);
-		pb.redirectOutput(setupLogFile);
+		pb.redirectOutput(append === true ? Packages.java.lang.ProcessBuilder.Redirect.appendTo(setupLogFile) : setupLogFile);
 		var env = pb.environment();
 		env.remove("npm_config_prefix");
 		env.remove("NPM_CONFIG_PREFIX");
@@ -13080,6 +13111,14 @@
 					" dependencies are ready." + (entry.setupKind === "app"
 						? " Starting Vite and the Studio viewer automatically."
 						: " Final application setup remains pending."));
+			} else if (entry.setupStart && entry.setupRetried !== true && frontendOnlineRetryArgs(entry.setupStart.args)) {
+				// see frontendOnlineRetryArgs; the log keeps the first attempt
+				var start = entry.setupStart;
+				entry.setupRetried = true;
+				frontendStudioLog("[Svelte dev] The install failed with --prefer-offline: retrying once with --prefer-online.");
+				frontendStartDependencyPreparation(entry, frontendOnlineRetryArgs(start.args), start.cwd, start.envValues,
+					start.setupRoot, start.fingerprint, start.kind, true);
+				frontendFinishPreparation(entry, wait);
 			} else {
 				entry.status = "failed";
 				entry.error = {

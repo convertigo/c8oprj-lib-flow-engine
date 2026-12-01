@@ -33,6 +33,8 @@ var localProductionBuildCancels = new Packages.java.util.concurrent.ConcurrentHa
 var frontendProductionBuildCancels = extract("frontendProductionBuildCancels");
 var frontendDestroyProcessTree = extract("frontendDestroyProcessTree");
 var frontendCancelProductionBuild = extract("frontendCancelProductionBuild");
+var frontendRunProcessOnce = extract("frontendRunProcessOnce");
+var frontendOnlineRetryArgs = extract("frontendOnlineRetryArgs");
 var frontendRunProcess = extract("frontendRunProcess");
 
 var key = "OverlayApp|svelte";
