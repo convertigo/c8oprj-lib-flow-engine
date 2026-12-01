@@ -2334,6 +2334,23 @@
 		}
 	}
 
+	// Replaces a file by a temporary file written beside it, in one step. File.renameTo never replaces a file on Windows,
+	// and a copy over a file another process keeps open (Vite watching the generated application) failed there with
+	// FileAlreadyExistsException: a move that replaces, retried a few times while such a process holds the file.
+	function replaceFile(temporary, file) {
+		for (var attempt = 1; ; attempt++) {
+			try {
+				ResourceFiles.move(temporary.toPath(), file.toPath(), ResourceCopyOption.REPLACE_EXISTING, ResourceCopyOption.ATOMIC_MOVE);
+				return;
+			} catch (e) {
+				if (attempt >= 5) {
+					throw e;
+				}
+				Packages.java.lang.Thread.sleep(100 * attempt);
+			}
+		}
+	}
+
 	function atomicWriteResource(file, content) {
 		var target = file.toPath();
 		var temporary = ResourceFiles.createTempFile(target.getParent(), ".flow-resource-", ".tmp");
@@ -8248,10 +8265,7 @@
 			temporary.setWritable(false, false);
 			temporary.setReadable(true, true);
 			temporary.setWritable(true, true);
-			if (!temporary.renameTo(file)) {
-				FileUtils.copyFile(temporary, file);
-				temporary["delete"]();
-			}
+			replaceFile(temporary, file);
 			file.setReadable(false, false);
 			file.setWritable(false, false);
 			file.setReadable(true, true);
@@ -10267,6 +10281,46 @@
 		};
 	}
 
+	// In the Studio, the dependencies of the Svelte builder are installed in the background as soon as a runtime is
+	// created (the first Flow call of the Studio, the start of a conversation of the Assistant included), once per engine
+	// and version of the builder: the first frontend (its document server, its dev mode) does not wait for them.
+	// @return whether a preparation was started
+	function frontendBuilderWarmup() {
+		try {
+			if (!Packages.com.twinsoft.convertigo.engine.Engine.isStudioMode()) {
+				return false;
+			}
+			var resourceRoot = frontendSvelteToolRoot(null, "src-builder/frontDocumentCli.ts");
+			if (!resourceRoot || !new File(resourceRoot, "package.json").isFile()) {
+				return false;
+			}
+			// once per engine and builder folder, whichever runtime is created first; nothing else runs in this thread
+			// (resolving npm may install the managed Node.js): ensureFrontendDocumentDependencies returns at once when
+			// the installed dependencies match their fingerprint
+			if (Packages.java.lang.System.getProperties().putIfAbsent(
+					"convertigo.flow.frontendBuilderWarmup." + canonicalPath(resourceRoot), "started") != null) {
+				return false;
+			}
+			var thread = new Packages.java.lang.Thread(new JavaAdapter(Packages.java.lang.Runnable, {
+				run: function () {
+					try {
+						ensureFrontendDocumentDependencies(resourceRoot);
+						frontendStudioLog("[Svelte frontbuilder] Builder dependencies prepared in the background.");
+					} catch (e) {
+						frontendStudioLog("[Svelte frontbuilder] Background builder preparation failed: "
+							+ String(e && e.message || e), true);
+					}
+				}
+			}), "Flow Svelte builder warm-up");
+			thread.setDaemon(true);
+			thread.setPriority(Packages.java.lang.Thread.MIN_PRIORITY);
+			thread.start();
+			return true;
+		} catch (e) {
+			return false;
+		}
+	}
+
 	function ensureFrontendDocumentDependencies(resourceRoot) {
 		var npm = frontendExecutable("npm", "authoring");
 		// packages installed in the builder folder before a local working directory was set are installed again there
@@ -11396,9 +11450,7 @@
 		var temporary = File.createTempFile("flow-svelte-production-", ".json", file.getParentFile());
 		try {
 			FileUtils.writeStringToFile(temporary, JSON.stringify(state, null, 2) + "\n", "UTF-8");
-			if (!temporary.renameTo(file)) {
-				FileUtils.copyFile(temporary, file);
-			}
+			replaceFile(temporary, file);
 		} finally {
 			temporary["delete"]();
 		}
@@ -12371,12 +12423,14 @@
 		}
 		var previousLogFile = new File(logFile.getParentFile(), "vite-dev.previous.log");
 		try {
-			if (previousLogFile.isFile()) {
-				previousLogFile["delete"]();
-			}
-			if (logFile.isFile() && !logFile.renameTo(previousLogFile)) {
-				FileUtils.copyFile(logFile, previousLogFile);
-				FileUtils.writeStringToFile(logFile, "", "UTF-8");
+			if (logFile.isFile()) {
+				try {
+					replaceFile(logFile, previousLogFile);
+				} catch (moveError) {
+					// a log the previous Vite still writes: copied, then emptied
+					FileUtils.copyFile(logFile, previousLogFile);
+					FileUtils.writeStringToFile(logFile, "", "UTF-8");
+				}
 			}
 		} catch (e) {
 			frontendStudioLog("[Svelte dev] Unable to preserve previous Vite log: " + String(e), true);
@@ -12874,8 +12928,26 @@
 		};
 	}
 
+	// The application of a dev start whose builder dependencies were just prepared: generated from the sources it has
+	// (the starter page of a bootstrap), its dependencies installed, as when the builder was ready already.
+	function frontendContinueDevWithApp(request, blocks, info, entry) {
+		try {
+			var npm = frontendExecutable("npm");
+			frontendPrepareGeneratedApp(request, blocks, info, entry, npm, frontendSvelteResourceRoot(request),
+				frontendProjectRootFile(request), frontendGeneratedRootFile(request, info),
+				{ PATH: frontendExecutablePathPrefix(npm) + String(Packages.java.lang.System.getenv("PATH") || "") });
+		} catch (e) {
+			entry.status = "failed";
+			entry.error = { message: String(e && (e.message || e) || "Background app setup failed.") };
+			frontendStudioLog("[Svelte dev] Background app setup failed: " + entry.error.message, true);
+		}
+		frontendWriteDevState(request, info, entry);
+	}
+
+	// A dev start goes on by itself up to Vite and the viewer: the builder dependencies, then the application (its
+	// dependencies installed while the first page is written), then Vite, without waiting for a page or another call.
 	function frontendStartDevActivationWatcher(request, blocks, info, entry) {
-		if (!entry || entry.setupKind !== "app" || entry.status === "failed") {
+		if (!entry || entry.status === "failed") {
 			return;
 		}
 		var Runnable = Packages.java.lang.Runnable;
@@ -12885,6 +12957,16 @@
 				try {
 					if (entry.status === "starting") {
 						frontendFinishPreparation(entry, true);
+					}
+					if (entry.setupKind !== "app" && entry.status === "prepared" && entry.cancelled !== true) {
+						frontendContinueDevWithApp(request, blocks, info, entry);
+						if (entry.status === "starting") {
+							frontendFinishPreparation(entry, true);
+						}
+					}
+					if (entry.setupKind !== "app") {
+						frontendWriteDevState(request, info, entry);
+						return;
 					}
 					frontendActivatePreparedDev(request, blocks, info, entry);
 				} catch (e) {
@@ -14782,5 +14864,6 @@
 			});
 		}
 	};
+	frontendBuilderWarmup();
 	return sharedRuntime ? Object.freeze(api) : api;
 }())
