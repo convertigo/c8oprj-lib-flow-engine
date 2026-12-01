@@ -436,7 +436,8 @@
 	function traitsCacheKey(env, extraDirs) {
 		return (env.sourceDraftsFingerprint ? env.sourceDraftsFingerprint() : "") + "\n" + traitDirs(env, extraDirs).map(function (entry) {
 			return entry.origin + ":" + traitFiles(entry.dir, env).map(function (file) {
-				return env.canonicalPath(file) + "@" + file.lastModified() + ":" + file.length();
+				// a cache key, as the version of a file (fileFingerprint): its absolute path, never its canonical path
+				return String(file.getAbsolutePath()) + "@" + file.lastModified() + ":" + file.length();
 			}).join(",");
 		}).join("\n") || "none";
 	}

@@ -6355,6 +6355,7 @@
 			applyMutationRequest: applyMutationRequest,
 			authoringTreeRequest: authoringTreeRequest,
 			authoringContractRequest: authoringContractRequest,
+			withReadOnlyMemo: withReadOnlyMemo,
 			authoringPaletteRequest: authoringPaletteRequest,
 			authoringMutateRequest: authoringMutateRequest,
 			contextMenuRequest: contextMenuRequest,

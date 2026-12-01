@@ -79,6 +79,7 @@
 		var applyMutationRequest = env.applyMutationRequest;
 		var authoringTreeRequest = env.authoringTreeRequest || describeTreeRequest;
 		var authoringContractRequest = env.authoringContractRequest || function () { return { ok: true, items: [] }; };
+		var withReadOnlyMemo = env.withReadOnlyMemo || function (callback) { return callback(); };
 		var authoringPaletteRequest = env.authoringPaletteRequest || describeTreeRequest;
 		var authoringMutateRequest = env.authoringMutateRequest || applyMutationRequest;
 		var contextMenuRequest = env.contextMenuRequest || function () { return { ok: true, items: [] }; };
@@ -2328,11 +2329,16 @@
 					});
 				});
 			};
+			// A read, as a palette is: the catalogs, icons and resources it walks are canonicalized once in the call
+			// (withReadOnlyMemo), not at each lookup; the first code-get of a frontend spent 61 % of its time there on
+			// Windows (pulse, 01/12). Nothing is kept beyond the call: the checks of links stay fresh.
 			ctx.authoringContractSource = function (args) {
 				args = args || {};
 				return withProjectDir(args.projectDir, function () {
 					return withActiveRequest(args, function () {
-						return authoringContractRequest(args, loadBlocks());
+						return withReadOnlyMemo(function () {
+							return authoringContractRequest(args, loadBlocks());
+						});
 					});
 				});
 			};
