@@ -145,7 +145,7 @@ try {
 
 	var commands = frontendBuilderLocalInstallCommands("npm", resourceRoot, prefix, leftOut);
 	assertEqual(commands.map(function (command) { return [command.args, String(command.cwd.getPath())]; }), [
-		[["npm", "--prefix", String(prefix.getAbsolutePath()), "install", "--prefer-offline", "--no-audit", "--no-fund"], String(prefix.getPath())],
+		[["npm", "--prefix", String(prefix.getAbsolutePath()), "install", "--prefer-offline", "--no-audit", "--no-fund", "--no-save"], String(prefix.getPath())],
 		[["npm", "--prefix", String(resourceRoot.getAbsolutePath()), "run", "postinstall"], String(resourceRoot.getPath())],
 		[["npm", "--prefix", String(resourceRoot.getAbsolutePath()), "run", "prepare"], String(resourceRoot.getPath())]
 	], "npm installs the packages locally, then the scripts of the builder package run in its folder");

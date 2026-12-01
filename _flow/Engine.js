@@ -9583,7 +9583,9 @@
 
 	function frontendRunCommandFor(action, npm, resourceRoot, projectRoot, projectName, modelPath, generatedRoot, generationMode) {
 		if (action === "installBuilder") {
-			return [npm, "--prefix", String(resourceRoot.getAbsolutePath()), "install", "--prefer-offline", "--no-audit", "--no-fund"];
+			// --no-save: npm installs from the lockfile of the builder without writing it again (an npm of another version
+			// rewrote it, and the clone of the library in the Studio showed it modified)
+			return [npm, "--prefix", String(resourceRoot.getAbsolutePath()), "install", "--prefer-offline", "--no-audit", "--no-fund", "--no-save"];
 		}
 		if (action === "generate") {
 			return frontendTsxCommand(resourceRoot, "src-builder/cli.ts",

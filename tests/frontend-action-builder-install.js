@@ -31,7 +31,7 @@ assertEqual(frontendActionSteps("build"), ["installBuilder", "generate", "instal
 assertEqual(frontendActionSteps("install"), ["installBuilder", "generate", "installApp"],
 	"install must keep the complete bootstrap sequence");
 assertEqual(frontendRunCommandFor("installBuilder", "npm", mockFile("/builder")),
-	["npm", "--prefix", "/builder", "install", "--prefer-offline", "--no-audit", "--no-fund"],
+	["npm", "--prefix", "/builder", "install", "--prefer-offline", "--no-audit", "--no-fund", "--no-save"],
 	"builder install must prefer the local npm cache and skip non-authoring network work");
 assertEqual(frontendRunCommandFor("installApp", "npm", null, null, null, null, mockFile("/app")),
 	["npm", "--prefix", "/app", "install", "--prefer-offline", "--no-audit", "--no-fund"],
