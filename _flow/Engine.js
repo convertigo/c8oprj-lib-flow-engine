@@ -1931,7 +1931,10 @@
 			raise("MISSING_ENGINE_MODULE", "Flow engine module not found: " + file.getAbsolutePath());
 		}
 		var cache = runtimeState.caches.engineModules;
-		var key = canonicalPath(file);
+		// The key of a module is its absolute path, like the version of a file (fileFingerprint): outside a memoized call,
+		// each access to a module canonicalized its path, a native call per path component on Windows (15 of the 26
+		// samples of a runtime creation on pulse, after the file versions).
+		var key = String(file.getAbsolutePath());
 		var fingerprint = fileFingerprint(file);
 		var cached = readRuntimeMapCache(cache, key, fingerprint);
 		if (cached) {

@@ -22,4 +22,10 @@ try {
 } finally {
 	FileUtils.deleteDirectory(root);
 }
+// The cache key of an engine module, read at each access to a module outside a memoized call, is its absolute path too.
+var engineSource = String(FileUtils.readFileToString(new File(engineDir, "Engine.js"), "UTF-8"));
+var start = engineSource.indexOf("\n\tfunction loadEngineModuleUnshared(");
+var loader = engineSource.substring(start, engineSource.indexOf("\n\t}\n", start));
+assert(start >= 0 && loader.indexOf("var key = String(file.getAbsolutePath());") >= 0, "a module is cached by its absolute path");
+assert(loader.indexOf("canonicalPath(") < 0, "a module access canonicalizes no path");
 print("file-fingerprint-absolute OK (" + count + " checks)");
