@@ -20,8 +20,11 @@ function (input) {
     if(withTime){s+="T"+pad(x.getUTCHours(),2)+":"+pad(x.getUTCMinutes(),2)+":"+pad(x.getUTCSeconds(),2);if(x.getUTCMilliseconds())s+="."+pad(x.getUTCMilliseconds(),3);}
     return s;
   }
+  // in a page, an empty timeZone is the zone of the browser: the current hour of a clock is the hour of its viewer
+  // (the server reads config.date.timeZone, otherwise UTC)
+  function browserZone(){try{return new Intl.DateTimeFormat().resolvedOptions().timeZone||"UTC";}catch(e){return "UTC";}}
   function zone(input){
-    var z=input.timeZone||"UTC";
+    var z=input.timeZone||browserZone();
     try{new Intl.DateTimeFormat("en-US",{timeZone:z}).format(0);return z;}
     catch(e){throw {code:"DATE_TIME_ZONE_INVALID",message:"Use a valid IANA timeZone such as Europe/Paris or UTC."};}
   }

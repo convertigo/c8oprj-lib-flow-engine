@@ -8,7 +8,7 @@ const _meta = {
   ],
   "effects": [],
   "icon": "mdi:calendar-clock-outline",
-  "longDescription": "date.format({value:'2026-03-15',pattern:'dd/MM/yyyy',locale:'fr-FR'}) -> '15/03/2026'; pattern:'long' -> 'dimanche 15 mars 2026'. Patterns support yyyy, M/MM/MMM/MMMM, d/dd, EEE/EEEE, H/HH, m/mm, s/ss, punctuation and single-quoted literals. Invalid text/pattern returns fallback. For exact portable text set pattern, locale and the same timeZone. Without pattern, existing browser Intl locale/options behavior is unchanged.",
+  "longDescription": "date.format({value:'2026-03-15',pattern:'dd/MM/yyyy',locale:'fr-FR'}) -> '15/03/2026'; pattern:'long' -> 'dimanche 15 mars 2026'. Patterns support yyyy, M/MM/MMM/MMMM, d/dd, EEE/EEEE, H/HH, m/mm, s/ss, punctuation and single-quoted literals. Invalid text/pattern returns fallback. For exact portable text set pattern, locale and the same timeZone; without one, a page formats in the zone of the browser. Without pattern, existing browser Intl locale/options behavior is unchanged.",
   "description": "Formats ISO dates/date-times on both runtimes. pattern=dd/MM/yyyy or long gives deterministic text; the existing browser locale/options mode is unchanged.",
   "summary": "format {{value}}",
   "tags": [
@@ -68,7 +68,7 @@ const _meta = {
       "kind": "value",
       "type": "string",
       "label": "Time zone",
-      "description": "IANA zone. Empty reads config.date.timeZone on the server, otherwise UTC; pass the same setting to a page.",
+      "description": "IANA zone. Empty reads config.date.timeZone on the server, otherwise UTC; in a page, the zone of the browser.",
       "default": ""
     }
   },
