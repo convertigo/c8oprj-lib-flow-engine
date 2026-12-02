@@ -3734,6 +3734,9 @@
 	// {{out}} reads the output path of the node, which an assignment sets
 	function nodeSummary(block, catalog, node, id, blockName) {
 		var props = node && node.props && typeof node.props === "object" ? node.props : {};
+		// const rows = [] whose item type FlowScript v3 cannot prove (decision of 02/12): a list of untyped items
+		if (node && node.__flowScriptUntypedList && typeof props.path === "string")
+			return summaryText(props.path.replace(/^local\./, "") + " = list (untyped items)");
 		var declared = catalog ? catalog.summary : null;
 		var templates = Object.prototype.toString.call(declared) === "[object Array]" ? declared
 			: typeof declared === "string" && declared ? [declared] : [];

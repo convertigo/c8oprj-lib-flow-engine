@@ -65,7 +65,12 @@ refuses('reserved', '  let flow = 1', 'FLOWSCRIPT_V3_RESERVED_NAME', 3);
 refuses('shadow', '  let x = 1\n  if (true) { let x = 2 }', 'FLOWSCRIPT_V3_SHADOWING', 4);
 refuses('scope', '  if (true) { let x = 1 }\n  return { x }', 'FLOWSCRIPT_V3_OUT_OF_SCOPE', 4);
 refuses('mixed result', '  result.x = 1\n  return { x: 2 }', 'FLOWSCRIPT_V3_RESULT_MIXED', 4);
-refuses('untyped list', '  const rows = []\n  rows.push(input.items)', 'FLOWSCRIPT_V3_UNTYPED_LIST', 4);
+// an unproven list is a JavaScript list now (decision of 02/12): the Java reader reads it, the frozen bridge still refuses it
+(function () {
+	var read = JSON.parse(String(Packages.com.convertigo.libflowengine.FlowScriptV3Reader.read(source('  const rows = []\n  rows.push(input.items)\n  return { rows }'), null)));
+	check(!read.diagnostics.length && read.definition.nodes[0].__flowScriptUntypedList && read.definition.nodes[0].__flowScriptUntypedList.line === 4,
+		'untyped list (Java reader): ' + JSON.stringify(read).substring(0, 1000));
+}());
 refuses('return in loop', '  for (const item of input.items) { return { item } }', 'FLOWSCRIPT_V3_RETURN_IN_LOOP', 3);
 refuses('for form', '  for (let i = 0; i < 3; i += 2) { result.x = i }', 'FLOWSCRIPT_V3_FOR_FORM', 3);
 refuses('finally', '  try { result.x = 1 } catch (e) {} finally { result.x = 2 }', 'FLOWSCRIPT_V3_FINALLY', 3);
@@ -114,15 +119,26 @@ var helperValidation = api('flowSourceValidate', { name: 'Example', code: helper
 check(!(helperValidation.diagnostics || []).some(function (diagnostic) { return diagnostic.code === 'FLOWSCRIPT_INPUT_NOT_DECLARED' && (diagnostic.missingInputs || []).indexOf('rows') >= 0; }),
 	'helper parameter is not a Flow input: ' + JSON.stringify(helperValidation).substring(0, 1000));
 refuses('nested helper', '  function inner({ rows }) { return rows }', 'FLOWSCRIPT_V3_FUNCTION', 3);
-// a helper before the Flow function: refused with the order to write, by both readers (L15F, 20/11)
+// a helper before the Flow function: read as in JavaScript, where a function declaration may stand before or after its use.
+// The Flow function is the one that reads { input, config, result } (decision of 02/12); the frozen bridge still refuses it.
 (function () {
-	var code = 'const _flow = { sourceVersion: 3 }\nfunction csvField({ value }) {\n  return value\n}\nfunction Example({ input, config, result }) {\n  return result\n}';
-	var translated = bridge.translate(code), first = translated.diagnostics[0] || {};
-	check(first.code === 'FLOWSCRIPT_V3_FUNCTION' && first.line === 2 && /Put the Flow function Example first/.test(String(first.hint)),
-		'helper before the Flow function: ' + JSON.stringify(translated));
-	var read = JSON.parse(String(Packages.com.convertigo.libflowengine.FlowScriptV3Reader.read(code, null))).diagnostics[0] || {};
-	check(read.code === first.code && read.line === first.line && read.hint === first.hint && read.message === first.message,
-		'helper before the Flow function (Java reader): ' + JSON.stringify(read) + ' instead of ' + JSON.stringify(first));
+	var code = 'const _flow = { sourceVersion: 3 }\nfunction double({ value }) {\n  return value * 2\n}\nfunction Example({ input, config, result }) {\n' +
+		'  const twice = double({ value: input.items.length })\n  return { twice }\n}';
+	var read = JSON.parse(String(Packages.com.convertigo.libflowengine.FlowScriptV3Reader.read(code, null)));
+	check(!read.diagnostics.length && read.definition.helpers.length === 1 && read.definition.helpers[0].name === 'double',
+		'helper before the Flow function (Java reader): ' + JSON.stringify(read).substring(0, 1200));
+	var run = api('flowCodeRun', { name: 'Example', code: code, input: { items: [1, 2, 3] }, includeTrace: false });
+	check(run.ok && JSON.stringify(run.result) === JSON.stringify({ twice: 6 }), 'helper before the Flow function run: ' + JSON.stringify(run).substring(0, 1200));
+	// two functions that read the scopes of the Flow: the second one is refused where it stands
+	var twice = 'const _flow = { sourceVersion: 3 }\nfunction double({ value }) {\n  return value * 2\n}\nfunction Example({ input, config, result }) {\n  return result\n}\n' +
+		'function Other({ input, config, result }) {\n  return result\n}';
+	var refused = JSON.parse(String(Packages.com.convertigo.libflowengine.FlowScriptV3Reader.read(twice, null))).diagnostics[0] || {};
+	check(refused.code === 'FLOWSCRIPT_V3_FUNCTION' && refused.line === 8 && /in the Flow function Example only/.test(String(refused.hint)),
+		'two Flow functions: ' + JSON.stringify(refused));
+	// metadata after a function stays refused: the header comes first
+	var late = 'function Example({ input, config, result }) {\n  return result\n}\nconst _flow = { sourceVersion: 3 }';
+	var header = JSON.parse(String(Packages.com.convertigo.libflowengine.FlowScriptV3Reader.read(late, null))).diagnostics[0] || {};
+	check(header.code === 'FLOWSCRIPT_V3_FUNCTION' && header.line === 4 && /before the functions/.test(String(header.hint)), 'metadata after a function: ' + JSON.stringify(header));
 }());
 function nodeSorted(items, comparator) {
 	var script = 'const xs = JSON.parse(process.argv[1]); process.stdout.write(JSON.stringify(xs.toSorted(' + comparator + ')))';

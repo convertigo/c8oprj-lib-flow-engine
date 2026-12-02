@@ -201,15 +201,32 @@ same('untyped list of scalars', [
 ].join('\n'), { n: 2 }, { numbers: [3], texts: ['a', 'b2', null], flags: [true, false] }, /itemType: \{ type: "number" \}[\s\S]*itemType: \{ type: "string", nullable: true \}[\s\S]*itemType: \{ type: "boolean" \}/);
 cases++;
 same('untyped list without push stays a list', '  let items = []\n  items = items.concat(input.items)\n  return { items }', { items: [1, 'a'] }, { items: [1, 'a'] }, /local\.items = \[\]/);
-refuses('untyped list of unproven values', '  const rows = []\n  for (const item of input.items) {\n    rows.push(item)\n  }\n  return { rows }',
-	'FLOWSCRIPT_V3_UNTYPED_LIST', 5, 'const rows = json.array({ itemType: { type: "CHOOSE_TYPE" } })');
-refuses('untyped list partly proven', '  const rows = []\n  rows.push({ id: 1 })\n  rows.push(input.row)\n  return { rows }',
-	'FLOWSCRIPT_V3_UNTYPED_LIST', 5, 'const rows = json.array({ itemType: { type: "object", properties: { id: { type: "integer" } } } }), if the value at line 5 has that type');
-refuses('untyped list of different types', '  let rows = []\n  rows.push("a")\n  rows.push({ id: 1 })\n  return { rows }',
-	'FLOWSCRIPT_V3_UNTYPED_LIST', 5, 'let rows = json.array({ itemType: { type: "CHOOSE_TYPE" } }); the pushed values have different types');
-refuses('untyped list of computed numbers', '  const rows = []\n  for (const item of input.items) {\n    rows.push(item.price * item.quantity)\n  }\n  return { rows }',
-	'FLOWSCRIPT_V3_UNTYPED_LIST', 5, 'const rows = json.array({ itemType: { type: "number" } }), if the value at line 5 has that type');
-refuses('untyped list reassigned', '  let rows = []\n  rows.push(1)\n  rows = input.rows\n  return { rows }', 'FLOWSCRIPT_V3_UNTYPED_LIST', 5, 'json.array({ itemType: { type: "integer" } })');
+// A list whose item type is not proven is a JavaScript list (decision of 02/12): it runs as in Node, and the validation warns
+// at the first unproven value with the proposal the refusal gave.
+function untypedLikeNode(label, body, input, line, hint) {
+	var flow = likeNode(label, body, input);
+	var validation = api('flowSourceValidate', { name: 'Example', code: program(body) });
+	var warning = (validation.diagnostics || []).filter(function (d) { return d.code === 'FLOWSCRIPT_V3_UNTYPED_LIST'; })[0] || {};
+	check(warning.severity === 'warning' && warning.line === line && String(warning.hint).indexOf(hint) >= 0,
+		label + ' warning: ' + JSON.stringify(warning) + ' (expected line ' + line + ', ' + hint + ')');
+	return flow;
+}
+untypedLikeNode('untyped list of unproven values', '  const rows = []\n  for (const item of input.items) {\n    rows.push(item)\n  }\n  return { rows }',
+	{ items: [1, 'a', { b: 2 }, null] }, 5, 'const rows = json.array({ itemType: { type: "CHOOSE_TYPE" } })');
+untypedLikeNode('untyped list partly proven', '  const rows = []\n  rows.push({ id: 1 })\n  rows.push(input.row)\n  return { rows }',
+	{ row: { id: 'x' } }, 5, 'const rows = json.array({ itemType: { type: "object", properties: { id: { type: "integer" } } } }), if the value at line 5 has that type');
+untypedLikeNode('untyped list of different types', '  let rows = []\n  rows.push("a")\n  rows.push({ id: 1 })\n  return { rows }',
+	{}, 5, 'let rows = json.array({ itemType: { type: "CHOOSE_TYPE" } }); the pushed values have different types');
+untypedLikeNode('untyped list of computed numbers', '  const rows = []\n  for (const item of input.items) {\n    rows.push(item.price * item.quantity)\n  }\n  return { rows }',
+	{ items: [{ price: 2, quantity: 3 }, { price: 1.5, quantity: 2 }] }, 5, 'const rows = json.array({ itemType: { type: "number" } }), if the value at line 5 has that type');
+untypedLikeNode('untyped list reassigned', '  let rows = []\n  rows.push(1)\n  rows = input.rows\n  return { rows }', { rows: ['x', 2] }, 5, 'json.array({ itemType: { type: "integer" } })');
+// A field of its items read in the Flow: the type stays required there, with the same proposal.
+(function () {
+	// Java reader only: the frozen bridge refuses every unproven list at its first push.
+	var read = JSON.parse(String(Reader.read(program('  const rows = []\n  for (const item of input.items) {\n    rows.push(item)\n  }\n  const names = rows.map(r => r.name)\n  return { names }'), null))).diagnostics[0] || {};
+	check(read.code === 'FLOWSCRIPT_V3_UNTYPED_LIST' && read.line === 7 && /A field of the items of rows is read here/.test(String(read.hint)) &&
+		String(read.hint).indexOf('const rows = json.array({ itemType: { type: "CHOOSE_TYPE" } })') >= 0, 'untyped list with a field read: ' + JSON.stringify(read));
+}());
 
 // 5. continue in a counted for: the counter steps before the body, so continue leaves the pass as in JavaScript.
 cases++;

@@ -904,6 +904,25 @@
 		return diagnostics;
 	}
 
+	// A list declared with [] whose item type the FlowScript v3 reader cannot prove keeps items of type unknown (decision of
+	// 02/12): the Flow runs as in JavaScript, and this warning proposes the type a page or another Flow needs to read its fields.
+	function untypedListDiagnostics(definition) {
+		var diagnostics = [];
+		(function visit(value) {
+			if (Object.prototype.toString.call(value) === "[object Array]") { value.forEach(visit); return; }
+			if (!value || typeof value !== "object") return;
+			var untyped = value.__flowScriptUntypedList;
+			if (untyped && typeof untyped === "object") diagnostics.push({
+				severity: "warning", code: "FLOWSCRIPT_V3_UNTYPED_LIST", line: untyped.line,
+				message: "The items of " + String(value.props && (value.props.path || value.props.out) || "this list").replace(/^local\./, "") +
+					" have no proven type (line " + untyped.line + "): the list is kept with items of type unknown.",
+				hint: String(untyped.hint || "")
+			});
+			Object.keys(value).forEach(function (key) { if (key !== "__flowScriptUntypedList") visit(value[key]); });
+		}(definition));
+		return diagnostics;
+	}
+
 	function inputContractDiagnostics(blocks, definition, request, env, variables) {
 		request = request || {};
 		if (request.blockMode === true || request.block === true || request.skipInputContractWarnings === true) return [];
@@ -1636,6 +1655,9 @@
 			diagnostics.push(diagnostic);
 		});
 		countByListDiagnostics(definition, request, env).forEach(function (diagnostic) {
+			diagnostics.push(diagnostic);
+		});
+		untypedListDiagnostics(definition).forEach(function (diagnostic) {
 			diagnostics.push(diagnostic);
 		});
 		gatewayWritesOpenDiagnostics(definition, request, env).forEach(function (diagnostic) {

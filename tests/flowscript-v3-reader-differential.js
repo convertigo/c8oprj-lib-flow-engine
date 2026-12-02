@@ -193,6 +193,31 @@ function bridgeDefect(diagnostic) {
   if (/Unknown expression function: (?:object\.(?:keys|values)|json\.(?:parse|stringify))\b/.test(String(diagnostic.message || ''))) return 'inline global';
   return '';
 }
+// The grammar the Java reader accepts beyond the bridge since the decision of 02/12, each run against Node in
+// flowscript-v3-bench-forms.js, flowscript-v3-untyped-list.js and flowscript-v3-prototype.js:
+//   - untyped list: a list declared with [] whose item type is not proven is a JavaScript list (items of type unknown, a
+//     validation warning with the proposal); the bridge refuses it at the first unproven value. Where a field of its items
+//     is read, the Java reader still refuses it, at that read;
+//   - helper order: a helper may be declared before the Flow function; the bridge refuses it.
+function grammarChange(expectedError, actualError, direct) {
+  if (!expectedError || expectedError.code === (actualError && actualError.code) && expectedError.line === actualError.line) return '';
+  if (expectedError.code === 'FLOWSCRIPT_V3_UNTYPED_LIST') {
+    if (!direct.diagnostics.length && untypedAt(direct.definition, expectedError.line)) return 'untyped list';
+    if (actualError && actualError.code === 'FLOWSCRIPT_V3_UNTYPED_LIST' && /A field of the items of /.test(String(actualError.hint))) return 'untyped list';
+  }
+  if (expectedError.code === 'FLOWSCRIPT_V3_FUNCTION' && /first, then its helpers/.test(String(expectedError.hint)) && !direct.diagnostics.length) return 'helper order';
+  return '';
+}
+function untypedAt(definition, line) {
+  var found = false;
+  (function visit(value) {
+    if (found || !value || typeof value !== 'object') return;
+    if (Object.prototype.toString.call(value) === '[object Array]') { value.forEach(visit); return; }
+    if (value.__flowScriptUntypedList && value.__flowScriptUntypedList.line === line) { found = true; return; }
+    Object.keys(value).forEach(function (key) { visit(value[key]); });
+  }(definition));
+  return found;
+}
 var acceptedBeyondBridge = {};
 var checked=0, skipped=0, wanted=0, wantedIds=[], mismatches=[], bySource={};
 // The reading of a source by the reader and by the oracle: { problem } when they differ, { causes } when the difference
@@ -204,6 +229,8 @@ function compare(source, kind) {
   // $$out, a quoted template): it is compared with the refusal of the oracle's parser below.
   var actualError = direct.diagnostics.length && /^FLOWSCRIPT_V3_/.test(direct.diagnostics[0].code) ? direct.diagnostics[0] : null;
   if (expectedError || actualError) {
+    var grammar = grammarChange(expectedError, actualError, direct);
+    if (grammar) return { causes: [grammar] };
     if (!expectedError || !actualError || expectedError.code !== actualError.code || expectedError.line !== actualError.line)
       return { problem: 'diagnostic ' + (expectedError && expectedError.code + '/' + expectedError.line) + ' != ' + (actualError && actualError.code + '/' + actualError.line) };
     return {};

@@ -100,6 +100,8 @@ public final class FlowScriptV3Reader {
 	// A refusal of the v2 checks of a block call (an unknown slot, an assignment and $$out): raised when the whole source
 	// is read, so that a FlowScript v3 refusal, wherever it stands, comes first.
 	private Map<String, Object> deferred;
+	// The proposal of the last list declared with [] whose item type is not proven (its items are of type unknown).
+	private Map<String, Object> untypedList;
 
 	private FlowScriptV3Reader(String source, Function catalog) {
 		this.source = source == null ? "" : source;
@@ -357,12 +359,12 @@ public final class FlowScriptV3Reader {
 			return true;
 		});
 		var statements = ast.getStatements();
-		FunctionNode main = null;
+		var functions = new ArrayList<FunctionNode>();
 		var helperNodes = new ArrayList<FunctionNode>();
 		var flow = new LinkedHashMap<String, Object>();
 		for (AstNode statement : statements) {
-			if (statement instanceof FunctionNode fn) { if (main == null) main = fn; else { helperNodes.add(fn); helpers.add(fn.getName()); } continue; }
-			if (main != null) reject("FLOWSCRIPT_V3_FUNCTION", statement, "Put helpers after the Flow function.");
+			if (statement instanceof FunctionNode fn) { functions.add(fn); continue; }
+			if (!functions.isEmpty()) reject("FLOWSCRIPT_V3_FUNCTION", statement, "Put metadata and imports before the functions.");
 			if (!(statement instanceof VariableDeclaration)) reject("FLOWSCRIPT_V3_UNSUPPORTED", statement, "Put metadata and imports before the function.");
 			var declaration = (VariableDeclaration) statement;
 			for (var variable : declaration.getVariables()) {
@@ -392,10 +394,18 @@ public final class FlowScriptV3Reader {
 				else reject("FLOWSCRIPT_V3_DESTRUCTURING", target, "Use one-level named imports.");
 			}
 		}
-		if (main == null) rejectAt("FLOWSCRIPT_V3_FUNCTION", 0, "Declare one Flow function.");
-		// the Flow function is the first one: a helper declared before it would take its place (L15F, 20/11)
-		if (!readsFlowScopes(main)) for (FunctionNode helper : helperNodes)
-			if (readsFlowScopes(helper)) reject("FLOWSCRIPT_V3_FUNCTION", main, "Put the Flow function " + helper.getName() + " first, then its helpers.");
+		if (functions.isEmpty()) rejectAt("FLOWSCRIPT_V3_FUNCTION", 0, "Declare one Flow function.");
+		// The Flow function is the one that reads the scopes of the Flow ({ input, config, result }), wherever it stands: its
+		// helpers may be declared before or after it, as in JavaScript (decision of 02/12). The source keeps the order of its
+		// author; only the definition lists the helpers apart. Without such a function, the first one is the Flow function.
+		FunctionNode main = functions.get(0);
+		if (!readsFlowScopes(main)) {
+			var readers = functions.stream().filter(FlowScriptV3Reader::readsFlowScopes).toList();
+			if (readers.size() > 1) reject("FLOWSCRIPT_V3_FUNCTION", readers.get(1), "Read { input, config, result } in the Flow function " +
+				readers.get(0).getName() + " only, and pass its helpers the values they need.");
+			if (readers.size() == 1) main = readers.get(0);
+		}
+		for (FunctionNode fn : functions) if (fn != main) { helperNodes.add(fn); helpers.add(fn.getName()); }
 		var definition = map("version", 1, "helpers", new ArrayList<>(), "nodes", new ArrayList<>());
 		if (!flow.isEmpty()) { flow.put("sourceVersion", 3); definition.put("flow", flow); }
 		@SuppressWarnings("unchecked") var nodes = (List<Map<String, Object>>) definition.get("nodes");
@@ -1079,11 +1089,48 @@ public final class FlowScriptV3Reader {
 		if (refused[0] != null) {
 			var known = conflict[0] ? null : schemaOf(likely[0] != null && itemType[0] != TYPE_BOTTOM ? mergeTypes(itemType[0], likely[0]) : likely[0] != null ? likely[0] : itemType[0]);
 			String keyword = source.substring(pos(declaration), pos(declaration.getVariables().get(0).getTarget())).trim();
-			reject("FLOWSCRIPT_V3_UNTYPED_LIST", refused[0], "Declare the list with the type of every value pushed into it: " + keyword + " " + name + " = json.array({ itemType: " +
+			String proposal = "Declare the list with the type of every value pushed into it: " + keyword + " " + name + " = json.array({ itemType: " +
 				(known != null ? jsLiteral(known) : "{ type: \"CHOOSE_TYPE\" }") + " })" +
-				(conflict[0] ? "; the pushed values have different types, and a list has one item type." : known != null ? ", if the value at line " + line(pos(refused[0])) + " has that type." : "."));
+				(conflict[0] ? "; the pushed values have different types, and a list has one item type." : known != null ? ", if the value at line " + line(pos(refused[0])) + " has that type." : ".");
+			// A list whose item type is not proven stays a JavaScript list (decision of 02/12): its items are of type unknown,
+			// and the validation warns with the proposal. The type is required where a field of its items is read.
+			AstNode read = itemFieldRead(parent, declaration, name);
+			if (read != null) reject("FLOWSCRIPT_V3_UNTYPED_LIST", read, "A field of the items of " + name + " is read here, so the list needs the type of its items. " + proposal);
+			untypedList = map("line", line(pos(refused[0])), "hint", proposal);
+			return map("type", "unknown");
 		}
 		return schemaOf(itemType[0]);
+	}
+	// The first read of a field of an item of the local list name after its declaration: for (const v of name) { … v.f … },
+	// name.method(v => … v.f …) and name[i].f. A list of items of type unknown cannot give the type of such a field.
+	private AstNode itemFieldRead(AstNode parent, VariableDeclaration declaration, String name) {
+		final AstNode[] found = { null };
+		visit(parent, part -> {
+			if (found[0] != null || pos(part) < end(declaration)) return found[0] == null;
+			String item = null; AstNode body = null;
+			if (part instanceof org.mozilla.javascript.ast.ForInLoop loop && loop.isForOf() && name(unparen(loop.getIteratedObject())).equals(name)) {
+				AstNode iterator = loop.getIterator();
+				if (iterator instanceof VariableDeclaration variables && variables.getVariables().size() == 1) item = name(variables.getVariables().get(0).getTarget());
+				else item = name(iterator);
+				body = loop.getBody();
+			}
+			if (part instanceof FunctionCall call && call.getTarget() instanceof PropertyGet method && name(method.getTarget()).equals(name))
+				for (AstNode argument : call.getArguments())
+					if (argument instanceof FunctionNode callback && !callback.getParams().isEmpty()) { item = name(callback.getParams().get(0)); body = callback.getBody(); }
+			if (part instanceof PropertyGet property && unparen(property.getTarget()) instanceof org.mozilla.javascript.ast.ElementGet element
+					&& name(unparen(element.getTarget())).equals(name)) { found[0] = part; return false; }
+			if (item != null && !item.isEmpty() && body != null) {
+				final String local = item;
+				visit(body, inner -> {
+					if (found[0] != null) return false;
+					if (inner instanceof PropertyGet property && name(unparen(property.getTarget())).equals(local)) { found[0] = inner; return false; }
+					if (inner instanceof org.mozilla.javascript.ast.ElementGet element && name(unparen(element.getTarget())).equals(local)) { found[0] = inner; return false; }
+					return true;
+				});
+			}
+			return found[0] == null;
+		});
+		return found[0];
 	}
 	// For the proposal only: arithmetic gives a number, except NaN and Infinity, which no item type accepts.
 	private Map<String, Object> likelyType(AstNode input) {
@@ -1476,9 +1523,59 @@ public final class FlowScriptV3Reader {
 		String block = compact(raw(call.getTarget())), path = compact(source.substring(end(call), end(read))).replace("?.[", "[").replace("?.", ".");
 		String field = read instanceof PropertyGet property ? property.getProperty().getIdentifier() : "value";
 		if (everyPass) return "A while condition is evaluated before every pass: keep the result in a let, computed before the loop and again at the end of " +
-			"the body (let r = " + block + "({ … }); while (… r" + path + " …) { …; r = " + block + "({ … }) }).";
-		return "Call " + block + " in its own statement, then read its result from that local: const r = " + block + "({ … }); " +
-			(path.isEmpty() ? "then r where the call was." : "const " + field + " = r" + path + ".");
+			"the body (let r = " + spaced(raw(call)) + "; while (… r" + path + " …) { …; r = " + spaced(raw(call)) + " }).";
+		String exact = shortCircuitRewrite(call);
+		if (exact != null) return exact;
+		String r = freeName("r");
+		return "Call " + block + " in its own statement, then read its result from that local: const " + r + " = " + spaced(raw(call)) + "; " +
+			(path.isEmpty() ? "then " + r + " where the call was." : "const " + field + " = " + r + path + ".");
+	}
+	// The exact rewrite of a block call on the right of && or || (decision of 02/12): JavaScript calls it only when the left
+	// side lets it, so the call cannot move before the statement. It is called in an if on the left side, and its result
+	// gives the value of the whole && or ||.
+	private String shortCircuitRewrite(FunctionCall call) {
+		AstNode logical = call, inner = call;
+		while (logical.getParent() != null) {
+			AstNode parent = logical.getParent();
+			if (parent instanceof InfixExpression infix && infix.getRight() == logical && Set.of("&&", "||").contains(operator(infix))) { logical = parent; break; }
+			// a branch of ?: or the body of an arrow is evaluated on its own condition too: no single rewrite
+			if (parent instanceof org.mozilla.javascript.ast.ConditionalExpression conditional && conditional.getTestExpression() != logical) return null;
+			if (parent instanceof FunctionNode || parent instanceof org.mozilla.javascript.ast.Scope || parent instanceof org.mozilla.javascript.ast.IfStatement ||
+				parent instanceof VariableInitializer || parent instanceof org.mozilla.javascript.ast.ExpressionStatement) return null;
+			logical = parent;
+		}
+		if (!(logical instanceof InfixExpression infix)) return null;
+		boolean and = operator(infix).equals("&&");
+		String ok = freeName(and ? "ok" : "done"), r = freeName("r");
+		AstNode right = infix.getRight();
+		String rightText = spaced(source.substring(pos(right), pos(call)) + r + source.substring(end(call), end(right)));
+		String lifted = "let " + ok + " = " + spaced(raw(infix.getLeft())) + "; if (" + (and ? "" : "!") + ok + ") { const " + r + " = " + spaced(raw(call)) + "; " +
+			ok + " = " + rightText + " }";
+		AstNode statement = infix;
+		while (statement.getParent() != null && !(statement instanceof org.mozilla.javascript.ast.IfStatement) && !(statement instanceof VariableDeclaration) &&
+			!(statement instanceof org.mozilla.javascript.ast.ExpressionStatement) && !(statement instanceof org.mozilla.javascript.ast.ReturnStatement)) statement = statement.getParent();
+		// const x = a && call().f: x itself takes the value, declared with let
+		if (statement instanceof VariableDeclaration declaration && declaration.getVariables().size() == 1 &&
+				declaration.getVariables().get(0).getInitializer() == infix && declaration.getVariables().get(0).getTarget() instanceof Name target) {
+			String x = target.getIdentifier();
+			return "JavaScript calls " + compact(raw(call.getTarget())) + " only when " + spaced(raw(infix.getLeft())) + (and ? " is truthy" : " is falsy") +
+				": keep that order, write let " + x + " = " + spaced(raw(infix.getLeft())) + "; if (" + (and ? "" : "!") + x + ") { const " + r + " = " + spaced(raw(call)) + "; " +
+				x + " = " + rightText + " }.";
+		}
+		if (statement instanceof org.mozilla.javascript.ast.IfStatement test) {
+			AstNode condition = test.getCondition();
+			String then = spaced(source.substring(pos(condition), pos(infix)) + ok + source.substring(end(infix), end(condition)));
+			return "JavaScript calls " + compact(raw(call.getTarget())) + " only when " + spaced(raw(infix.getLeft())) + (and ? " is truthy" : " is falsy") +
+				": keep that order with an if before this one, " + lifted + ", then write if (" + then + ") { … }.";
+		}
+		return "JavaScript calls " + compact(raw(call.getTarget())) + " only when " + spaced(raw(infix.getLeft())) + (and ? " is truthy" : " is falsy") +
+			": keep that order with an if before this statement, " + lifted + ", then read " + ok + " where " + spaced(raw(infix)) + " was.";
+	}
+	private static String spaced(String text) { return text.replaceAll("\\s+", " ").trim(); }
+	private String freeName(String base) {
+		String name = base;
+		for (int i = 2; allNames.contains(name) || helpers.contains(name) || RESERVED.contains(name); i++) name = base + i;
+		return name;
 	}
 	// A pattern step, as the v2 reading of an assignment reads it: /p/f.test(s), s.match(/p/f), s.replace(/p/f, y),
 	// s.replaceAll(/p/g, y) or s.split(/p/f), flags among g, i, m and s. It is the text block that does the same (text.match,
@@ -1960,7 +2057,18 @@ public final class FlowScriptV3Reader {
 				String name = ((Name) target).getIdentifier(), mapped = "local." + name;
 				AstNode initial = init == null ? null : unparen(init);
 				if (initial instanceof org.mozilla.javascript.ast.ArrayLiteral array && array.getElements().isEmpty()) {
+					untypedList = null;
 					var schema = inferredList(declaration, name);
+					if (schema != null && untypedList != null) {
+						// a JavaScript list without a declared item type: an array that json.push appends to unchecked
+						assign(output, mapped, init, scope, declaration);
+						var list = output.get(output.size() - 1);
+						list.put("__flowScriptDeclare", type);
+						list.put("__flowScriptUntypedList", untypedList);
+						declare(name, type, target, scope, null).typedList = true;
+						typedLists.add(mapped);
+						continue;
+					}
 					if (schema != null) {
 						declare(name, type, target, scope, null).typedList = true;
 						typedLists.add(mapped);

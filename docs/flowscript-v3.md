@@ -52,9 +52,11 @@ function Greeting({ input, config, result }) {
 
 - `const _flow = { sourceVersion: 3, … }` holds static literals only: `inputs`, `outputs`, `config`, `tests`,
   `accessibility`, `authenticatedContextRequired`.
-- Imports come next, then the Flow function. A top-level function after it is a helper block, as in v2: one
-  object parameter, `function total({ rows }) { … }`, called `total({ rows: input.rows })`; its body follows the
-  same rules. A local function whose body is one expression is inlined (section 6). Any other function (nested, with
+- Imports come next, then the functions. The Flow function is the one that reads `{ input, config, result }` (without
+  such a function, the first one). Any other top-level function is a helper block, as in v2, declared before or after
+  the Flow function as in JavaScript; the source keeps the order of its author. A helper has one object parameter,
+  `function total({ rows }) { … }`, is called `total({ rows: input.rows })`, and its body follows the same rules. A
+  second function that reads `{ input, config, result }` is refused (`FLOWSCRIPT_V3_FUNCTION`). A local function whose body is one expression is inlined (section 6). Any other function (nested, with
   statements, a closure passed as a value) is refused (`FLOWSCRIPT_V3_FUNCTION`).
 - Semicolons are optional. The formatter writes one statement per line.
 
@@ -280,9 +282,12 @@ function Active({ input, config, result }) {
   (`FLOWSCRIPT_V3_COMPUTED_WRITE`) with the form to write: the local object, then `result.groups = groups`;
   `groups[k] = groups[k].concat([v])`.
 - `const rows = []` (or `let`) followed by `push` lowers to the `json.array` whose item type every pushed value proves
-  from its syntax (text, number and boolean literals, comparisons, `null`, object and list literals); a pushed name,
-  path, call or computed number is refused (`FLOWSCRIPT_V3_UNTYPED_LIST`) with the exact `json.array({ itemType })` to
-  write as its proposal.
+  from its syntax (text, number and boolean literals, comparisons, `null`, object and list literals). When a pushed
+  name, path, call or computed number gives no certain type, the list stays a JavaScript list: `local.rows = []`, items
+  of type unknown, run as in JavaScript, and the validation warns (`FLOWSCRIPT_V3_UNTYPED_LIST`, severity warning) with
+  the exact `json.array({ itemType })` to write as its proposal. The type is required where a field of its items is
+  read in the Flow (`for (const r of rows) { … r.name … }`, `rows.map(r => r.name)`, `rows[0].name`): the reader
+  refuses that read (`FLOWSCRIPT_V3_UNTYPED_LIST`) with the same proposal.
 <!-- /fragment -->
 
 ## 9. Global functions

@@ -66,11 +66,12 @@
       "id": "untyped-list",
       "since": "L0'",
       "construct": "const rows = [] | let rows = [], then rows.push(v)",
-      "lowering": "json.array({ itemType }) with the type every push proves from its syntax (literals, comparisons, object and list literals)",
-      "where": "otherwise FLOWSCRIPT_V3_UNTYPED_LIST with the json.array to write",
+      "lowering": "json.array({ itemType }) with the type every push proves from its syntax (literals, comparisons, object and list literals); otherwise a JavaScript list (local.rows = [], items of type unknown) with the warning FLOWSCRIPT_V3_UNTYPED_LIST and its json.array proposal",
+      "where": "a field of its items read in the Flow (for…of, a list arrow, rows[i].f): FLOWSCRIPT_V3_UNTYPED_LIST at that read, with the json.array to write",
       "examples": [
         "const rows = []\nfor (const item of input.items) {\n  rows.push({ label: item.label, size: `${item.size}`, large: item.size > 10 })\n}\nreturn { rows }",
-        "let names = []\nnames.push(\"a\")\nnames.push(null)\nif (input.reset) {\n  names = []\n}\nreturn { names }"
+        "let names = []\nnames.push(\"a\")\nnames.push(null)\nif (input.reset) {\n  names = []\n}\nreturn { names }",
+        "const rows = []\nrows.push(1)\nrows.push(\"a\")\nreturn { rows }"
       ],
       "block": "json.array"
     },
@@ -558,10 +559,11 @@
     },
     {
       "id": "helper",
-      "construct": "function helper({ a, b }) { … } after the Flow function, called helper({ a: 1 })",
+      "construct": "function helper({ a, b }) { … } before or after the Flow function (the one that reads { input, config, result }), called helper({ a: 1 })",
       "lowering": "helper block, as in v2; body under the same rules",
       "examples": [
-        "const _flow = { sourceVersion: 3 }\n\nfunction Order({ input, config, result }) {\n  const sum = total({ rows: input.rows })\n  return { sum }\n}\n\nfunction total({ rows }) {\n  let sum = 0\n  for (const row of rows) {\n    sum += row.amount\n  }\n  return sum\n}\n"
+        "const _flow = { sourceVersion: 3 }\n\nfunction Order({ input, config, result }) {\n  const sum = total({ rows: input.rows })\n  return { sum }\n}\n\nfunction total({ rows }) {\n  let sum = 0\n  for (const row of rows) {\n    sum += row.amount\n  }\n  return sum\n}\n",
+        "const _flow = { sourceVersion: 3 }\n\nfunction double({ value }) {\n  return value * 2\n}\n\nfunction Order({ input, config, result }) {\n  const twice = double({ value: input.count })\n  return { twice }\n}\n"
       ]
     }
   ],
@@ -691,9 +693,9 @@
     },
     {
       "code": "FLOWSCRIPT_V3_UNTYPED_LIST",
-      "construct": "const rows = [] then a push of no certain type, or of different types; a push into a list of no declared type",
+      "construct": "a field of the items of a list of no proven item type, read in the Flow; a push into a list of no declared type (result.rows.push)",
       "rewrite": "json.array({ itemType }) with the type of the pushed values",
-      "example": "const rows = []\nrows.push(1)\nrows.push(\"a\")"
+      "example": "const rows = []\nfor (const item of input.items) {\n  rows.push(item)\n}\nconst names = rows.map(r => r.name)\nreturn { names }"
     },
     {
       "code": "FLOWSCRIPT_V3_GLOBAL_CALL",

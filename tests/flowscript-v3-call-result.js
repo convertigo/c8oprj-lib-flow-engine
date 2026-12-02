@@ -103,21 +103,23 @@ try {
 	function refuses(label, body, line, proposal) {
 		var code = program(body), read = JSON.parse(String(Reader.read(code, null))).diagnostics[0] || {}, oracle = bridge.translate(code).diagnostics[0] || {};
 		check(read.code === "FLOWSCRIPT_V3_CALL_RESULT" && read.line === line && String(read.hint).indexOf(proposal) >= 0, label + ": " + JSON.stringify(read));
-		check(oracle.code === read.code && oracle.line === read.line && oracle.message === read.message && oracle.hint === read.hint,
+		// the frozen bridge gives the same rule; the Java reader alone writes the exact rewrite, with the arguments of the call (02/12)
+		check(oracle.code === read.code && oracle.line === read.line && oracle.message === read.message,
 			label + " (bridge): " + JSON.stringify(oracle) + " instead of " + JSON.stringify(read));
+		check(String(read.hint).indexOf("{ … })") < 0, label + ": the rewrite keeps the arguments of the call: " + read.hint);
 		var validation = api("flowSourceValidate", { name: "Example", code: code });
 		check(!validation.ok && JSON.stringify(validation).indexOf("FLOWSCRIPT_V3_CALL_RESULT") >= 0, label + " validation: " + JSON.stringify(validation).substring(0, 800));
 	}
 	refuses("lazy operand", '  const active = input.id > 0 && store.read({ id: input.id }).active\n  return { active }', 6,
-		"const r = store.read({ … }); const active = r.active.");
+		"let active = input.id > 0; if (active) { const r = store.read({ id: input.id }); active = r.active }.");
 	refuses("lazy if operand", '  if (input.id > 0 || store.read({ id: input.id }).values.active) {\n    return { ok: true }\n  }\n  return { ok: false }', 6,
-		"const r = store.read({ … }); const active = r.values.active.");
-	refuses("argument", '  const t = text.trim({ text: store.read({ id: input.id }).name })\n  return { t }', 6, "const r = store.read({ … }); const name = r.name.");
+		"let done = input.id > 0; if (!done) { const r = store.read({ id: input.id }); done = r.values.active }, then write if (done) { … }.");
+	refuses("argument", '  const t = text.trim({ text: store.read({ id: input.id }).name })\n  return { t }', 6, "const r = store.read({ id: input.id }); const name = r.name.");
 	refuses("branch of an inner ?:", '  const label = "#" + (input.id > 5 ? store.read({ id: input.id }).name : "none")\n  return { label }', 6, "const name = r.name.");
-	refuses("list arrow", '  const names = input.items.map(item => store.read({ id: item }).name)\n  return { names }', 6, "const r = store.read({ … }); const name = r.name.");
+	refuses("list arrow", '  const names = input.items.map(item => store.read({ id: item }).name)\n  return { names }', 6, "const r = store.read({ id: item }); const name = r.name.");
 	refuses("for…of list", '  let n = 0\n  for (const tag of store.read({ id: input.id }).values.tags) {\n    n++\n  }\n  return { n }', 7, "const tags = r.values.tags.");
 	refuses("while condition", '  let id = input.id\n  while (store.read({ id: id }).active) {\n    id--\n  }\n  return { id }', 7,
-		"keep the result in a let, computed before the loop and again at the end of the body (let r = store.read({ … }); while (… r.active …)");
+		"keep the result in a let, computed before the loop and again at the end of the body (let r = store.read({ id: id }); while (… r.active …)");
 
 	print("flowscript-v3-call-result: " + checks + " checks passed");
 } finally {
