@@ -282,12 +282,9 @@ function Active({ input, config, result }) {
   (`FLOWSCRIPT_V3_COMPUTED_WRITE`) with the form to write: the local object, then `result.groups = groups`;
   `groups[k] = groups[k].concat([v])`.
 - `const rows = []` (or `let`) followed by `push` lowers to the `json.array` whose item type every pushed value proves
-  from its syntax (text, number and boolean literals, comparisons, `null`, object and list literals). When a pushed
-  name, path, call or computed number gives no certain type, the list stays a JavaScript list: `local.rows = []`, items
-  of type unknown, run as in JavaScript, and the validation warns (`FLOWSCRIPT_V3_UNTYPED_LIST`, severity warning) with
-  the exact `json.array({ itemType })` to write as its proposal. The type is required where a field of its items is
-  read in the Flow (`for (const r of rows) { … r.name … }`, `rows.map(r => r.name)`, `rows[0].name`): the reader
-  refuses that read (`FLOWSCRIPT_V3_UNTYPED_LIST`) with the same proposal.
+  from its syntax (text, number and boolean literals, comparisons, `null`, object and list literals). Otherwise it
+  stays a JavaScript list and warns (`FLOWSCRIPT_V3_UNTYPED_LIST`) with the `json.array({ itemType })` to write;
+  reading a field of its items is refused.
 <!-- /fragment -->
 
 ## 9. Global functions
