@@ -1117,8 +1117,27 @@
 		return String(code || "").slice(0, Math.max(0, offset)).split(/\r\n|\r|\n/).length;
 	}
 
-	function hardCodedServiceUrlDiagnostics(code) {
+	// The texts of the _flow header, each with its count: a URL there is a default of the Flow (config, an input), the
+	// weakest layer of its configuration, which the project's FlowEngine config (engine.yaml) replaces per environment.
+	function headerTexts(meta) {
+		var out = {};
+		(function walk(value) {
+			if (value === null || value === undefined) return;
+			if (typeof value === "object" && !(value instanceof java.lang.String)) {
+				Object.keys(value).forEach(function (key) { walk(value[key]); });
+			} else {
+				var text = String(value);
+				out[text] = (out[text] || 0) + 1;
+			}
+		})(meta);
+		return out;
+	}
+
+	// A URL written in the code of a Flow is hard-coded; one of its header is not (ds2-A-flow, 10/12: the warning sent an
+	// agent to move config.usersUrl from _flow.config to engine.yaml, 8 calls for nothing).
+	function hardCodedServiceUrlDiagnostics(code, definition) {
 		var source = String(code || "");
+		var header = headerTexts(definition ? flowMetaFromDefinition(definition) : null);
 		var urlRe = /["'`](https?:\/\/[^"'`\s]+)["'`]/g;
 		var match;
 		var urls = [];
@@ -1126,6 +1145,10 @@
 		var firstOffset = -1;
 		while ((match = urlRe.exec(source)) !== null) {
 			var url = String(match[1] || "");
+			if (header[url] > 0) {
+				header[url]--;
+				continue;
+			}
 			if (!seen[url]) {
 				seen[url] = true;
 				urls.push(url);
@@ -1143,7 +1166,7 @@
 			line: lineForOffset(source, firstOffset),
 			urlCount: urls.length,
 			message: "FlowScript contains " + urls.length + " hard-coded service URL" + (urls.length > 1 ? "s" : "") + ".",
-			hint: "Move structural endpoints to project FlowEngine config, for example config.services.weather.forecastUrl. Reusable domain blocks should read shared config or accept simple typed values such as latitude, longitude, city or limit, not prebuilt URLs."
+			hint: "Read structural endpoints from config, for example config.services.weather.forecastUrl, set as a default in _flow.config or in the project's FlowEngine config. Reusable domain blocks should read shared config or accept simple typed values such as latitude, longitude, city or limit, not prebuilt URLs."
 		}];
 	}
 
@@ -1686,7 +1709,7 @@
 		loopReturnDiagnostics(definition, request, env).forEach(function (diagnostic) {
 			diagnostics.push(diagnostic);
 		});
-		hardCodedServiceUrlDiagnostics(code).forEach(function (diagnostic) {
+		hardCodedServiceUrlDiagnostics(code, definition).forEach(function (diagnostic) {
 			diagnostics.push(diagnostic);
 		});
 		if (request.blockMode !== true) methodTypeDiagnostics(activeBlocks, definition, null, env).forEach(function (diagnostic) {
