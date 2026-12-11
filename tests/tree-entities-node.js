@@ -1,0 +1,80 @@
+// The tree of a project shows its data model read only: an Entities node from _flow/data/model.yaml, an entity per
+// entry, a field per field with its type (audit 11/12, A.5). A project without model has no such node.
+var engineDir = new java.io.File(arguments.length > 0 ? arguments[0] : "_flow").getAbsoluteFile();
+var __flowEngineDir = String(engineDir.getAbsolutePath());
+var __flowProjectDir = String(java.nio.file.Files.createTempDirectory("flow-tree-entities-").toAbsolutePath());
+var files = Packages.org.apache.commons.io.FileUtils;
+var engine = eval(String(files.readFileToString(new java.io.File(engineDir, "Engine.js"), "UTF-8")));
+var checks = 0;
+function assertTrue(value, message) { checks++; if (!value) throw new Error(message); }
+function find(node, path) {
+	if (node && node.path === path) return node;
+	var children = node && node.children || [];
+	for (var i = 0; i < children.length; i++) { var found = find(children[i], path); if (found) return found; }
+	return null;
+}
+function describe() {
+	var tree = JSON.parse(engine.describeTree(JSON.stringify({ target: "engine", engineSource: "version: 1\n", includeFlowCatalog: false })));
+	assertTrue(tree.ok === true, "engine tree: " + JSON.stringify(tree).substring(0, 400));
+	return tree;
+}
+assertTrue(!find(describe(), "entities"), "no model, no Entities node");
+files.writeStringToFile(new java.io.File(__flowProjectDir, "_flow/data/model.yaml"), [
+	"version: 2", "imports: { userManager: lib_UserManager }", "entities:",
+	"  User:", "    extends: userManager.User",
+	"  Equipment:", "    label: Equipments", "    fields:", "      label: { type: string, maxLength: 120 }", "      serial: string", ""
+].join("\n"), "UTF-8");
+var tree = describe();
+var folder = find(tree, "entities");
+assertTrue(folder && folder.kind === "folder" && folder.children.length === 2, "the Entities node lists two entities: " + JSON.stringify(folder).substring(0, 400));
+var info = JSON.parse(folder.info || "{}");
+assertTrue(info.readOnly === true && info.sourceWritable === false && info.deletable === false, "read only: " + folder.info);
+assertTrue(find(tree, "entities.User").summary === "User extends userManager.User", "an imported entity says what it extends");
+var equipment = find(tree, "entities.Equipment");
+assertTrue(equipment.summary === "Equipment (Equipments)" && equipment.children.length === 2, "an entity lists its fields: " + JSON.stringify(equipment).substring(0, 400));
+assertTrue(find(tree, "entities.Equipment.fields.label").summary === "label: string" && find(tree, "entities.Equipment.fields.serial").summary === "serial: string",
+	"a field says its type");
+var refused = JSON.parse(String(engine.applyMutation(JSON.stringify({ target: "engine", engineSource: "version: 1\n",
+	mutation: { op: "replace", path: "entities.Equipment.fields.serial", value: "number" } }))));
+assertTrue(refused.ok === false && refused.error && refused.error.code === "ENTITY_MODEL_READ_ONLY",
+	"an entity is not changed through engine.yaml: " + JSON.stringify(refused).substring(0, 400));
+var authored = JSON.parse(String(engine.authoringMutate(JSON.stringify({ surface: "virtual", includeTree: false, dryRun: true,
+	engineSource: "version: 1\n", mutation: { op: "replace", __engineMutationPath: "entities.Equipment.label", value: "People" } }))));
+assertTrue(authored.ok === false && authored.error && authored.error.code === "ENTITY_MODEL_READ_ONLY",
+	"nor through an authoring mutation: " + JSON.stringify(authored).substring(0, 400));
+[["entities", "Equipment"], ".entities.Equipment", "[entities].Equipment", "/entities/Equipment"].forEach(function (path) {
+	var other = JSON.parse(String(engine.applyMutation(JSON.stringify({ target: "engine", engineSource: "version: 1\n",
+		mutation: { op: "replace", path: path, value: {} } }))));
+	assertTrue(other.ok === false && other.error.code === "ENTITY_MODEL_READ_ONLY", "path " + JSON.stringify(path) + ": " + JSON.stringify(other).substring(0, 300));
+});
+var batch = JSON.parse(String(engine.applyMutation(JSON.stringify({ target: "engine", engineSource: "version: 1\n",
+	mutation: { op: "batch", mutations: [{ op: "replace", path: "config.a", value: 1 }, { op: "replace", path: "entities.E", value: {} }] } }))));
+assertTrue(batch.ok === false && batch.error.code === "ENTITY_MODEL_READ_ONLY", "a batch: " + JSON.stringify(batch).substring(0, 300));
+var rootMerge = JSON.parse(String(engine.applyMutation(JSON.stringify({ target: "engine", engineSource: "version: 1\n",
+	mutation: { op: "merge", path: "", value: { entities: { E: {} } } } }))));
+assertTrue(rootMerge.ok === false && rootMerge.error.code === "ENTITY_MODEL_READ_ONLY", "a merge at the root: " + JSON.stringify(rootMerge).substring(0, 300));
+[{ op: "replace", value: { version: 1, entities: { E: {} } } }, { op: "renameKey", path: "config", value: "entities" }].forEach(function (mutation) {
+	var refused = JSON.parse(String(engine.applyMutation(JSON.stringify({ target: "engine", engineSource: "version: 1\nconfig:\n  a: 1\n", mutation: mutation }))));
+	assertTrue(refused.ok === false && refused.error.code === "ENTITY_MODEL_READ_ONLY", JSON.stringify(mutation) + ": " + JSON.stringify(refused).substring(0, 300));
+});
+var renamed = JSON.parse(String(engine.applyMutation(JSON.stringify({ target: "engine", engineSource: "version: 1\nconfig:\n  a: 1\n",
+	mutation: { op: "renameKey", path: "config.a", value: "entities" } }))));
+assertTrue(renamed.ok !== false, "a key of the configuration may be named entities: " + JSON.stringify(renamed).substring(0, 300));
+var authoredDot = JSON.parse(String(engine.authoringMutate(JSON.stringify({ surface: "virtual", includeTree: false, dryRun: true,
+	engineSource: "version: 1\n", mutation: { op: "replace", __engineMutationPath: "[entities].Equipment", value: {} } }))));
+assertTrue(authoredDot.ok === false && authoredDot.error.code === "ENTITY_MODEL_READ_ONLY", "an authoring path in brackets: " + JSON.stringify(authoredDot).substring(0, 300));
+var config = JSON.parse(String(engine.applyMutation(JSON.stringify({ target: "engine", engineSource: "version: 1\n",
+	mutation: { op: "replace", path: "config.entitiesLabel", value: "x" } }))));
+assertTrue(config.ok !== false, "a key of the configuration is still changed: " + JSON.stringify(config).substring(0, 300));
+
+files.writeStringToFile(new java.io.File(__flowProjectDir, "_flow/data/model.yaml"), [
+	"version: 2", "entities:", "  Item:", "    fields:", "      a.b: string", "      a_b: number", "      a-b: date", ""
+].join("\n"), "UTF-8");
+var item = find(describe(), "entities.Item");
+var ids = item.children.map(function (child) { return child.name; });
+assertTrue(ids.length === 3 && ids[0] !== ids[1] && ids[1] !== ids[2] && ids[0] !== ids[2], "three fields, three ids: " + ids);
+
+files.writeStringToFile(new java.io.File(__flowProjectDir, "_flow/data/model.yaml"), "entities:\n  Item: [\n", "UTF-8");
+var broken = find(describe(), "entities");
+assertTrue(broken && broken.kind === "error" && broken.summary.indexOf("\n") < 0, "an unreadable model gives one line: " + JSON.stringify(broken).substring(0, 400));
+print("tree-entities-node OK (" + checks + " checks)");

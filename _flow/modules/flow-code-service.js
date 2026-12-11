@@ -1177,14 +1177,27 @@
 		if (!compiled.ok) {
 			return compiled;
 		}
-		var execution = runFlowRequest(Object.assign({}, request, {
-			name: compiled.name,
-			flowName: compiled.name,
-			flowQName: compiled.qname,
-			qname: compiled.qname,
-			flowSource: compiled.validation.source,
-			definition: null
-		}), blocks);
+		// The source and the name this run used: the Studio names the line of a failed node from them
+		var ran = { name: compiled.name, code: compiled.code };
+		var execution;
+		try {
+			execution = runFlowRequest(Object.assign({}, request, {
+				name: compiled.name,
+				flowName: compiled.name,
+				flowQName: compiled.qname,
+				qname: compiled.qname,
+				flowSource: compiled.validation.source,
+				definition: null
+			}), blocks);
+		} catch (e) {
+			if (e && (typeof e === "object" || typeof e === "function")) {
+				try { Object.defineProperty(e, "__flowRunSource", { value: ran, writable: true, configurable: true, enumerable: false }); } catch (frozen) {}
+			}
+			throw e;
+		}
+		if (execution && execution.ok === false) {
+			Object.defineProperty(execution, "__flowRunSource", { value: ran, writable: true, configurable: true, enumerable: false });
+		}
 		execution.qname = compiled.qname;
 		execution.name = compiled.name;
 		execution.revision = compiled.revision;

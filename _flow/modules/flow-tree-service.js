@@ -86,6 +86,7 @@
 		var listFlowLibraries = env.listFlowLibraries;
 		var normalizeGraphBlockUses = env.normalizeGraphBlockUses;
 		var listProjectFragments = env.listProjectFragments;
+		var listProjectFlows = env.listProjectFlows || function () { return { flows: [] }; };
 		var readFragment = env.readFragment;
 		var expandFragmentNodes = env.expandFragmentNodes;
 		var blockName = env.blockName;
@@ -254,6 +255,87 @@
 			if (props[key]) props[key] = Object.assign({}, props[key], { "default": history[key] });
 		});
 		return Object.assign({}, catalog, { props: props });
+	}
+
+	// A property that names an object of the project (choices: "flows", "fragments" or "entities") gets the list of these
+	// objects as its choice editor, in both Studios: a human picks a Flow, a fragment or an entity instead of typing its
+	// exact name. The value stays the bare name, so sources do not change, and a value missing from the list (a removed
+	// Flow) is kept in it. The Pages of an application ("pages") are listed by its frontend provider, which knows them.
+	var choiceLists = {};
+	function choiceValues(source) {
+		if (Object.prototype.hasOwnProperty.call(choiceLists, source)) return choiceLists[source];
+		var values = null;
+		try {
+			if (source === "flows") {
+				// the Flows of the source view (drafts included) and the new ones still only in memory
+				var listed = listProjectFlows();
+				values = (listed.flows || []).map(function (flow) { return String(flow.name); })
+					.concat((listed.unsavedSources && listed.unsavedSources.items || []).map(function (item) {
+						return String(item.qname || "").substring(String(item.qname || "").lastIndexOf(".") + 1);
+					}));
+			}
+			else if (source === "fragments") values = (listProjectFragments().fragments || []).map(function (fragment) { return String(fragment.name); });
+			else if (source === "entities") values = projectEntityNames();
+		} catch (unreadable) {
+			values = null;
+		}
+		return choiceLists[source] = values ? values.filter(function (value, index, all) { return value && all.indexOf(value) === index; })
+			.sort(function (a, b) { var x = a.toLowerCase(), y = b.toLowerCase(); return x < y ? -1 : x > y ? 1 : a < b ? -1 : a > b ? 1 : 0; }) : null;
+	}
+
+	function projectDirFile() {
+		var dir = projectDir && projectDir();
+		return dir ? new File(String(dir)) : null;
+	}
+
+	// The entity model (_flow/data/model.yaml): null when the project has none; too large, it is not read
+	var ENTITY_MODEL_MAX_BYTES = 262144;
+	function entityModelRelativePath() {
+		return env.sourcePaths ? env.sourcePaths.path("data/model.yaml") : "_flow/data/model.yaml";
+	}
+	function entityModelFile() {
+		var root = projectDirFile();
+		var file = root && new File(root, entityModelRelativePath());
+		return file && file.isFile() ? file : null;
+	}
+	function readEntityModel(file) {
+		if (file.length() > ENTITY_MODEL_MAX_BYTES) {
+			raise("ENTITY_MODEL_TOO_LARGE", entityModelRelativePath() + " is larger than " + ENTITY_MODEL_MAX_BYTES + " bytes: it is not read here.");
+		}
+		var model = parseYamlSource(String(FileUtils.readFileToString(file, "UTF-8")), "{}");
+		return model && model.entities && typeof model.entities === "object" && !Array.isArray(model.entities) ? model.entities : {};
+	}
+
+	// Entity names are the keys of entities in the entity model
+	function projectEntityNames() {
+		var file = entityModelFile();
+		if (!file) return [];
+		try {
+			return Object.keys(readEntityModel(file));
+		} catch (e) {
+			return [];
+		}
+	}
+
+	// definitions: the resolved property definitions of one object; values: its business properties (props)
+	function withChoices(definitions, values) {
+		var out = definitions;
+		Object.keys(definitions || {}).forEach(function (key) {
+			var definition = definitions[key];
+			if (!definition || !definition.choices || definition.readOnly === true || Array.isArray(definition["enum"])) return;
+			var mode = String(definition.editorMode || "text");
+			if (mode !== "text" && mode !== "choice") return;
+			var list = choiceValues(String(definition.choices));
+			if (!list) return;
+			var name = String(definition.definitionPath || "").replace(/^props\./, "") || key;
+			var current = values && Object.prototype.hasOwnProperty.call(values, name) ? values[name] : undefined;
+			var choices = [""].concat(list);
+			if (typeof current === "string" && choices.indexOf(current) < 0) choices.push(current);
+			if (out === definitions) out = Object.assign({}, definitions);
+			// A proposed list, not a closed vocabulary: an expression, a name written later, a value outside the list stay typed.
+			out[key] = Object.assign({}, definition, { "enum": choices, editorMode: "choice", freeText: true });
+		});
+		return out;
 	}
 
 	function nodeInfo(nodeAnalysis, catalog) {
@@ -2886,7 +2968,7 @@
 			return frontendNodeInsertMutationPath(node);
 		});
 		var definitions = measureFrontendAuthoring("propertyDefinitions", function () {
-			return frontendAuthoringPropertyDefinitions(node);
+			return withChoices(frontendAuthoringPropertyDefinitions(node), node.props);
 		});
 		var order = measureFrontendAuthoring("propertyOrder", function () {
 			return frontendAuthoringPropertyOrder(node, definitions);
@@ -3662,7 +3744,7 @@
 		if (value.catalogProperty === true) {
 			definition.catalogProperty = true;
 		}
-		["mode", "targetType", "required", "editorContext"].forEach(function (key) {
+		["mode", "targetType", "required", "editorContext", "choices", "freeText"].forEach(function (key) {
 			if (value[key] !== undefined) definition[key] = normalizeTree(value[key]);
 		});
 		return resolvedPlainPropertyDefinition(definition);
@@ -3853,6 +3935,7 @@
 				}
 				});
 				var nodeInformation = mergeSourceInfo(bindNodePropertyPaths(nodeInfo(nodeAnalysis, catalog), node, catalog), sourceInfo, sourceNodePath);
+				if (nodeInformation.propertyDefinitions) nodeInformation.propertyDefinitions = withChoices(nodeInformation.propertyDefinitions, node.props);
 				if (sourceInfo && sourceInfo.debugSource && env.debugSourceTarget) nodeInformation.debugTarget = env.debugSourceTarget(sourceInfo.debugSource, sourceNodePath || nodePath, node);
 				delete nodeInformation.debugSource;
 				if (node.id && nodeInformation.sourceWritable !== false) {
@@ -4605,6 +4688,48 @@
 		});
 	}
 
+	// The entities of the data model (_flow/data/model.yaml), read only: a human sees the model, its entities and their
+	// fields, in the tree; the model is changed as a source (model.yaml). A model that cannot be read says why.
+	function addEntities(out) {
+		var file = entityModelFile();
+		if (!file) return;
+		var readOnly = compact({ readOnly: true, sourceWritable: false, deletable: false, sourceRelativePath: entityModelRelativePath() });
+		var entities;
+		try {
+			entities = readEntityModel(file);
+		} catch (e) {
+			var message = String(e && e.message || e);
+			out.push(virtualNode("entities", "error", "entities", "entities", "Entities: " + message.split(/\r?\n/)[0],
+				compact({ error: message }), readOnly, "mdi:alert-outline"));
+			return;
+		}
+		var names = Object.keys(entities);
+		if (!names.length) return;
+		var folder = virtualNode("entities", "folder", "entities", "entities", "Entities", compact({ count: names.length }), readOnly,
+			"mdi:database-search-outline");
+		names.forEach(function (name) {
+			var entity = entities[name] && typeof entities[name] === "object" ? entities[name] : {};
+			var path = "entities." + name;
+			var summary = name + (entity.label ? " (" + entity.label + ")" : "") + (entity["extends"] ? " extends " + entity["extends"] : "");
+			var entityNode = virtualNode("entity_" + name, "entity", name, path, summary, compact(entity), readOnly, "mdi:table");
+			var fields = entity.fields && typeof entity.fields === "object" && !Array.isArray(entity.fields) ? entity.fields : {};
+			var usedIds = {};
+			Object.keys(fields).forEach(function (fieldName) {
+				var field = fields[fieldName];
+				var type = typeof field === "string" ? field : String(field && field.type || "");
+				// a.b, a_b and a-b are three fields: their node ids stay distinct
+				var id = safeVirtualName("entityField", "field_" + fieldName), rank = 1;
+				while (usedIds[id + (rank > 1 ? "_" + rank : "")]) rank++;
+				id += rank > 1 ? "_" + rank : "";
+				usedIds[id] = true;
+				entityNode.children.push(virtualNode(id, "entityField", type || "field", path + ".fields." + fieldName,
+					fieldName + (type ? ": " + type : ""), compact(field), readOnly, "mdi:form-textbox"));
+			});
+			folder.children.push(entityNode);
+		});
+		out.push(folder);
+	}
+
 	function addFragments(out, blocks) {
 		var fragments = listProjectFragments().fragments;
 		if (fragments.length === 0) {
@@ -4963,6 +5088,7 @@
 				children.push(configCollection[0]);
 			}
 			if (wantsProjection("frontends")) addFrontendModels(children, engine.config, "frontends", request, blocks);
+			if (wantsProjection("entities")) addEntities(children);
 			if (wantsProjection("fragments") && request.includeFlowCatalog !== false) {
 				addFragments(children, blocks);
 			}
@@ -7924,6 +8050,7 @@
 		var idsBefore = renamesOnly ? definitionNodeIds(definition) : null;
 		var configNamesBefore = target === "engine" ? configurationNameSet(definition) : null;
 		mutations.forEach(function (mutation) {
+			if (target === "engine") refuseEntityModelMutation(mutation);
 			var value = mutation.value;
 			if (target === "flow" && value && value.block && value.__flowImplicitId === value.id && /^(append|insert)$/.test(mutation.op)) {
 				var ids=definitionNodeIds(definition), used={}, base=String(value.block).split(".").pop(), highest=0;
@@ -7987,6 +8114,29 @@
 		return out;
 	}
 
+	// The Entities node of the engine tree shows _flow/data/model.yaml, read only: a mutation does not write it into
+	// engine.yaml, whatever the form of its path (dotted, pointer, list, brackets), in a batch or at the root
+	function refuseEntityModelMutation(mutation) {
+		if (!mutation || typeof mutation !== "object") return;
+		var hasValueEntities = !!(mutation.value && typeof mutation.value === "object" && Object.prototype.hasOwnProperty.call(mutation.value, "entities"));
+		var paths = [mutation.path, mutation.from, mutation.source, mutation.to];
+		// without a path nor a node id, a mutation targets the root
+		var atRoot = paths.every(function (path) { return path === undefined || path === null; }) && !mutation.nodeId && !mutation.fromNodeId;
+		var touches = atRoot && hasValueEntities || paths.some(function (path) {
+			if (path === undefined || path === null) return false;
+			var parts = parseMutationPath(path);
+			if (parts.length && parts[0] === "") parts = parts.slice(1);
+			if (!parts.length) return hasValueEntities;
+			// a key of the root renamed entities is an entities section as well
+			return parts[0] === "entities" || mutation.op === "renameKey" && parts.length === 1 && String(mutation.value) === "entities";
+		});
+		if (touches) {
+			raise("ENTITY_MODEL_READ_ONLY", "The entities shown by the engine tree are read from _flow/data/model.yaml: they are not edited here.",
+				null, "Change the entity model in _flow/data/model.yaml.");
+		}
+		if (Object.prototype.toString.call(mutation.mutations) === "[object Array]") mutation.mutations.forEach(refuseEntityModelMutation);
+	}
+
 	function engineMutationSpec(mutation) {
 		var hasTopLevelPath = !!(mutation && mutation.__engineMutationPath);
 		var value = mutation && mutation.value !== undefined ? mutation.value : {};
@@ -8045,6 +8195,7 @@
 			if (!spec) {
 				raise("UNSUPPORTED_AUTHORING_MUTATION", "Engine authoring mutations require a palette payload with __engineMutationPath.");
 			}
+			refuseEntityModelMutation(spec);
 			applyOneMutation(definition, spec, blocks);
 			selectionMutationPath = spec.op === "remove" || spec.op === "delete" ? "" : spec.selectionMutationPath || spec.path;
 		});

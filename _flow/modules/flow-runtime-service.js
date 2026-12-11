@@ -1538,7 +1538,43 @@
 			try { return executeNode(ctx, node); } finally { if (allocation) allocation.close(); }
 		}
 
+		// An error without a node (a property of undefined in an expression) takes the innermost node it went through as
+		// its path: the error names the statement, and the Studio its line (sourceLine, Engine.js)
 		function executeNode(ctx, node) {
+			try { return executeNodeBody(ctx, node); }
+			catch (error) { markErrorPath(error, node, ctx); throw error; }
+		}
+
+		// An error that comes from a called Flow keeps the path of its node there; the call that let it through in this
+		// Flow is kept apart (hidden fields), so the Studio gives the line of the call, not the line of a namesake node.
+		function markErrorPath(error, node, ctx) {
+			if (!error || (typeof error !== "object" && typeof error !== "function")) return;
+			try {
+				// a token per execution context, not the context: a kept error does not hold the contexts it crossed
+				var token = contextToken(ctx);
+				if (!error.path) {
+					var path = nodePath(node);
+					if (path) { error.path = path; hiddenField(error, "__flowPathContext", token); }
+				} else if (!error.__flowPathContext) {
+					hiddenField(error, "__flowPathContext", token);
+				} else if (error.__flowPathContext !== token && error.__flowCallContext !== token) {
+					hiddenField(error, "__flowCallPath", nodePath(node));
+					hiddenField(error, "__flowCallContext", token);
+				}
+			} catch (frozen) {}
+		}
+
+		function contextToken(ctx) {
+			if (!ctx || typeof ctx !== "object") return ctx;
+			if (!Object.prototype.hasOwnProperty.call(ctx, "__flowErrorToken")) hiddenField(ctx, "__flowErrorToken", {});
+			return ctx.__flowErrorToken;
+		}
+
+		function hiddenField(object, name, value) {
+			Object.defineProperty(object, name, { value: value, writable: true, configurable: true, enumerable: false });
+		}
+
+		function executeNodeBody(ctx, node) {
 			if (ctx.stopped || !node || node.disabled) {
 				return undefined;
 			}

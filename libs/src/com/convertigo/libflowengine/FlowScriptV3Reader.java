@@ -342,9 +342,15 @@ public final class FlowScriptV3Reader {
 			int at = lineStarts[Math.max(0, Math.min(lineStarts.length - 1, number - 1))];
 			String text = source.substring(at, source.indexOf('\n', at) < 0 ? source.length() : source.indexOf('\n', at));
 			boolean importSyntax = text.matches("\\s*import\\b.*"), loopSyntax = text.matches(".*\\bfor\\s*\\([^)]*\\bin\\b.*");
-			rejectAt(importSyntax ? "FLOWSCRIPT_V3_IMPORT_SYNTAX" : loopSyntax ? "FLOWSCRIPT_V3_LOOP_FORM" : "FLOWSCRIPT_V3_UNSUPPORTED", at,
-				importSyntax ? "Use const { name } = flow.import(\"module\")." : loopSyntax ? "Use for (const key of Object.keys(o))." : "Use a JavaScript form from the FlowScript v3 grammar.");
-			throw new AssertionError();
+			if (importSyntax || loopSyntax) rejectAt(importSyntax ? "FLOWSCRIPT_V3_IMPORT_SYNTAX" : "FLOWSCRIPT_V3_LOOP_FORM", at,
+				importSyntax ? "Use const { name } = flow.import(\"module\")." : "Use for (const key of Object.keys(o)).");
+			// What the parser said ("missing } after function body") finds a typo; the rule of the subset alone does not
+			String said = e instanceof org.mozilla.javascript.EvaluatorException syntax && syntax.details() != null ? syntax.details().trim().replaceAll("\\.+$", "") : "";
+			if (said.isEmpty()) rejectAt("FLOWSCRIPT_V3_UNSUPPORTED", at, "Use a JavaScript form from the FlowScript v3 grammar.");
+			int line = line(at);
+			throw new Refusal(map("severity", "error", "code", "FLOWSCRIPT_V3_UNSUPPORTED", "line", line,
+				"message", "JavaScript syntax error: " + said + " (FLOWSCRIPT_V3_UNSUPPORTED at line " + line + ").",
+				"hint", "Fix the syntax at this line or before it (the parser stops where it cannot go on). JavaScript outside the FlowScript v3 grammar (async, await, class, generators) is refused too."));
 		}
 		root = ast;
 		// A function declared in a body is refused where it stands (statement), in the order of the source.

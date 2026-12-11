@@ -970,6 +970,52 @@
 		return out;
 	}
 
+	function studioRun() {
+		try { return Packages.com.twinsoft.convertigo.engine.Engine.isStudioMode() === true; } catch (standalone) { return false; }
+	}
+
+	// In the Studio, the error of a run names the FlowScript line of its node (sourceLine): the source is read again on the
+	// error only, since a run executes a plan without lines. A human goes from the error to the statement (audit 11/12).
+	// thrown: the error caught, if any. An error from a called Flow names a node of that Flow: the line is the one of the
+	// call in this Flow (__flowCallPath, flow-runtime-service). The implicit names are those of the run (its session).
+	function addSourceLine(envelope, request, thrown) {
+		try {
+			var error = envelope && envelope.ok === false && envelope.error;
+			// flowCodeRun names the source it ran (its session name, the working copy read without code)
+			var ran = thrown && thrown.__flowRunSource;
+			var source = ran ? ran.code : request && (request.flowSource !== undefined && request.flowSource !== null ? request.flowSource : request.code);
+			if (!error || !error.path || error.sourceLine !== undefined || source === undefined || source === null || !studioRun()) return envelope;
+			source = String(source);
+			if (!isFlowScriptSource(source)) return envelope;
+			var path = thrown && thrown.__flowCallPath ? String(thrown.__flowCallPath) : String(error.path);
+			var name = String(ran && ran.name || request.name || request.flowName || "Flow");
+			var definition = withProjectDir(request.projectDir, function () {
+				return parseFlowScript(loadBlocks(), source, { nameSession: name, onlyExisting: true });
+			});
+			var line = sourceLineOf(definition, path);
+			if (line > 0) {
+				error.sourceLine = line;
+				// The message of an error of the runtime itself says it too; the message of a throw of the Flow is its own
+				if (error.code === "FLOW_ENGINE_ERROR" && !/\bline \d+\b/.test(String(error.message || ""))) {
+					error.message = String(error.message || "") + " (line " + line + ")";
+				}
+			}
+		} catch (unreadable) {}
+		return envelope;
+	}
+
+	function sourceLineOf(value, path) {
+		if (!value || typeof value !== "object") return 0;
+		if (Array.isArray(value)) {
+			for (var i = 0; i < value.length; i++) { var inItem = sourceLineOf(value[i], path); if (inItem) return inItem; }
+			return 0;
+		}
+		if (value.__flowScriptLine > 0 && nodePath(value) === path) return Number(value.__flowScriptLine);
+		var keys = Object.keys(value);
+		for (var k = 0; k < keys.length; k++) { var inKey = sourceLineOf(value[keys[k]], path); if (inKey) return inKey; }
+		return 0;
+	}
+
 	// throw { code, message, status, line: 3 }: names beside the block contract go to the top of
 	// the error; the envelope's own names cannot be replaced.
 	function reservedErrorField(key) {
@@ -6764,6 +6810,7 @@
 			listFlowLibraries: listFlowLibraries,
 			normalizeGraphBlockUses: normalizeGraphBlockUses,
 			listProjectFragments: listProjectFragments,
+			listProjectFlows: listProjectFlows,
 			readFragment: readFragment,
 			expandFragmentNodes: expandFragmentNodes,
 			blockName: blockName,
@@ -7646,8 +7693,28 @@
 				sourceFileFingerprint,
 				sha256Hex(JSON.stringify(request.tagContext || {})),
 				sha256Hex(JSON.stringify(request.config || {})),
+				describeTreeChoicesStamp(),
 				describeTreeSourceFingerprintInput(request)
 			].join("\n");
+	}
+
+	// A property with choices lists objects of the project (flow.call: its Flows, fragment.use: its fragments, an entity
+	// widget: the entities of model.yaml): a Flow created since is offered without a change of the source naming it
+	// The lists proposed by the pickers come from the source view (drafts, removals, memory drafts): the stamp is
+	// computed from the same view, so a tree kept in cache is described again when one of them changes.
+	function describeTreeChoicesStamp() {
+		var root = projectDir();
+		if (!root) return "";
+		try {
+			var flows = listProjectFlows();
+			var flowNames = (flows.flows || []).map(function (flow) { return String(flow.name); })
+				.concat((flows.unsavedSources && flows.unsavedSources.items || []).map(function (item) { return String(item.qname); }));
+			var fragmentNames = (listProjectFragments().fragments || []).map(function (fragment) { return String(fragment.name); });
+			return [flowNames.sort().join(","), fragmentNames.sort().join(","),
+				String(new File(root, sourcePaths().path("data/model.yaml")).lastModified())].join("|");
+		} catch (unreadable) {
+			return "";
+		}
 	}
 
 	function describeTreeSourceFingerprintInput(request) {
@@ -14308,7 +14375,7 @@
 				return response(callback(request), operation === "run" ? "result" : "");
 			});
 		} catch (e) {
-			return response(failure(operation, e));
+			return response(operation === "flowCodeRun" ? addSourceLine(failure(operation, e), request, e) : failure(operation, e));
 		} finally {
 			if (memoized) {
 				callFingerprints.set(previousFingerprints);
@@ -14420,12 +14487,13 @@
 			var activeStarted = profileRequest ? JavaSystem.nanoTime() : 0;
 			var value = runWithActiveRequest(request, functionProfile, activeStarted);
 			if (value && value.ok === false) {
+				addSourceLine(value, request);
 				requesterError(value);
 				if (typeof context !== "undefined" && context) loadEngineModule("http-flow-failure.js").apply(request, value, context);
 			}
 			return response(value, "result", functionProfile, detach);
 		} catch (e) {
-			var failed = requesterError(failure("run", e));
+			var failed = requesterError(addSourceLine(failure("run", e), request, e));
 			if (typeof context !== "undefined" && context) loadEngineModule("http-flow-failure.js").apply(request, failed, context, e);
 			return response(failed, "", null, detach);
 		} finally { executionState().allocationProfiler = previousAllocationProfiler; }
@@ -14798,7 +14866,8 @@
 
 		flowCodeRun: function (requestJson) {
 			return projectCall("flowCodeRun", requestJson, function (request) {
-				return flowCodeRunRequest(loadBlocks(), request);
+				var ran = flowCodeRunRequest(loadBlocks(), request);
+				return ran && ran.ok === false && ran.__flowRunSource ? addSourceLine(ran, request, ran) : ran;
 			});
 		},
 

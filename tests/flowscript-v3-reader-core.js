@@ -58,6 +58,10 @@ refuses('  for (const key in input.items) { result.x = key }', 'FLOWSCRIPT_V3_LO
 refuses('  switch (input.items.length) { case 1: result.x = 1; case 2: result.x = 2; break }', 'FLOWSCRIPT_V3_SWITCH_FALLTHROUGH', 3);
 refuses('  throw new Error("failed")', 'FLOWSCRIPT_V3_ERROR_CODE_CHOICE', 3);
 refuses('  if ({ x: 1 }) { result.x = 1 }', 'FLOWSCRIPT_V3_OBJECT_CONDITION', 3);
+// A typo is refused with what the parser said, so the human finds the brace (audit 11/12, E7)
+var typo = JSON.parse(String(Reader.read('const _flow = { sourceVersion: 3 }\nfunction Example() {\n  if (input.ok) {\n    result.x = 1\n  return result\n}', null))).diagnostics[0];
+if (!typo || typo.code !== 'FLOWSCRIPT_V3_UNSUPPORTED' || !/^JavaScript syntax error: missing \} .*\(FLOWSCRIPT_V3_UNSUPPORTED at line \d+\)\.$/.test(typo.message))
+	throw new Error('Typo refusal without the parser message: ' + JSON.stringify(typo));
 var catalogProbe = JSON.parse(String(Reader.read('const _flow = { sourceVersion: 3 }\nfunction Example() { flow.while({ condition: true, $$nodes() {} }) }', function(name) { return JSON.stringify({props:{condition:{kind:'expression'}}}); })));
 if (catalogProbe.diagnostics.length || catalogProbe.definition.nodes[0].props.condition !== 'true') throw new Error('Catalog callback failed: ' + JSON.stringify(catalogProbe));
 var presentation = JSON.parse(String(Reader.read('const _flow = { sourceVersion: 3 }\nfunction Example() {\n  const kept = input.items.filter(row => row.ok)\n  for (const entry of kept) { result.value = entry }\n  result.other = text.upper({ value: input.name })\n}', null)));

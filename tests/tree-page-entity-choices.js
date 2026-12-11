@@ -1,0 +1,81 @@
+// A front property naming a Page (Navigate, LinkButton) or an entity is a choice editor in both Studios: the Pages come
+// from the frontend provider, the entities from _flow/data/model.yaml (audit 11/12, A.3). A name not written yet stays
+// in the list, so an existing source does not change.
+var engineDir = String(new java.io.File(arguments.length > 0 ? arguments[0] : "_flow").getAbsolutePath());
+var __flowEngineDir = engineDir;
+var resourceRoot = String(Packages.java.lang.System.getenv("FLOW_FRONTBUILDER_RESOURCE_ROOT") || "");
+if (!resourceRoot) throw new Error("FLOW_FRONTBUILDER_RESOURCE_ROOT is required");
+var FileUtils = Packages.org.apache.commons.io.FileUtils;
+var engine = eval(String(FileUtils.readFileToString(new java.io.File(engineDir, "Engine.js"), "UTF-8")));
+var root = java.nio.file.Files.createTempDirectory("flow-page-entity-choices-").toFile().getCanonicalFile();
+function write(relative, lines) { FileUtils.writeStringToFile(new java.io.File(root, relative), lines.join("\n") + "\n", "UTF-8"); }
+var routes = "_flow/frontbuilder/svelte/model/Choices/src/routes/";
+write(routes + "+page.flow.svelte", [
+	'<script module>export const _flow = { sourceVersion: 2, page: { id: "home", title: "Home" } };</script>',
+	'<FlowComponent $$id="home" label="Home">',
+	'  <Structure>',
+	'    <LinkButton $$id="toList" label="List" page="list" />',
+	'    <LinkButton $$id="toGone" label="Gone" page="gone" />',
+	'    <Button $$id="open" label="Open">',
+	'      <Events><OnClick $$id="openList"><Actions><Navigate $$id="goList" page="list" /></Actions></OnClick></Events>',
+	'    </Button>',
+	'    <Pick $$id="chooser" entity="Equipment" />',
+	'  </Structure>',
+	'</FlowComponent>'
+]);
+write(routes + "list/+page.flow.svelte", [
+	'<script module>export const _flow = { sourceVersion: 2, page: { id: "list", title: "List" } };</script>',
+	'<FlowComponent $$id="listPage" label="List"><Structure><Text $$id="listText" text="List" /></Structure></FlowComponent>'
+]);
+write("_flow/frontbuilder/svelte/components/Pick.flow.svelte", [
+	'<script module>',
+	'  export const _meta = {"sourceVersion": 2, "id": "pick", "kind": "widget", "runtime": "svelte", "tag": "Pick", "label": "Pick",',
+	'    "props": {"entity": {"type": "string", "choices": "entities", "default": "", "description": "Declared model entity name."}},',
+	'    "defaults": {"entity": ""}};',
+	'</script>',
+	'<script>',
+	'  let { entity = "" } = $props();',
+	'</script>',
+	'<span>{entity}</span>'
+]);
+write("_flow/data/model.yaml", ["version: 2", "entities:", "  Equipment:", "    fields: { label: { type: string } }", "  Site:", "    fields: { name: { type: string } }"]);
+var engineSource = ["version: 1", "config:", "  frontbuilder:", "    svelte:", "      target: svelte5", "      resourceRoot: " + resourceRoot,
+	"      modelPath: " + String(new java.io.File(root, routes + "+page.flow.svelte").getAbsolutePath()), ""].join("\n");
+
+var checks = 0;
+function assertTrue(value, message) { checks++; if (!value) throw new Error(message); }
+function findNode(node, id) {
+	var definition = {};
+	try { definition = node && typeof node.definition === "string" ? JSON.parse(node.definition) : node && node.definition || {}; } catch (e) {}
+	if (node && (String(node.id || "") === id || String(definition.id || "") === id)) return node;
+	var children = node && node.children || [];
+	for (var i = 0; i < children.length; i++) { var found = findNode(children[i], id); if (found) return found; }
+	return null;
+}
+function definitionOf(tree, id, name) {
+	var node = findNode(tree, id);
+	assertTrue(node, "node " + id);
+	var info = typeof node.info === "string" ? JSON.parse(node.info) : node.info || {};
+	var definitions = info.propertyDefinitions || {};
+	var key = Object.keys(definitions).filter(function (key) { return definitions[key].definitionPath === "props." + name || key === name; })[0];
+	assertTrue(key, id + "." + name + " in " + JSON.stringify(Object.keys(definitions)));
+	return definitions[key];
+}
+var tree = JSON.parse(engine.authoringTree(JSON.stringify({
+	surface: "frontend", builder: "svelte", engineSource: engineSource, projectDir: String(root.getAbsolutePath()), detail: "full"
+})));
+assertTrue(tree.ok !== false, "the front tree is described: " + JSON.stringify(tree.error || tree.diagnostics || "").substring(0, 800));
+
+var link = definitionOf(tree, "toList", "page");
+assertTrue(link.editorMode === "choice" && JSON.stringify(link["enum"]) === JSON.stringify(["", "home", "list"]),
+	"LinkButton lists the Pages: " + JSON.stringify(link));
+var gone = definitionOf(tree, "toGone", "page");
+assertTrue(link.freeText === true, "the Pages are proposed, a typed page is taken too: " + JSON.stringify(link));
+assertTrue(JSON.stringify(gone["enum"]) === JSON.stringify(["", "home", "list", "gone"]), "a Page not written yet is kept: " + JSON.stringify(gone["enum"]));
+var navigate = definitionOf(tree, "goList", "page");
+assertTrue(navigate.editorMode === "choice" && JSON.stringify(navigate["enum"]) === JSON.stringify(["", "home", "list"]),
+	"Navigate lists the Pages: " + JSON.stringify(navigate));
+var pick = definitionOf(tree, "chooser", "entity");
+assertTrue(pick.editorMode === "choice" && JSON.stringify(pick["enum"]) === JSON.stringify(["", "Equipment", "Site"]),
+	"an entity property lists the entities of model.yaml: " + JSON.stringify(pick));
+print("tree-page-entity-choices OK (" + checks + " checks)");
