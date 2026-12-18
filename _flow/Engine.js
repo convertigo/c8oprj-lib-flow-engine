@@ -7437,6 +7437,10 @@
 		var definition = projected && projected.propertyDefinitions
 			&& projected.propertyDefinitions[property];
 		if (!definition) {
+			// An engine attribute ($$out) is no property of the provider: nothing to enrich. The focused node
+			// still carries its own definitions, as an enriched one does: the picker reads them from this answer.
+			info = resolveVirtualDefinitions(info);
+			focused.info = typeof focused.info === "string" ? JSON.stringify(info) : info;
 			return tree;
 		}
 		definition = enrichedFrontendBindingDefinition(entry, definition, documentRequest);
