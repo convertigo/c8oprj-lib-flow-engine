@@ -6965,11 +6965,13 @@
 		if (Array.isArray(targetValue)) {
 			var copied = normalizeTree(transfer.value);
 			if (request.target === "flow") {
-				var allocated = {};
+				var allocated = {}, v3 = !!engine.flow && engine.flow.sourceVersion === 3;
 				function renewIds(node) {
 					if (node.id) {
 						var base = String(node.id), id = base, suffix = 2;
 						while (allocated[id] || collectNodeLocations(engine, blocks, id).length) id = base + suffix++;
+						// an implicit name (a palette value) stays one: written as a label, the v3 reader would read it back implicit
+						if (v3 && node.__flowImplicitId === base) node.__flowImplicitId = id;
 						node.id = id;
 						allocated[id] = true;
 					}
@@ -7705,6 +7707,38 @@
 		return normalizeTree(value);
 	}
 
+	// A node read from a source carries its business properties under props, and an expression as its text. Both
+	// writers accept a node handed flat (the palette value, older clients) and write the same call, but the v3 one
+	// refuses a text that reads back another definition (flowscript-v3-renderer.js, renderGuarded): a node entering a
+	// v3 definition takes the read shape, with its child nodes. A v2 definition keeps the value as given. An array
+	// under props holds business values, never nodes.
+	function insertedValue(root, parts, value, blocks) {
+		value = cloneMutationValue(value);
+		if (root.flow && root.flow.sourceVersion === 3 && parts.indexOf("props") < 0) readShapedNode(value, blocks);
+		return value;
+	}
+
+	function readShapedNode(node, blocks) {
+		if (!node || typeof node !== "object" || Array.isArray(node) || node.block === undefined) return;
+		var slots = env.flowScriptSlotNames(blocks, node), props = {};
+		// the keys the writers put among the properties of the call
+		env.flowScriptArgKeys(node, slots).forEach(function (key) {
+			if (["id", "comment", "disabled", "out"].indexOf(key) >= 0) return;
+			props[key] = node[key];
+			delete node[key];
+		});
+		node.props = Object.assign(props, node.props);
+		Object.keys(node.props).forEach(function (key) {
+			var value = node.props[key];
+			// a declared default such as true or 60000 is written as the expression true or 60000
+			if ((typeof value === "boolean" || typeof value === "number")
+					&& env.flowScriptPropKind(blocks, blockName(node), key) === "expression") node.props[key] = String(value);
+		});
+		slots.forEach(function (slot) {
+			if (Array.isArray(node[slot])) node[slot].forEach(function (child) { readShapedNode(child, blocks); });
+		});
+	}
+
 	function childSlotNamesForMutation(blocks, node) {
 		return childSlotNames(blocks, node, blockName, blockCatalog);
 	}
@@ -7942,7 +7976,7 @@
 			if (Object.prototype.toString.call(array) !== "[object Array]") {
 				raise("INVALID_MUTATION_TARGET", "Append target is not an array: " + pointerPath(parts));
 			}
-			array.push(cloneMutationValue(mutation.value));
+			array.push(insertedValue(root, parts, mutation.value, blocks));
 			return;
 		}
 		if (op === "insert") {
@@ -7952,7 +7986,7 @@
 			}
 			var index = mutation.index === undefined || mutation.index === null || mutation.index === "end"
 				? targetArray.length : asArrayIndex(targetArray, String(mutation.index), true);
-			targetArray.splice(index, 0, cloneMutationValue(mutation.value));
+			targetArray.splice(index, 0, insertedValue(root, parts, mutation.value, blocks));
 			return;
 		}
 		if (parts.length === 0) {
