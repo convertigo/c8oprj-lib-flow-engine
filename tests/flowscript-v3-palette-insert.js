@@ -2,11 +2,30 @@
 // (its default properties beside block, an implicit name), a v3 definition reads the properties under props, and the
 // v3 writer accepts a text only when reading it gives back the definition. The value takes the read shape when the
 // mutation is applied, for insert and append, at the root and in a slot, by applyMutation and by the action the
-// Studio sends (authoringMutate). A v2 Flow keeps the text it had.
+// Studio sends (authoringMutate). A v2 Flow keeps the value as given. In both, a block appended to a list that ends
+// with a return goes before it, and a copied node pasted beside its original keeps an implicit name.
 var engineDir = new java.io.File(arguments.length ? arguments[0] : "_flow").getCanonicalFile();
 var __flowEngineDir = String(engineDir.getAbsolutePath());
 var __flowProjectDir = String(java.nio.file.Files.createTempDirectory("flow-v3-palette-insert-").toFile().getAbsolutePath());
 var files = Packages.org.apache.commons.io.FileUtils;
+// A block of the project with a property named as a generic slot (fields) and a default that is null.
+files.writeStringToFile(new java.io.File(__flowProjectDir, "_flow/blocks/demo/pick.block.js"), [
+	'const _meta = {',
+	'  "sourceVersion": 2,',
+	'  "description": "Picks fields of rows.",',
+	'  "properties": {',
+	'    "rows": { "type": "array" },',
+	'    "fields": { "type": "array", "default": ["id"] },',
+	'    "limit": { "type": "integer", "default": null },',
+	'    "strict": { "type": "boolean", "default": false }',
+	'  },',
+	'  "outputs": { "out": { "type": "object", "properties": { "count": { "type": "integer" } } } }',
+	'}',
+	'function pick({ input, config, result }) {',
+	'  return { count: input.fields.length }',
+	'}',
+	''
+].join("\n"), "UTF-8");
 var engine = eval(String(files.readFileToString(new java.io.File(engineDir, "Engine.js"), "UTF-8")));
 function api(name, request) { return JSON.parse(String(engine[name](JSON.stringify(request)))); }
 function check(ok, message) { if (!ok) throw new Error(message); }
@@ -14,6 +33,9 @@ function brief(value) { return JSON.stringify(value).substring(0, 1500); }
 
 function flowSource(name, version, body) {
 	return "const _flow = { sourceVersion: " + version + " }\n\nfunction " + name + "({ input, config, result }) {\n" + body + "}\n";
+}
+function sourceOf(name, version, header, body) {
+	return "const _flow = { sourceVersion: " + version + ", " + header + " }\n\nfunction " + name + "({ input, config, result }) {\n" + body + "}\n";
 }
 function mutate(name, source, mutation) {
 	return api("applyMutation", { target: "flow", name: name, flowSource: source, includeTree: false, mutation: mutation });
@@ -35,6 +57,13 @@ function readNode(name, source, path) {
 	})(api("describeTree", { target: "flow", name: name, flowSource: source }).children);
 	return found && Object.assign({}, found, { definition: JSON.parse(found.definition) });
 }
+// What the Studio sends to paste a copied node: its path, and the definition and the traits the tree shows for it.
+function paste(name, source, sourcePath, targetPath, position) {
+	var copied = readNode(name, source, sourcePath);
+	var transfer = { sourcePath: sourcePath, targetPath: targetPath, name: copied.name, traits: JSON.parse(copied.info).traits, value: copied.definition };
+	if (position) transfer.position = position;
+	return api("authoringMutate", { target: "flow", name: name, flowSource: source, surface: "virtual", includeTree: false, transfer: transfer });
+}
 function written(label, out, lines) {
 	check(out.ok && /sourceVersion: 3/.test(out.source), label + " is written in v3: " + brief(out));
 	lines.forEach(function (line) { check(out.source.indexOf(line) >= 0, label + " writes " + JSON.stringify(line) + ":\n" + out.source); });
@@ -54,9 +83,11 @@ function entry(block) {
 	check(!entry(block).insert.props && Object.keys(entry(block).insert).length > 3, block + " comes flat, with default properties: " + brief(entry(block).insert));
 });
 check(Object.keys(entry("cache.preventStore").insert).sort().join() === "__flowImplicitId,block,id", "cache.preventStore has no default property");
+check(JSON.stringify(entry("demo.pick").insert.fields) === '["id"]' && entry("demo.pick").insert.limit === null, "the block of the project comes flat: " + brief(entry("demo.pick").insert));
 
 // Every block of the palette, at the root: insert with the palette value, append with the definition of the
-// prototype, and the Studio action. The text read back shows the block at its place with its default properties.
+// prototype (before the return of the Flow, a return after it), and the Studio action. The text read back shows the
+// block at its place with its default properties.
 // Three blocks stay out, each for a reason of its own: comment has no text to write, fragment.use needs the name of
 // a fragment (as in a v2 Flow), and a list.sort without a destination is a statement the v3 reader refuses.
 var refused = {}, inserted = 0;
@@ -64,7 +95,7 @@ palette.items.forEach(function (item) {
 	var block = item.insert.block, prototype = JSON.parse(item.virtualPrototype.definition);
 	[
 		{ way: "insert", path: "nodes[0]", out: mutate("Born", born, { op: "insert", path: "nodes", index: 0, value: item.insert }) },
-		{ way: "append", path: "nodes[1]", out: mutate("Born", born, { op: "append", path: "nodes", value: prototype }) },
+		{ way: "append", path: block === "return" ? "nodes[1]" : "nodes[0]", out: mutate("Born", born, { op: "append", path: "nodes", value: prototype }) },
 		{ way: "action", path: "nodes[0]", out: drop("Born", born, item.id, "nodes[0]", "before") }
 	].forEach(function (attempt) {
 		var label = block + " " + attempt.way, out = attempt.out;
@@ -83,7 +114,7 @@ palette.items.forEach(function (item) {
 			if (key === "id" || key === "__flowImplicitId" || key === "block") return;
 			// a property left at its runtime default is not written (return, try, while): the tree gives the default
 			var read = props[key] !== undefined ? props[key] : defaults[key];
-			check(read !== undefined && (typeof prototype[key] === "object" ? JSON.stringify(read) === JSON.stringify(prototype[key]) : String(read) === String(prototype[key])),
+			check(read !== undefined && (prototype[key] !== null && typeof prototype[key] === "object" ? JSON.stringify(read) === JSON.stringify(prototype[key]) : String(read) === String(prototype[key])),
 				label + " keeps " + key + " = " + JSON.stringify(prototype[key]) + ": " + brief(node.definition) + "\n" + out.source);
 		});
 		inserted++;
@@ -94,8 +125,9 @@ check(JSON.stringify(Object.keys(refused).sort().map(function (block) { return [
 ]), "the blocks of the palette a v3 Flow cannot receive yet: " + JSON.stringify(refused));
 check(inserted === 3 * (palette.items.length - 3), "every other block is inserted by the three ways: " + inserted + " of " + palette.items.length + " blocks");
 
-// The text of the usual blocks, with their default properties. A default that is an expression (true, 60000) is
-// written as one. A block with slots and no child is a call.
+// The text of the usual blocks, with their default properties. A default that is an expression (true, 60000, null)
+// is written as one, and a property named as a generic slot (fields) is a property. A block with slots and no child
+// is a call.
 var logLine = 'log({ level: "info", logger: "context", message: "" })';
 [
 	["log", "  " + logLine + "\n  return\n"],
@@ -106,14 +138,33 @@ var logLine = 'log({ level: "info", logger: "context", message: "" })';
 	["http.get", '  http.get({ allowFileUrl: false, url: "" })\n  return\n'],
 	["http.request", '    connectTimeoutMs: 60000,\n    readTimeoutMs: 60000,\n    cookies: "context",\n  })\n  return\n'],
 	["text.lines", "  text.lines({ text: local.text, trim: true, skipEmpty: true })\n  return\n"],
-	["cache.preventStore", "  cache.preventStore({})\n  return\n"]
+	["cache.preventStore", "  cache.preventStore({})\n  return\n"],
+	["demo.pick", '  demo.pick({ limit: null, strict: false, fields: ["id"] })\n  return\n']
 ].forEach(function (expected) {
 	written(expected[0] + " at the root", mutate("Born", born, { op: "insert", path: "nodes", index: 0, value: entry(expected[0]).insert }), [expected[1]]);
 });
-// Dropped on the Flow itself, a block goes after its last node, as in a v2 Flow.
-written("log dropped on the Flow", drop("Born", born, entry("log").id, "nodes"), ["  return\n  " + logLine + "\n}\n"]);
 
-// As a person does in the Studio, each step from the text of the previous one: an if before the return, a log in
+// A block added to a list that ends with a return goes before it, where it runs: dropped on the Flow, appended, or
+// inserted without an index, at the root and in a slot. A return is added after it, an index says the place, and a
+// list without a return receives the block at its end.
+var onFlow = drop("Born", born, entry("log").id, "nodes");
+written("log dropped on the Flow", onFlow, ["{\n  " + logLine + "\n  return\n}\n"]);
+check(onFlow.selectionMutationPath === "nodes[0]", "the block dropped on the Flow is selected: " + brief(onFlow.selectionMutationPath));
+written("set appended", mutate("Born", born, { op: "append", path: "nodes", value: entry("set").insert }), ['{\n  result.value = ""\n  return\n}\n']);
+written("set inserted without an index", mutate("Born", born, { op: "insert", path: "nodes", value: entry("set").insert }), ['{\n  result.value = ""\n  return\n}\n']);
+written("return appended", mutate("Born", born, { op: "append", path: "nodes", value: entry("return").insert }), ["{\n  return\n  return\n}\n"]);
+written("log inserted after the return", mutate("Born", born, { op: "insert", path: "nodes", index: 1, value: entry("log").insert }), ["{\n  return\n  " + logLine + "\n}\n"]);
+var afterReturn = drop("Born", born, entry("log").id, "nodes[0]", "after");
+written("log dropped after the return", afterReturn, ["{\n  return\n  " + logLine + "\n}\n"]);
+check(afterReturn.selectionMutationPath === "nodes[1]", "the block dropped after the return is selected: " + brief(afterReturn.selectionMutationPath));
+var early = flowSource("Early", 3, "  if (input.on) {\n    result.on = true\n    return result\n  }\n  result.on = false\n");
+written("log appended in a Then that ends with a return", mutate("Early", early, { op: "append", path: "nodes[0].then", value: entry("log").insert }),
+	["    result.on = true\n    " + logLine + "\n    return\n  }\n  result.on = false\n}\n"]);
+written("log dropped on a Then that ends with a return", drop("Early", early, entry("log").id, "nodes[0].then"),
+	["    result.on = true\n    " + logLine + "\n    return\n  }\n  result.on = false\n}\n"]);
+written("log appended to a list without a return", mutate("Early", early, { op: "append", path: "nodes", value: entry("log").insert }), ["  result.on = false\n  " + logLine + "\n}\n"]);
+
+// As a person does in the Studio, each step from the text of the previous one: an if on the Flow, a log in
 // its Then (the palette of the selected node gives the slot) and a second one, a third log before the if, a loop
 // and two assignments in it, a try, a request in it and a block without property in its Catch (a try without Catch
 // is a call). A second block of a kind keeps an implicit name: no label is written.
@@ -130,7 +181,7 @@ function build(label, block, targetPath, position, slotId, lines) {
 	return out;
 }
 var step = flowSource("Built", 3, "  return result\n");
-build("if before the return", "if", "nodes[0]", "before", "", ["  flow.if({ condition: true })\n  return\n"]);
+build("if on the Flow", "if", "nodes", "inside", "", ["{\n  flow.if({ condition: true })\n  return\n}\n"]);
 build("log in the Then of the if", "log", "nodes[0]", "inside", "then", ["  if (true) {\n    " + logLine + "\n  }\n  return\n"]);
 build("second log in the Then", "log", "nodes[0].then", "inside", "", ["  if (true) {\n    " + logLine + "\n    " + logLine + "\n  }\n  return\n"]);
 build("third log before the if", "log", "nodes[0]", "before", "", ["{\n  " + logLine + "\n  if (true) {\n"]);
@@ -177,25 +228,57 @@ var runnable = written("text.lines after an assignment", mutate("Born", mutate("
 var run = api("flowCodeRun", { name: "Born", code: runnable, input: {}, includeTrace: false });
 check(run.ok && run.result.value === "", "the edited Flow runs: " + brief(run));
 
-// A client that writes a node flat, its children too, gets the same text; properties under props are kept as given.
+// A client that writes a node flat, its children too, gets the same text. Under props as well, a boolean, a number
+// or null given to an expression property becomes its text.
 inNested("flat node with a flat child", { op: "append", path: "nodes[1].nodes", value: { block: "if", condition: "input.on", then: [{ block: "log", level: "warn", message: "on" }] } },
 	['    result.last = item\n    if (input.on) {\n      log({ level: "warn", message: "on" })\n    }\n  }']);
 inNested("node with props", { op: "insert", path: "nodes", index: 0, value: { block: "log", props: { message: "start" } } }, ['  log({ message: "start" })\n  if (input.on) {']);
-// An array under props holds business values: an item with a block key stays data.
+inNested("typed values under props", { op: "insert", path: "nodes", index: 0, value: { block: "text.lines", props: { text: "${input.text}", trim: false, skipEmpty: null } } },
+	["  text.lines({ text: input.text, trim: false, skipEmpty: null })\n  if (input.on) {"]);
+inNested("null given flat", { op: "insert", path: "nodes", index: 0, value: { block: "demo.pick", out: "local.picked", rows: "input.items", fields: ["id", "name"], limit: null, strict: true } },
+	['  local.picked = demo.pick({ rows: input.items, limit: null, strict: true, fields: ["id", "name"] })\n  if (input.on) {']);
+// A call of a helper of the Flow is a node as another, in the Flow and in a helper.
+var helped = "const _flow = { sourceVersion: 3 }\n\nfunction double({ value, on }) {\n  return value * 2\n}\n\n" +
+	"function Helped({ input, config, result }) {\n  result.a = double({ value: 2, on: true })\n  return result\n}\n";
+written("flat call of a helper", mutate("Helped", helped, { op: "append", path: "nodes", value: { block: "double", out: "local.b", value: 4, on: false } }),
+	["  result.a = double({ value: 2, on: true })\n  local.b = double({ value: 4, on: false })\n  return\n}\n"]);
+written("log appended in a helper", mutate("Helped", helped, { op: "append", path: "helpers[0].nodes", value: entry("log").insert }),
+	["function double({ value, on }) {\n  " + logLine + "\n  return value * 2\n}\n"]);
+// What is not a node stays as given, whatever its keys: a business value under props, a value of the header.
 written("business item", mutate("Rows", flowSource("Rows", 3, '  result.rows = [{ id: 1, block: "A", level: 1 }]\n  return result\n'), { op: "append", path: "nodes[0].props.value", value: { id: 2, block: "B", level: 2 } }),
 	['  result.rows = [{ id: 1, block: "A", level: 1 }, { id: 2, block: "B", level: 2 }]\n']);
-// A moved node is read from the source, already in the read shape. (A pasted node is another matter than the shape
-// of the value: it keeps the name of its original, which the v3 reader may read back as an implicit name.)
+var header = sourceOf("Header", 3, 'config: { rows: [{ id: 1, block: "A", level: 1 }] }, inputs: { rows: { type: "array", default: [{ id: 1, block: "A", level: 1 }] } }', "  return result\n");
+written("item of the configuration", mutate("Header", header, { op: "append", path: "flow.config.rows", value: { id: 2, block: "B", level: 2 } }),
+	['config: { rows: [{ id: 1, block: "A", level: 1 }, { id: 2, block: "B", level: 2 }] }']);
+written("item of the default of an input", mutate("Header", header, { op: "append", path: "flow.inputs.rows.default", value: { id: 2, block: "B", level: 2 } }),
+	['default: [{ id: 1, block: "A", level: 1 }, { id: 2, block: "B", level: 2 }]']);
+// A moved node is read from the source, already in the read shape.
 inNested("move", { op: "move", from: "nodes[2].try[0]", path: "nodes[0].then", index: 0 }, ["  if (input.on) {\n    result.tried = true\n    result.on = true\n  } else {"]);
 
-// A v2 Flow keeps the text it had: the flat value is written as a call after the last node, and a second block of a
-// kind dropped from the palette takes a label.
+// A copied node is pasted as the Studio does, with the definition the tree shows: beside its original, it keeps an
+// implicit name and no label is written, on the Flow, after and before itself, and again from the text obtained. A
+// label a person wrote gives a label.
+function copied(name) { return flowSource(name, 3, '  log({ message: "a" })\n  fetch: http.get({ url: "https://example.org" })\n  return result\n'); }
+var twice = '  log({ message: "a" })\n  log({ message: "a" })\n  fetch: http.get({ url: "https://example.org" })\n  return\n}\n';
+check(readNode("OnFlow", copied("OnFlow"), "nodes[0]").definition.__flowImplicitId === undefined, "the tree shows a definition without the mark of an implicit name");
+var pasted = paste("OnFlow", copied("OnFlow"), "nodes[0]", "nodes");
+written("log pasted on the Flow", pasted, ['  fetch: http.get({ url: "https://example.org" })\n  log({ message: "a" })\n  return\n}\n']);
+check(pasted.selectionMutationPath === "nodes[2]", "the pasted node is selected: " + brief(pasted.selectionMutationPath));
+written("log pasted after itself", paste("After", copied("After"), "nodes[0]", "nodes[0]", "after"), ["{\n" + twice]);
+var before = paste("Before", copied("Before"), "nodes[0]", "nodes[0]", "before");
+written("log pasted before itself", before, ["{\n" + twice]);
+written("log pasted again", paste("Before", before.source, "nodes[0]", "nodes[1]", "after"), ['{\n  log({ message: "a" })\n' + twice]);
+written("labelled node pasted after itself", paste("Label", copied("Label"), "nodes[1]", "nodes[1]", "after"),
+	['  fetch: http.get({ url: "https://example.org" })\n  fetch2: http.get({ url: "https://example.org" })\n  return\n}\n']);
+
+// A v2 Flow keeps the value as given: it is written as the same call as before, now before the return of the Flow,
+// and a second block of a kind, dropped from the palette or pasted, takes a label.
 var legacy = flowSource("Legacy", 2, "  return result\n");
 [
-	["log", "  return result\n  " + logLine + "\n}\n"],
-	["set", '  return result\n  set({ path: "result.value", value: "" })\n}\n'],
-	["if", "  return result\n  if({ condition: true })\n}\n"],
-	["text.lines", "  return result\n  text.lines({ text: local.text, trim: true, skipEmpty: true })\n}\n"]
+	["log", "{\n  " + logLine + "\n  return result\n}\n"],
+	["set", '{\n  set({ path: "result.value", value: "" })\n  return result\n}\n'],
+	["if", "{\n  if({ condition: true })\n  return result\n}\n"],
+	["text.lines", "{\n  text.lines({ text: local.text, trim: true, skipEmpty: true })\n  return result\n}\n"]
 ].forEach(function (expected) {
 	var out = mutate("Legacy", legacy, { op: "append", path: "nodes", value: entry(expected[0]).insert });
 	check(out.ok && /sourceVersion: 2/.test(out.source) && out.source.indexOf(expected[1]) >= 0, "v2 " + expected[0] + " is written as before: " + brief(out));
@@ -204,4 +287,8 @@ var legacy = flowSource("Legacy", 2, "  return result\n");
 });
 var relabelled = drop("Labels", flowSource("Labels", 2, '  log({ message: "a" })\n  return result\n'), entry("log").id, "nodes[0]", "after");
 check(relabelled.ok && relabelled.source.indexOf('  log({ message: "a" })\n  log2: ' + logLine + "\n  return result\n") >= 0, "v2 second log is written as before: " + brief(relabelled));
+var legacyPaste = paste("LegacyPaste", flowSource("LegacyPaste", 2, '  log({ message: "a" })\n  return result\n'), "nodes[0]", "nodes");
+check(legacyPaste.ok && legacyPaste.source.indexOf('{\n  log({ message: "a" })\n  log2: log({ message: "a" })\n  return result\n}\n') >= 0, "v2 pasted log is written as before, before the return: " + brief(legacyPaste));
+check(mutate("LegacyHeader", sourceOf("LegacyHeader", 2, 'config: { rows: [] }', "  return result\n"), { op: "append", path: "flow.config.rows", value: { id: 2, block: "B", level: 2 } })
+	.source.indexOf('config: { rows: [{ id: 2, block: "B", level: 2 }] }') >= 0, "v2 item of the configuration");
 print("flowscript-v3-palette-insert OK");
