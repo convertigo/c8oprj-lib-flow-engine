@@ -3106,7 +3106,8 @@
 			return frontendNodeSourceFiles[sourcePath] || fallback || null;
 		}
 		var file = new File(sourcePath);
-		frontendNodeSourceFiles[sourcePath] = file.isFile() ? file : null;
+		// A source created in the Studio is a working copy until saved: it is its own file, not the model.
+		frontendNodeSourceFiles[sourcePath] = (env.sources ? env.sources.isFile(file) : file.isFile()) ? file : null;
 		return frontendNodeSourceFiles[sourcePath] || fallback || null;
 	}
 

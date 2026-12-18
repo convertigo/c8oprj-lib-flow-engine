@@ -53,6 +53,17 @@
 		return parent ? new env.File(parent, "components") : null;
 	}
 
+	// The component folders of the model of a builder: beside its entry, and src/lib/components
+	// where the palette creates a project UI block (frontendComponentSourceDirectory).
+	function modelComponentsDirsForSettings(builderName, settings, env) {
+		var beside = modelComponentsDirForSettings(settings, env);
+		if (!beside) {
+			return [];
+		}
+		return [beside, new env.File(projectFrontendRootForSettings(builderName, settings, env),
+			frontendComponentSourceDirectory(builderName, settings, env))];
+	}
+
 	function projectFrontendRootForSettings(builderName, settings, env) {
 		var projectRoot = env.projectDir();
 		if (!projectRoot) {
@@ -1343,8 +1354,7 @@
 					}
 				});
 		});
-		var modelComponentsDir = modelComponentsDirForSettings(settings, env);
-		if (modelComponentsDir) {
+		modelComponentsDirsForSettings(name, settings, env).forEach(function (modelComponentsDir) {
 			var providerHint = projectProviderForResourceRoot(modelComponentsDir, env) || currentProjectProvider(env);
 			var componentFiles = [];
 			collectSvelteComponentFiles(modelComponentsDir, env, componentFiles);
@@ -1378,7 +1388,7 @@
 					});
 				}
 			});
-		}
+		});
 		return out;
 	}
 
@@ -1446,8 +1456,9 @@
 					parts.push(measuredDirectoryFingerprint("components", root, componentsDir));
 					parts.push(measuredDirectoryFingerprint("actions", root, actionsDir));
 				});
-				var modelComponentsDir = modelComponentsDirForSettings(entry.settings, env);
-				parts.push(measuredDirectoryFingerprint("model", modelComponentsDir, modelComponentsDir));
+				modelComponentsDirsForSettings(entry.name, entry.settings, env).forEach(function (modelComponentsDir) {
+					parts.push(measuredDirectoryFingerprint("model", modelComponentsDir, modelComponentsDir));
+				});
 			});
 		if (typeof env.sourceDraftsFingerprint === "function") {
 			parts.push(String(env.sourceDraftsFingerprint() || ""));
