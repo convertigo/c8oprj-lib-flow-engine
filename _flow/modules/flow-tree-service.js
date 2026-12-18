@@ -6358,7 +6358,7 @@
 			if (query && descriptorMatchesQuery(descriptor, query)) elsewhere.push(descriptor);
 		}
 		(descriptors || []).forEach(function (descriptor) {
-			if (sourceRecipeOccupied(descriptor, focusInfo, request)) return;
+			if (sourceRecipeOccupied(descriptor, focusInfo, request) || sourceRecipeBeforeModel(descriptor, focusInfo.node)) return;
 			if (descriptorExcludedByFocusChildren(descriptor, focusInfo.node)) {
 				return;
 			}
@@ -6547,9 +6547,33 @@
 	function sourceCreationDirectory(node) {
 		if (node && node.kind === "frontendBuilder") {
 			var routes = (node.children || []).filter(function(child) { return child.kind === "frontendRoutes"; })[0];
-			return routes ? String(nodeValue(routes, "sourcePath") || "") : "";
+			if (routes) return String(nodeValue(routes, "sourcePath") || "");
+			// Its model is missing: the source is created in the folder of this model, a Page as the model itself.
+			var model = missingBuilderModel(node);
+			return model.substring(0, sourceNameIndex(model) - 1);
 		}
 		return String(nodeValue(node, "sourcePath") || "");
+	}
+
+	/** @return where the name of the file starts in a source path, written with the separator of its platform ("\" on Windows) */
+	function sourceNameIndex(path) {
+		return Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1;
+	}
+
+	/** @return the path of the model of a builder that shows no routes (its model is missing), else "" */
+	function missingBuilderModel(node) {
+		if (!node || node.kind !== "frontendBuilder"
+				|| (node.children || []).some(function(child) { return child.kind === "frontendRoutes"; })) return "";
+		return String(nodeValue(node, "sourcePath") || "");
+	}
+
+	// While the model of a builder is missing, the only recipe of its routes offered is the one that creates this model:
+	// a layout or a route folder created before it would stay out of the tree.
+	function sourceRecipeBeforeModel(descriptor, node) {
+		var recipe = descriptor && descriptor.insert && descriptor.insert.__frontendCreateSource;
+		var model = missingBuilderModel(node);
+		if (!recipe || !model || String(recipe.directory || "").indexOf("${targetDirectory}") !== 0) return false;
+		return recipe.directory !== "${targetDirectory}" || recipe.fileName !== model.substring(sourceNameIndex(model));
 	}
 
 	function sourceRecipeOccupied(descriptor, focusInfo, request) {
@@ -6773,13 +6797,19 @@
 			focusPath: String(action.targetPath || ""),
 			position: String(action.position || "inside"),
 			detail: "normal",
-			applyFallback: false
+			applyFallback: request.applyFallback === true
 		});
 		delete paletteRequest.action;
 		var palette = authoringPaletteFromTreeRequest(paletteRequest, blocks, tree);
 		if (!palette || palette.ok !== true) {
 			var problem = unknownAuthoringTarget(tree, String(action.targetPath || ""));
 			throw Object.assign(new Error(problem.message), problem);
+		}
+		if (palette.fallback && palette.fallback.applied === true) {
+			// Asked with applyFallback, as the palette of this target was: the action goes to the node this palette is of.
+			resolved = authoringTargetInfo(tree, String(palette.focus.path));
+			action = Object.assign({}, action, {targetPath: resolved.node.path});
+			paletteRequest.focusPath = resolved.node.path;
 		}
 		var candidates = (palette.items || []).filter(function (candidate) {
 			return String(candidate && candidate.id || "") === actionId
