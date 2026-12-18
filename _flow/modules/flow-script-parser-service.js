@@ -3557,8 +3557,15 @@
 				if (options && options.sourceVersion !== undefined && options.sourceVersion !== 3) {
 					env.raise("FLOW_SOURCE_VERSION_CONFLICT", "The source header conflicts with the block sourceVersion.");
 				}
+				// The reader is a class of lib_flow_engine, on the class path of the projects that reference it. The answers
+				// already given to a project stay until its files change: the reference added is seen once the project is saved.
+				var Reader = Packages.com.convertigo.libflowengine.FlowScriptV3Reader;
+				if (typeof Reader !== "function") {
+					env.raise("FLOW_ENGINE_REFERENCE_MISSING",
+						"This project has no reference to lib_flow_engine: add a project reference to lib_flow_engine and save the project.");
+				}
 				// The reader asks the catalog for the kind of each property of a block and for its slots (an unknown block has none).
-				var reader = JSON.parse(String(Packages.com.convertigo.libflowengine.FlowScriptV3Reader.read(submittedCode, function (name) {
+				var reader = JSON.parse(String(Reader.read(submittedCode, function (name) {
 					var descriptor = env.blockCatalog(blocks && blocks[String(name)]) || {};
 					var props = {};
 					Object.keys(descriptor.props || {}).forEach(function (key) {
