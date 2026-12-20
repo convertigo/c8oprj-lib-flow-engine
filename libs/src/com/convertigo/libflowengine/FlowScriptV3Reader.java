@@ -106,9 +106,15 @@ public final class FlowScriptV3Reader {
 	// The proposal of the last list declared with [] whose item type is not proven (its items are of type unknown).
 	private Map<String, Object> untypedList;
 
-	private FlowScriptV3Reader(String source, Function catalog) {
+	// With positions, each node says where it was read (__flowScriptAt): the statement, its comment, the names in scope and,
+	// by property, the expression. The edit of one property of a tree writes there and leaves the rest of the source as is.
+	private final boolean positions;
+	private Scope statementScope;
+
+	private FlowScriptV3Reader(String source, Function catalog, boolean positions) {
 		this.source = source == null ? "" : source;
 		this.catalog = catalog;
+		this.positions = positions;
 		var starts = new ArrayList<Integer>();
 		starts.add(0);
 		for (int i = 0; i < this.source.length(); i++) if (this.source.charAt(i) == '\n') starts.add(i + 1);
@@ -118,8 +124,11 @@ public final class FlowScriptV3Reader {
 	}
 
 	/** Returns {definition, diagnostics}; all values cross LiveConnect as a JSON string. */
-	public static String read(String source, Function catalog) {
-		var reader = new FlowScriptV3Reader(source, catalog);
+	public static String read(String source, Function catalog) { return read(source, catalog, false); }
+
+	/** The same reading; with positions, each node holds where it was read in the source (__flowScriptAt). */
+	public static String read(String source, Function catalog, boolean positions) {
+		var reader = new FlowScriptV3Reader(source, catalog, positions);
 		try {
 			return json(map("definition", reader.parse(), "diagnostics", List.of()));
 		} catch (Refusal refusal) {
@@ -140,6 +149,38 @@ public final class FlowScriptV3Reader {
 		var result = new LinkedHashMap<String, Object>();
 		for (int i = 0; i < entries.length; i += 2) result.put((String) entries[i], entries[i + 1]);
 		return result;
+	}
+
+	@SuppressWarnings("unchecked")
+	private Map<String, Object> at(Map<String, Object> node) {
+		return (Map<String, Object>) node.computeIfAbsent("__flowScriptAt", key -> map("props", new LinkedHashMap<String, Object>()));
+	}
+	@SuppressWarnings("unchecked")
+	private Map<String, Map<String, Object>> sites(Map<String, Object> node) { return (Map<String, Map<String, Object>>) at(node).get("props"); }
+	/** The names an expression may read in a scope, as their author wrote them, with what each one is in the Flow. */
+	private Map<String, Object> names(Scope scope) {
+		var result = new LinkedHashMap<String, Object>();
+		for (Scope current = scope; current != null; current = current.parent)
+			for (var entry : current.names.entrySet()) if (entry.getValue().function == null) result.putIfAbsent(entry.getKey(), entry.getValue().mapped);
+		return result;
+	}
+	/** Records the expression a property of a node was read from; the entry takes what the place has of its own. */
+	private Map<String, Object> site(Map<String, Object> node, String key, AstNode expression, Scope scope) {
+		if (!positions || node == null || expression == null) return new LinkedHashMap<>();
+		var entry = map("at", List.of(pos(expression), end(expression)));
+		if (scope != statementScope) entry.put("names", names(scope));
+		sites(node).put(key, entry);
+		return entry;
+	}
+	/** Records the written destination of a node: the path of a set, or the output of a block ($$out). */
+	private Map<String, Object> destination(Map<String, Object> node, String target, AstNode written, Scope scope) {
+		if (!positions || node == null) return new LinkedHashMap<>();
+		Map<String, Object> entry = null;
+		if (target.equals(node.get("out"))) entry = site(node, "$$out", written, scope);
+		else if (node.get("props") instanceof Map<?, ?> props && target.equals(props.get("path"))) entry = site(node, "path", written, scope);
+		if (entry == null) return new LinkedHashMap<>();
+		entry.put("target", true);
+		return entry;
 	}
 
 	private static final class Refusal extends RuntimeException {
@@ -444,6 +485,7 @@ public final class FlowScriptV3Reader {
 			helperDefinitions.add(helperDefinition);
 		}
 		if (deferred != null) throw new Refusal(deferred);
+		if (positions) definition.put("__flowScriptImports", new LinkedHashMap<>(imports));
 		assignNames(definition);
 		return definition;
 	}
@@ -635,7 +677,9 @@ public final class FlowScriptV3Reader {
 		return map("block", block, "props", props, "__flowScriptLine", line(pos(at)));
 	}
 	private void set(List<Map<String, Object>> output, String path, AstNode value, Scope scope, AstNode at) {
-		output.add(node("set", map("path", path, "value", value(value, scope)), at));
+		var node = node("set", map("path", path, "value", value(value, scope)), at);
+		site(node, "value", value, scope);
+		output.add(node);
 	}
 	private Object value(AstNode expression, Scope scope) {
 		if (expression instanceof StringLiteral string) return literalText(string.getValue());
@@ -1294,6 +1338,8 @@ public final class FlowScriptV3Reader {
 			if (name.equals("map")) props = map("items", listSource(receiver, scope, prefix), "select", unparen(body) instanceof ObjectLiteral ? value(unparen(body), inner) : predicate);
 			else props = map("items", listSource(receiver, scope, prefix), "where", name.equals("every") ? "!(" + predicate + ")" : predicate);
 			var step = capture(name.equals("map") ? "list.map" : "list.filter", props, path, call);
+			if (!name.equals("every")) site(step, name.equals("map") ? "select" : "where", unparen(body), inner);
+			if (prefix.before.isEmpty()) site(step, "items", receiver, scope);
 			step.put("__flowScriptAs", fn.getParams().get(0) instanceof Name n ? n.getIdentifier() : "item");
 			step.put("__flowScriptChain", raw(call));
 			before.add(step);
@@ -1406,8 +1452,14 @@ public final class FlowScriptV3Reader {
 					var slot = new ArrayList<Map<String, Object>>();
 					body(fn.getBody(), new Scope(scope), slot);
 					result.put(attribute, slot);
-				} else result.put(attribute, literal(expression));
-			} else props.put(key, propertyValue(block, key, expression, scope));
+				} else {
+					result.put(attribute, literal(expression));
+					site(result, key, expression, scope).put("literal", true);
+				}
+			} else {
+				props.put(key, propertyValue(block, key, expression, scope));
+				site(result, key, expression, scope);
+			}
 		}
 		if (destination != null) {
 			// an assigned call whose $$out names another destination (v2 check)
@@ -1710,7 +1762,22 @@ public final class FlowScriptV3Reader {
 			for (AstNode item : children(body)) {
 				var gap = trivia(cursor, pos(item), output);
 				int first = output.size();
+				var visible = positions ? names(scope) : null;
+				Scope enclosing = statementScope;
+				statementScope = scope;
 				statement(item, scope, output);
+				statementScope = enclosing;
+				// Rhino counts in a statement without semicolon the line end that closes it, and ends a throw before its value does
+				int from = pos(item), to = end(item);
+				if (item instanceof org.mozilla.javascript.ast.ThrowStatement thrown) to = Math.max(to, end(thrown.getExpression()));
+				while (to > from && Character.isWhitespace(source.charAt(to - 1))) to--;
+				if (positions) for (int i = first; i < output.size(); i++) {
+					var where = at(output.get(i));
+					where.put("span", List.of(from, to));
+					where.put("names", visible);
+					if (loopDepth > 0) where.put("loop", true);
+					if (i == first && gap.to > gap.from) where.put("comment", List.of(gap.from, gap.to));
+				}
 				if (output.size() > first) {
 					if (gap.comment != null) {
 						// the @disabled directive disables the statement; it is not part of its comment
@@ -1728,30 +1795,31 @@ public final class FlowScriptV3Reader {
 			}
 			// the comments that end a block are a comment node
 			var last = trivia(cursor, Math.max(cursor, end(body) - 1), output);
-			if (last.comment != null) commentNode(last.comment, last.blank, last.line, output);
+			if (last.comment != null) commentNode(last.comment, last.blank, last.line, last.from, last.to, output);
 		} else statement(body, scope, output);
 	}
-	private record Gap(String comment, boolean blank, int line) { }
+	private record Gap(String comment, boolean blank, int line, int from, int to) { }
 	private static final java.util.regex.Pattern COMMENT = java.util.regex.Pattern.compile("//[^\\r\\n]*|/\\*[\\s\\S]*?\\*/");
-	private static final java.util.regex.Pattern BLANK_LINE = java.util.regex.Pattern.compile("(?:\\r\\n|\\r|\\n)\\s*(?:\\r\\n|\\r|\\n)");
+	// one line end is one line end, CRLF included: \r\n alone is never a blank line
+	private static final java.util.regex.Pattern BLANK_LINE = java.util.regex.Pattern.compile("(?>\\r\\n|\\r|\\n)\\s*(?>\\r\\n|\\r|\\n)");
 	// The comments and blank lines between two statements, read as the v2 reading of the bridge text reads them: a blank
 	// line after comments makes them a comment node, and marks what follows (__flowBlankBefore, presentation only); the
 	// comments left are those of the next statement. Blank lines without any comment around them are not kept.
 	private Gap trivia(int from, int to, List<Map<String, Object>> output) {
-		if (to <= from) return new Gap(null, false, 0);
+		if (to <= from) return new Gap(null, false, 0, 0, 0);
 		int start = Math.max(0, from);
 		String gap = source.substring(start, Math.min(source.length(), to));
 		var matcher = COMMENT.matcher(gap);
 		var comments = new ArrayList<String>();
 		boolean blank = false, found = false;
-		int cursor = 0, commentLine = 0;
+		int cursor = 0, commentLine = 0, first = 0;
 		while (matcher.find()) {
 			if (BLANK_LINE.matcher(gap.substring(cursor, matcher.start())).find()) {
-				if (!comments.isEmpty()) commentNode(String.join("\n", comments), blank, commentLine, output);
+				if (!comments.isEmpty()) commentNode(String.join("\n", comments), blank, commentLine, first, start + cursor, output);
 				comments.clear();
 				blank = true;
 			}
-			if (comments.isEmpty()) commentLine = line(start + matcher.start());
+			if (comments.isEmpty()) { commentLine = line(start + matcher.start()); first = start + matcher.start(); }
 			String text = matcher.group();
 			// "// note" is "note": the first space after // is dropped, the end is trimmed
 			if (text.startsWith("//")) comments.add(text.substring(2).replaceFirst("^ ", "").stripTrailing());
@@ -1760,15 +1828,16 @@ public final class FlowScriptV3Reader {
 			found = true;
 		}
 		if (found && BLANK_LINE.matcher(gap.substring(cursor)).find()) {
-			if (!comments.isEmpty()) commentNode(String.join("\n", comments), blank, commentLine, output);
+			if (!comments.isEmpty()) commentNode(String.join("\n", comments), blank, commentLine, first, start + cursor, output);
 			comments.clear();
 			blank = true;
 		}
-		return new Gap(comments.isEmpty() ? null : String.join("\n", comments), blank, commentLine);
+		return new Gap(comments.isEmpty() ? null : String.join("\n", comments), blank, commentLine, comments.isEmpty() ? 0 : first, comments.isEmpty() ? 0 : start + cursor);
 	}
-	private void commentNode(String comment, boolean blank, int line, List<Map<String, Object>> output) {
+	private void commentNode(String comment, boolean blank, int line, int from, int to, List<Map<String, Object>> output) {
 		var node = map("block", "comment", "props", map(), "__flowScriptLine", line);
 		node.put("comment", comment);
+		if (positions) { at(node).put("span", List.of(from, to)); at(node).put("comment", List.of(from, to)); }
 		if (blank) node.put("__flowBlankBefore", true);
 		output.add(node);
 	}
@@ -1958,6 +2027,7 @@ public final class FlowScriptV3Reader {
 		}
 		inBody(loop.getBody(), inner, body);
 		var iteration = control("forEach", map("items", list), loop, "nodes", body);
+		if (!String.valueOf(list).matches("local\\.__chain\\d+")) site(iteration, "items", items, scope);
 		if (target instanceof Name item) iteration.put("__flowScriptAs", item.getIdentifier());
 		output.add(iteration);
 	}
@@ -2098,6 +2168,7 @@ public final class FlowScriptV3Reader {
 				boolean typedMap = init instanceof FunctionCall call && compact(raw(call.getTarget())).equals("json.map") || initial instanceof ObjectLiteral;
 				if (init != null) assign(output, mapped, init, scope, declaration);
 				else output.add(node("set", map("path", mapped, "value", "${undefined}"), declaration));
+				if (!output.isEmpty()) destination(output.get(output.size() - 1), mapped, target, scope).put("declares", true);
 				var binding = declare(name, type, target, scope, null);
 				binding.typedList = typedList;
 				binding.typedMap = typedMap;
@@ -2127,7 +2198,10 @@ public final class FlowScriptV3Reader {
 							output.add(node("json.put", map("path", mapPath, "key", value(element.getElement(), scope), "value", "${" + merged.expression + "}"), statement));
 							return;
 						}
-						output.add(node("json.put", map("path", mapPath, "key", value(element.getElement(), scope), "value", value(right, scope)), statement));
+						var put = node("json.put", map("path", mapPath, "key", value(element.getElement(), scope), "value", value(right, scope)), statement);
+						site(put, "key", element.getElement(), scope);
+						site(put, "value", right, scope);
+						output.add(put);
 						return;
 					}
 					if (!Set.of("+=", "-=", "*=", "/=").contains(op)) reject("FLOWSCRIPT_V3_COMPOUND_CONTEXT", statement, "Use a simple assignment.");
@@ -2136,10 +2210,16 @@ public final class FlowScriptV3Reader {
 					return;
 				}
 				if (target.startsWith("result.")) { if (resultStyle.equals("returnObject")) reject("FLOWSCRIPT_V3_RESULT_MIXED", statement, "Use one result style."); resultStyle = "resultField"; }
-				if (op.equals("=")) assign(output, target, right, scope, statement);
+				if (op.equals("=")) {
+					int first = output.size();
+					assign(output, target, right, scope, statement);
+					if (output.size() > first) destination(output.get(output.size() - 1), target, left, scope);
+				}
 				else if (Set.of("+=", "-=", "*=", "/=").contains(op)) {
 					var changed = node("set", map("path", target, "value", "${" + target + " " + op.charAt(0) + " (" + rewritten(right, scope) + ")}"), statement);
 					changed.put("__flowScriptForm", op);
+					// x += e reads x + (e): only e is written in the source
+					site(changed, "value", right, scope).put("wrap", List.of("${" + target + " " + op.charAt(0) + " (", ")}"));
 					output.add(changed);
 				}
 				else reject("FLOWSCRIPT_V3_COMPOUND_CONTEXT", statement, "Use a simple assignment.");
@@ -2198,7 +2278,9 @@ public final class FlowScriptV3Reader {
 						output.add(node("json.push", map("path", path, "value", "${" + merged.expression + "}"), statement));
 						return;
 					}
-					output.add(node("json.push", map("path", path, "value", value(call.getArguments().get(0), scope)), statement));
+					var pushed = node("json.push", map("path", path, "value", value(call.getArguments().get(0), scope)), statement);
+					site(pushed, "value", call.getArguments().get(0), scope);
+					output.add(pushed);
 					return;
 				}
 				if (method(call).equals("sort") && call.getTarget() instanceof PropertyGet sorted && sorted.getTarget() instanceof Name list) {
@@ -2227,7 +2309,15 @@ public final class FlowScriptV3Reader {
 				resultStyle = "returnObject";
 				for (var member : object.getElements()) {
 					var field = (ObjectProperty) member;
+					int first = output.size();
 					assign(output, "result." + resultKey(field.getKey()), field.getValue(), scope, statement);
+					if (positions && output.size() > first) {
+						// a field of the returned object: its key is the name of the result field; { name } alone is key and value
+						var written = output.get(output.size() - 1);
+						boolean alone = raw(field).trim().equals(resultKey(field.getKey()));
+						destination(written, "result." + resultKey(field.getKey()), field.getKey(), scope).put("key", alone ? "alone" : "named");
+						if (alone && sites(written).get("value") != null) sites(written).get("value").put("key", resultKey(field.getKey()));
+					}
 				}
 				output.add(node("return", map(), statement));
 			} else if (value == null) output.add(node("return", map(), statement));
@@ -2240,7 +2330,9 @@ public final class FlowScriptV3Reader {
 			} else {
 				var lowered = lower(value, scope);
 				output.addAll(lowered.before);
-				output.add(node("return", map("value", lowered.before.isEmpty() ? value(value, scope) : "${" + lowered.expression + "}"), statement));
+				var given = node("return", map("value", lowered.before.isEmpty() ? value(value, scope) : "${" + lowered.expression + "}"), statement);
+				if (lowered.before.isEmpty()) site(given, "value", value, scope);
+				output.add(given);
 			}
 			return;
 		}
@@ -2249,6 +2341,7 @@ public final class FlowScriptV3Reader {
 			var condition = liftedCondition(conditional.getCondition(), scope);
 			output.addAll(condition.before);
 			var branch = control("if", map("condition", condition.expression), statement, "then", branch(conditional.getThenPart(), scope));
+			if (condition.before.isEmpty()) site(branch, "condition", conditional.getCondition(), scope);
 			if (conditional.getElsePart() != null) branch.put("else", branch(conditional.getElsePart(), scope));
 			output.add(branch);
 			return;
@@ -2264,7 +2357,9 @@ public final class FlowScriptV3Reader {
 			String condition = expression(loop.getCondition(), scope);
 			var body = new ArrayList<Map<String, Object>>();
 			inBody(loop.getBody(), new Scope(scope), body);
-			output.add(control("while", map("condition", condition, "maxIterations", 1000, "timeoutMs", 60000), loop, "nodes", body));
+			var repeated = control("while", map("condition", condition, "maxIterations", 1000, "timeoutMs", 60000), loop, "nodes", body);
+			site(repeated, "condition", loop.getCondition(), scope);
+			output.add(repeated);
 			return;
 		}
 		if (statement instanceof org.mozilla.javascript.ast.ForInLoop loop) {
@@ -2297,8 +2392,13 @@ public final class FlowScriptV3Reader {
 			for (var member : ((ObjectLiteral) value).getElements()) if (member instanceof ObjectProperty field && raw(field.getKey()).trim().matches("[\"']?error[\"']?"))
 				reject("FLOWSCRIPT_V3_UNSUPPORTED", statement, "Name that field otherwise (details: { error: … }); to raise a caught error again, write throw e in its catch.");
 			var props = new LinkedHashMap<String, Object>();
-			for (var member : ((ObjectLiteral) value).getElements()) { var field = property(member); props.put(key(field.getKey()), propertyValue("throw", key(field.getKey()), field.getValue(), scope)); }
-			output.add(node("throw", props, statement));
+			var raised = node("throw", props, statement);
+			for (var member : ((ObjectLiteral) value).getElements()) {
+				var field = property(member);
+				props.put(key(field.getKey()), propertyValue("throw", key(field.getKey()), field.getValue(), scope));
+				site(raised, key(field.getKey()), field.getValue(), scope);
+			}
+			output.add(raised);
 			return;
 		}
 		if (statement instanceof org.mozilla.javascript.ast.TryStatement trial) {
@@ -2332,6 +2432,8 @@ public final class FlowScriptV3Reader {
 			int first = output.size();
 			statement(item, scope, output);
 			if (output.size() > first) output.get(first).put("id", labelled.getFirstLabel().getName());
+			if (positions && output.size() > first && source.startsWith(labelled.getFirstLabel().getName(), pos(labelled)))
+				at(output.get(first)).put("label", List.of(pos(labelled), pos(labelled) + labelled.getFirstLabel().getName().length()));
 			return;
 		}
 		// a FunctionNode is a Rhino Scope: refused before the blocks

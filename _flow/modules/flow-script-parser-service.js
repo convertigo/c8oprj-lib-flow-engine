@@ -3573,7 +3573,7 @@
 						props[key] = { kind: prop.kind, type: prop.type };
 					});
 					return JSON.stringify({ props: props, slots: flowScriptBlockSlotNames(blocks, String(name)) });
-				})));
+				}, !!(options && options.positions))));
 				if (reader.diagnostics && reader.diagnostics.length) {
 					var diagnostic = reader.diagnostics[0], refusal = new Error(diagnostic.message);
 					refusal.code = diagnostic.code;
