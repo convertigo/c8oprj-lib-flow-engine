@@ -387,6 +387,27 @@ try {
 	// 4. The places of the text are read for the edit only: the definition of a validation holds none.
 	check(JSON.stringify(definitionOf("Replay", replay)).indexOf("__flowScriptAt") < 0, "the definition of a validation holds no place");
 
+	// Force one sample's mutations to fail the syntax check and observe the measure's exit status.
+	var root = engineDir.getParentFile();
+	var measureRoot = new java.io.File(project, "measure");
+	var fixture = new java.io.File(measureRoot, "node_modules/acorn/dist/acorn.js");
+	var cases = JSON.parse(String(files.readFileToString(new java.io.File(root, "docs/flowscript-v3-rendering-cases.json"), "UTF-8"))).cases;
+	var sample = cases.filter(function (item) { return item.id === "N-SET"; })[0];
+	files.writeStringToFile(fixture, "exports.parse = function (code) { if (code !== " + JSON.stringify(sample.v3) +
+		") throw new Error('forced syntax refusal'); };", "UTF-8");
+	var command = new java.util.ArrayList();
+	[new java.io.File(java.lang.System.getProperty("java.home"), "bin/java"), "-Djava.io.tmpdir=" + project,
+		"-cp", java.lang.System.getProperty("java.class.path"), "org.mozilla.javascript.tools.shell.Main", "-version", "200",
+		new java.io.File(root, "tools/flowscript-v3-local-edit-measure.js"), engineDir, "render:N-SET"].forEach(function (part) {
+		command.add(new java.lang.String(String(part)));
+	});
+	var log = new java.io.File(measureRoot, "output.txt");
+	var measure = new java.lang.ProcessBuilder(command).redirectErrorStream(true).redirectOutput(log);
+	measure.environment().put("FLOW_FRONTBUILDER_RESOURCE_ROOT", String(measureRoot));
+	var status = measure.start().waitFor();
+	var output = String(files.readFileToString(log, "UTF-8"));
+	check(status === 1 && /texts written that are not JavaScript \(acorn\): [1-9]/.test(output), "the measure fails on an Acorn refusal:\n" + output);
+
 	print("flowscript-v3-local-edit: " + checks + " checks passed");
 } finally {
 	files.deleteQuietly(project);

@@ -2,8 +2,8 @@
 // of the specification and of the guides, the rendering cases, the examples of the grammar, the bodies of the bench
 // forms and of the patterns. On each sample, every property of every node is changed once, then its comment, "Is
 // active" and its name, and the node is deleted and moved up. Each answer is counted by what was written (sourceEdit:
-// local, statement, whole; an engine without the field counts as whole), with the lines of the sample that are not in
-// the text obtained, and the forms that are not written in place are listed. Each text written is parsed by acorn
+// local, statement, whole). A no-op counts as local and a missing sourceEdit counts as whole. The measure counts the
+// lines absent from the result and lists the forms written again. Each text written is parsed by acorn
 // (tests/support/javascript-parser.js, from the Svelte frontbuilder): a sample that is JavaScript must stay JavaScript.
 // Usage: bash tools/flowscript-v3-local-edit-measure.sh [sample id fragment] [mutation path to print, or *]
 var engineDir = new java.io.File(arguments[0]).getCanonicalFile();
@@ -148,3 +148,4 @@ print("texts written that are not JavaScript (acorn): " + broken.length + " of "
 var keys = Object.keys(forms).sort(function (a, b) { return forms[b].count - forms[a].count || (a < b ? -1 : 1); });
 print("not written in place, by form (" + keys.length + "):");
 keys.forEach(function (key) { print("  " + forms[key].count + " x " + key + "   e.g. " + forms[key].example); });
+if (broken.length) java.lang.System.exit(1);
