@@ -8,7 +8,9 @@
 // - an empty file, or one left with the marks of a merge conflict, counts as no file and is written again, and
 //   requestable.schema answers;
 // - the keys of a map (e-mails, identifiers) are not written as field names: a map is stored as the schema of its
-//   values, none of its keys.
+//   values, none of its keys;
+// - runs that returned no field ({} or null) do not make the result learned: the schema of the code stays the one
+//   given.
 var engineDir = String(new java.io.File(arguments.length > 0 ? arguments[0] : "_flow").getAbsolutePath());
 var __flowEngineDir = engineDir;
 var FileUtils = Packages.org.apache.commons.io.FileUtils;
@@ -50,7 +52,7 @@ var engine = eval(source.replace(anchor, "requestableByQName: __requestableByQNa
 
 write("c8oProject.yaml", "↓Learning [core.Project]:\n");
 // Each Flow answers the JSON it receives: the test chooses the result of each run.
-["Fields", "Whole", "Turns", "Kinds", "Empty", "Conflict", "Keys", "Wide", "Frozen", "Closed"].forEach(function (name) {
+["Fields", "Whole", "Turns", "Kinds", "Empty", "Conflict", "Keys", "Wide", "Frozen", "Closed", "Nothing", "Nulls"].forEach(function (name) {
 	write("_flow/flows/" + name + ".flow.js", 'const _flow = { sourceVersion: 3 }\n\nfunction ' + name + '({ input }) {\n  return JSON.parse(input.payload)\n}\n');
 });
 // A result that holds itself.
@@ -214,6 +216,25 @@ try {
 	var rootSchema = requestableSchema("Root");
 	assertTrue(rootSchema.ok === true && rootSchema.schemaOrigin === "learned" && rootSchema.schema.type === "object" &&
 		rootSchema.schema.additionalProperties.properties.n.type === "integer", "a map at the root is not a learned result: " + JSON.stringify(rootSchema).substring(0, 300));
+
+	// 5. Runs that returned no field ({} or null) tell no more than the code: the result is not said learned, and the
+	// schema given is the one of the code, until a run returns a field.
+	function effective(name) {
+		return JSON.parse(String(engine.outputSchema(JSON.stringify({ flowName: name, flowSource: flowSource(name), source: "effective",
+			detail: "full", allowRequestableSchema: false }))));
+	}
+	[["Nothing", {}], ["Nulls", null]].forEach(function (empty) {
+		var name = empty[0];
+		learn(name, empty[1]);
+		var told = effective(name);
+		var read = requestableSchema(name);
+		assertTrue(schemaFile(name).isFile() && told.learned === true && told.source === "static" && read.ok === true && read.schemaOrigin === "code" &&
+			read.schema.type !== "null", "a run that returned " + JSON.stringify(empty[1]) + " is the learned result: " +
+			JSON.stringify({ source: told.source, learned: told.learned, schema: told.schema, origin: read.schemaOrigin }));
+	});
+	learn("Nothing", { id: 1 });
+	assertTrue(effective("Nothing").source === "learned" && requestableSchema("Nothing").schemaOrigin === "learned" &&
+		requestableSchema("Nothing").schema.properties.id.type === "integer", "a run that returned a field after an empty one is not learned");
 } finally {
 	locked.forEach(function (file) { file.setWritable(true, false); });
 	FileUtils.deleteDirectory(root);

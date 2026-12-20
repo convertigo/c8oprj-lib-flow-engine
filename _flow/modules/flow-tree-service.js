@@ -8954,10 +8954,10 @@
 		} else if (declaredSchema) {
 			schema = declaredSchema;
 			schemaSource = "declared";
-		} else if (learnedSchema && schemaChoiceScore(learnedSchema) >= schemaChoiceScore(staticSchema)) {
+		} else if (learnedSchema && schemaChoiceScore(learnedSchema) > 0 && schemaChoiceScore(learnedSchema) >= schemaChoiceScore(staticSchema)) {
 			// A result learned from a run is given as soon as it tells as much as the code: its types are what a run
 			// returned, those of the code are a reading. The code stays the one given while it tells more (a first run
-			// without rows, a Flow changed since its last run).
+			// without rows, a Flow changed since its last run), or when the runs told nothing ({} or null).
 			schema = learnedSchema;
 			schemaSource = "learned";
 		} else {
