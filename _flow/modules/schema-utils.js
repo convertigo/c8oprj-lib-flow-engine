@@ -197,9 +197,10 @@
 
 	// What is known of a result, completed by what a later one shows. Nothing known is lost: a value that is null,
 	// missing or not told takes nothing away, an object or a list stays one whatever comes next, a text, a number or
-	// a boolean keeps its type (an integer and a number are numbers), and a map stays a map. The same results in any
-	// order end on the same schema, then nothing changes any more. Inside one sample (the items of a list), two
-	// scalar types leave the type unknown.
+	// a boolean keeps the type first seen (an integer and a number are numbers), and a map stays a map. Runs converge:
+	// once each result was seen, seeing them again changes nothing. The order counts for scalars only: {x:1} then
+	// {x:"s"} gives an integer, the reverse a string. Inside one sample (the items of a list), two scalar types leave
+	// the type unknown.
 	function complete(known, seen, sameSample) {
 		if (!known) {
 			return seen;

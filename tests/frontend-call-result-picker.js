@@ -1,8 +1,8 @@
 // A page calls a Flow and writes its result to a State (CallSequence $$out="page.reply"). The picker of a data source
-// listed that State with its declared type alone (object) and "No known path yet.": nothing gave it the result of the
-// Flow (audit of the Studio, 18/12). The result of a Flow is now learned when a developer runs it in the Studio (the
-// engine asks for it with learnResultSchema, never on a plain run), a later run completes it, and the State a call
-// writes to takes the schema of that result: the picker lists page.reply.orders, page.reply.orders[0].amount...
+// lists that State with more than its declared type (object) and "No known path yet.": the result of a Flow is
+// learned when a developer runs it in the Studio (the engine asks for it with learnResultSchema, never on a plain
+// run), a later run completes it, and the State a call writes to takes the schema of that result: the picker lists
+// page.reply.orders, page.reply.orders[0].amount...
 // A Flow that never ran in the Studio has no path to list, or the paths its code tells, whose types are a reading and
 // not what a run returned (orders: integer for a list): the source says which (pathsOrigin: unknown, code, learned,
 // declared) and, while no run told the paths, what to do (pathsHint). requestable.schema says it too (schemaOrigin).

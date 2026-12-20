@@ -1,8 +1,7 @@
-// A page calls a Flow with parameters (CallSequence > Variable). The name of a parameter was a free text and nothing
-// said what the Flow declares (audit of the Studio, 18/12). The name now proposes the inputs the header of the Flow
-// declares, each with its type and its default, and still takes a typed name: a Flow may read an input it does not
-// declare, which the page says with a warning, not an error. A parameter named after a number or boolean input is
-// edited as such. The "Output schema" of the call shows the result of the Flow, or says how it gets known.
+// A page calls a Flow with parameters (CallSequence > Variable). The name of a parameter proposes the inputs the header
+// of the Flow declares, each with its type and its default, and still takes a typed name: a Flow may read an input it
+// does not declare, which the page says with a warning, not an error. A parameter named after a number or boolean
+// input is edited as such. The "Output schema" of the call shows the result of the Flow, or says how it gets known.
 var engineDir = String(new java.io.File(arguments.length > 0 ? arguments[0] : "_flow").getAbsolutePath());
 var __flowEngineDir = engineDir;
 var resourceRoot = String(Packages.java.lang.System.getenv("FLOW_FRONTBUILDER_RESOURCE_ROOT") || "");

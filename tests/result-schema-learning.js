@@ -1,14 +1,14 @@
 // The schema of the result of a Flow is learned by the runs that ask for it (learnResultSchema: the run of a developer
-// in the Studio) and stored in _flow/schemas/<Flow>/result.out.schema.json, a file meant to be committed. A review
-// (20/12) showed what that learning could do to a run and to the file:
-// - a folder or a file that cannot be written failed the run (AccessDeniedException with its absolute path), and a
-//   result that holds itself ended the program (StackOverflowError), when a plain run answered;
-// - a field that came back null once lost its type and its nested paths, a null or text result replaced the whole
-//   schema, and two results in turn rewrote the file at each run;
-// - an empty file, or one left with the marks of a merge conflict, stayed as it was and made requestable.schema fail;
-// - the keys of a map (e-mails, identifiers) were written as field names, 120 more at each run.
-// Learning now never changes the answer of a run, completes what is stored without ever reducing it, repairs a file
-// it cannot read, and writes a map as a map (the schema of its values, none of its keys).
+// in the Studio) and stored in _flow/schemas/<Flow>/result.out.schema.json, a file meant to be committed. This test
+// proves that learning harms neither the run nor the file:
+// - a folder or a file that cannot be written, or a result that holds itself, leaves the answer of a plain run (no
+//   AccessDeniedException with an absolute path, no StackOverflowError);
+// - a field that comes back null keeps its type and its nested paths, a null or text result does not replace the
+//   whole schema, and two results in turn do not rewrite the file at each run;
+// - an empty file, or one left with the marks of a merge conflict, counts as no file and is written again, and
+//   requestable.schema answers;
+// - the keys of a map (e-mails, identifiers) are not written as field names: a map is stored as the schema of its
+//   values, none of its keys.
 var engineDir = String(new java.io.File(arguments.length > 0 ? arguments[0] : "_flow").getAbsolutePath());
 var __flowEngineDir = engineDir;
 var FileUtils = Packages.org.apache.commons.io.FileUtils;
