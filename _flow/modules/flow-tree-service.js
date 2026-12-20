@@ -8197,12 +8197,12 @@
 	// field (result.x = …), which goes after the fields: a text holds no result field beside a returned object, and
 	// there it is one more field of the object.
 	function returnStatementNodes(request, blocks) {
-		var places, text;
+		var places;
 		function path(node) { return String((node.props || node).path || ""); }
 		return function (parts, array, value) {
 			if (blockName(value) === "set" && path(value).indexOf("result.") === 0) return 1;
 			if (places === undefined) {
-				text = env.flowScriptPlaces ? requestFlowScript(request) : "";
+				var text = env.flowScriptPlaces ? requestFlowScript(request) : "";
 				places = text ? env.flowScriptPlaces(blocks, text) : null;
 			}
 			var read = places ? valueAt(places, parts) : null, size = 1;
@@ -8213,10 +8213,13 @@
 			}
 			var statement = span(1);
 			while (statement && span(size + 1) && span(size + 1)[0] === statement[0] && span(size + 1)[1] === statement[1]) size++;
-			if (size === 1 || path(read[read.length - 2]).indexOf("result.") !== 0 || !/^(?:[A-Za-z_$][\w$]*\s*:\s*)?return\s*\{/.test(text.substring(statement[0], statement[1]))) return 1;
+			if (size === 1) return 1;
+			var field = read[read.length - 2];
+			var sites = (field.__flowScriptAt || {}).props || {};
+			if (!(sites.path && sites.path.key || sites.$$out && sites.$$out.key)) return 1;
 			for (var back = 1; back <= size; back++) {
 				var node = array[array.length - back], placed = read[read.length - back];
-				if (!node || blockName(node) !== blockName(placed) || path(node) !== path(placed)) return 1;
+				if (!node || blockName(node) !== blockName(placed) || path(node) !== path(placed) || node.out !== placed.out) return 1;
 			}
 			return size;
 		};

@@ -136,6 +136,15 @@ try {
 	var logged = dropped("a block dropped on the Flow", "log", "nodes", "inside", "local", [], ['  log({ level: "info", logger: "context", message: "" })']);
 	check(logged === replay.replace("  return {", '  log({ level: "info", logger: "context", message: "" })\n  return {'), "the block is the line before the return:\n" + logged);
 
+	['return /* keep */ { count: orders.length }', 'return { first: text.trim({ text: " one " }) }'].forEach(function (statement) {
+		var source = replay.replace("return { orders, count: orders.length }", statement);
+		var out = api("applyMutation", { target: "flow", name: "Replay", flowSource: source,
+			mutation: { op: "append", path: "nodes", value: { block: "log", props: { message: "inserted" } } } });
+		var result = written("a log appended before an authored return", "Replay", source, out, "local");
+		check(result === source.replace("  " + statement, '  log({ message: "inserted" })\n  ' + statement),
+			"the return and the rest of the text stay as written:\n" + result);
+	});
+
 	// A text cannot hold a result field assigned beside a returned object: with an assignment of a result field added
 	// among its steps, every return { … } of the Flow is written as result fields and a return, and nothing else is.
 	var early = 'const _flow = { sourceVersion: 3, inputs: { rows: { type: "array" } } }\n\nfunction Early({ input, config, result }) {\n' +
