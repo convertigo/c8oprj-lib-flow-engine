@@ -634,7 +634,8 @@
 	// - properties equal to their runtime default are left out (RUNTIME_DEFAULTS);
 	// - a hidden intermediate (local.__chain<N>) written by one node and only copied by the next set is folded into
 	//   that set's target, then the remaining ones are numbered in order of appearance: these locals are the
-	//   engine's own (reserved prefix __), never read by the author.
+	//   engine's own (reserved prefix __), never read by the author. A copy into another hidden local is not folded:
+	//   the node that writes a hidden local the text names stays the same, under the name the tree shows.
 	function guardDefinition(definition) {
 		var copy = JSON.parse(JSON.stringify(definition || {}));
 		if (copy.flow && typeof copy.flow === "object") copy.flow.sourceVersion = 3;
@@ -661,6 +662,7 @@
 				var target = node && (node.out !== undefined ? node.out : blockOf(node) === "set" ? (node.props || {}).path : undefined);
 				if (!HIDDEN_LOCAL.test(String(target || "")) || node.disabled !== undefined || blockOf(next) !== "set" || !next.props || next.props.value !== "${" + target + "}"
 					|| Object.keys(next.props).length !== 2 || next.disabled !== undefined || next.out !== undefined || next.comment !== undefined
+					|| HIDDEN_LOCAL.test(String(next.props.path))
 					|| countOccurrences(text, String(target)) !== 2 || /\blocal\b(?!\s*\.)/.test(text.replace(/"(?:\\.|[^"\\])*"\s*:/g, ""))) continue;
 				if (node.out !== undefined) node.out = next.props.path;
 				else node.props.path = next.props.path;

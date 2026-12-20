@@ -95,6 +95,9 @@ public final class FlowScriptV3Reader {
 	private final Set<String> typedLists = new HashSet<>();
 	private final Set<String> typedMaps = new HashSet<>();
 	private int chain;
+	// The hidden locals the source names: a rendering writes under its name each one it cannot fold into a statement
+	// (local.__chain1 = text.trim({ … }), return local.__chain1). A hidden local of this reading takes none of these names.
+	private final Set<String> hiddenNames = new HashSet<>();
 	private AstRoot root;
 	private String resultStyle = "";
 	// A refusal of the v2 checks of a block call (an unknown slot, an assignment and $$out): raised when the whole source
@@ -110,6 +113,8 @@ public final class FlowScriptV3Reader {
 		starts.add(0);
 		for (int i = 0; i < this.source.length(); i++) if (this.source.charAt(i) == '\n') starts.add(i + 1);
 		lineStarts = starts.stream().mapToInt(Integer::intValue).toArray();
+		var named = java.util.regex.Pattern.compile("__(?:chain|caught|count)\\d+").matcher(this.source);
+		while (named.find()) hiddenNames.add(named.group());
 	}
 
 	/** Returns {definition, diagnostics}; all values cross LiveConnect as a JSON string. */
@@ -487,6 +492,12 @@ public final class FlowScriptV3Reader {
 		Scope(Scope parent) { this.parent = parent; }
 	}
 	private int loopDepth, countedDepth, counted;
+	/** The next hidden local of a family (chain and caught share their numbers, count has its own), past the names of the source. */
+	private String hiddenLocal(String family) {
+		String name;
+		do name = "__" + family + (family.equals("count") ? ++counted : ++chain); while (hiddenNames.contains(name));
+		return "local." + name;
+	}
 	private Binding lookup(String name, Scope scope) {
 		for (Scope current = scope; current != null; current = current.parent) if (current.names.containsKey(name)) return current.names.get(name);
 		return null;
@@ -1233,7 +1244,7 @@ public final class FlowScriptV3Reader {
 		Object target = parts.get(0);
 		String path = "";
 		for (int i = 1; i < parts.size(); i++) {
-			path = "local.__chain" + (++chain);
+			path = hiddenLocal("chain");
 			before.add(capture("object.merge", map("target", target, "source", parts.get(i)), path, node));
 			target = path;
 		}
@@ -1254,11 +1265,11 @@ public final class FlowScriptV3Reader {
 		if (readCall(call, scope)) {
 			// flow.call({ … }).total: the call writes a hidden local, whose field the expression reads, as
 			// const r = flow.call({ … }); const total = r.total
-			String hidden = "local.__chain" + (++chain);
+			String hidden = hiddenLocal("chain");
 			return new Lowered(List.of(callNode(call, scope, hidden)), hidden);
 		}
 		if (!globalBlock(call).isEmpty()) {
-			String path = "local.__chain" + (++chain);
+			String path = hiddenLocal("chain");
 			return new Lowered(List.of(capture(globalBlock(call), globalProps(call, scope), path, call)), path);
 		}
 		if (Set.of("Object.entries", "Date.now").contains(compact(raw(call.getTarget()))))
@@ -1277,7 +1288,7 @@ public final class FlowScriptV3Reader {
 			declare(((Name) fn.getParams().get(0)).getIdentifier(), "const", fn, inner, "current");
 			AstNode body = arrowBody(fn, 1, call);
 			String predicate = rewritten(body, inner);
-			String path = "local.__chain" + (++chain);
+			String path = hiddenLocal("chain");
 			var before = new ArrayList<Map<String, Object>>(prefix.before);
 			Map<String, Object> props;
 			if (name.equals("map")) props = map("items", listSource(receiver, scope, prefix), "select", unparen(body) instanceof ObjectLiteral ? value(unparen(body), inner) : predicate);
@@ -1303,7 +1314,7 @@ public final class FlowScriptV3Reader {
 			if (keys == null) reject("FLOWSCRIPT_V3_LIST_METHOD", call,
 				"Compare one key of the two items with a.k - b.k, a.k.localeCompare(b.k) or a.k < b.k ? -1 : a.k > b.k ? 1 : 0 (b before a for descending), and join several keys with ||.");
 			var prefix = lower(receiver, scope);
-			String path = "local.__chain" + (++chain);
+			String path = hiddenLocal("chain");
 			var before = new ArrayList<Map<String, Object>>(prefix.before);
 			var props = map("items", listSource(receiver, scope, prefix));
 			props.putAll(sortProperties(keys.get(0)));
@@ -1446,12 +1457,12 @@ public final class FlowScriptV3Reader {
 		if (slotted(value) || candidate instanceof ConditionalExpression conditional &&
 			(holdsBlockStep(conditional.getTrueExpression(), scope) || holdsBlockStep(conditional.getFalseExpression(), scope))) lower(value, scope);
 		if (value instanceof FunctionCall call && !merge(call) && (!globalBlock(call).isEmpty() || isBlockCall(call))) {
-			String path = "local.__chain" + (++chain);
+			String path = hiddenLocal("chain");
 			assign(output, path, value, scope, at);
 			return path;
 		}
 		var lowered = lower(value, scope);
-		String path = "local.__chain" + (++chain);
+		String path = hiddenLocal("chain");
 		output.addAll(lowered.before);
 		if (!lowered.before.isEmpty()) output.add(node("set", map("path", path, "value", "${" + lowered.expression + "}"), at));
 		else set(output, path, value, scope, at);
@@ -1619,7 +1630,7 @@ public final class FlowScriptV3Reader {
 			before.addAll(receiver.before);
 			text = receiver.before.isEmpty() ? value(step.text, scope) : "${" + receiver.expression + "}";
 		}
-		String path = "local.__chain" + (++chain), plain = step.flags.replace("g", ""), block;
+		String path = hiddenLocal("chain"), plain = step.flags.replace("g", ""), block;
 		var props = new LinkedHashMap<String, Object>();
 		if (step.method.equals("test") || step.method.equals("match")) {
 			block = "text.match";
@@ -1932,7 +1943,7 @@ public final class FlowScriptV3Reader {
 			output.addAll(listed.before);
 			if (listed.expression.matches("local\\.__chain\\d+")) list = listed.expression;
 			else {
-				String hidden = "local.__chain" + (++chain);
+				String hidden = hiddenLocal("chain");
 				output.add(node("set", map("path", hidden, "value", "${" + listed.expression + "}"), loop));
 				list = hidden;
 			}
@@ -1982,7 +1993,7 @@ public final class FlowScriptV3Reader {
 			}
 			return !continued[0];
 		});
-		String hidden = continued[0] ? "local.__count" + (++counted) : binding.mapped;
+		String hidden = continued[0] ? hiddenLocal("count") : binding.mapped;
 		set(output, hidden, variable.getInitializer(), scope, loop);
 		var body = new ArrayList<Map<String, Object>>();
 		String conditionValue;
@@ -2223,7 +2234,7 @@ public final class FlowScriptV3Reader {
 			else if (slotted(value) || value instanceof FunctionCall call && call.getClass() == FunctionCall.class && globalBlock(call).isEmpty() && isBlockCall(call) && !merge(call)) {
 				// return flow.try({ … }), a call with a slot or a block call (return entity.read({ … })): its output goes to a
 				// hidden local, returned, as const row = entity.read({ … }); return row
-				String hidden = "local.__chain" + (++chain);
+				String hidden = hiddenLocal("chain");
 				output.add(callNode((FunctionCall) unparen(value), scope, hidden));
 				output.add(node("return", map("value", "${" + hidden + "}"), statement));
 			} else {
@@ -2305,7 +2316,7 @@ public final class FlowScriptV3Reader {
 			} else {
 				// catch { … } declares no name: the error goes to local.error, or to a hidden local when the Flow has its own
 				// error local, which the try must not overwrite
-				errorPath = allNames.contains("error") || java.util.regex.Pattern.compile("\\blocal\\s*\\.\\s*error\\b").matcher(source).find() ? "local.__caught" + (++chain) : "local.error";
+				errorPath = allNames.contains("error") || java.util.regex.Pattern.compile("\\blocal\\s*\\.\\s*error\\b").matcher(source).find() ? hiddenLocal("caught") : "local.error";
 			}
 			var node = control("try", map("error", errorPath), trial, "try", branch(trial.getTryBlock(), scope));
 			node.put("catch", branch(clause.getBody(), catchScope));

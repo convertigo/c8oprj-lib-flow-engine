@@ -467,6 +467,14 @@ are folded into the assignment that only copies them and numbered in order. A na
 written in its call form; when even the call forms read back differently, the rendering is refused
 (`FLOWSCRIPT_V3_RENDER_CHANGED_PROGRAM`) and nothing is written.
 
+**Hidden locals written under their name.** A hidden local that no statement can hold is written as it is
+(`local.__chain1 = text.trim({ … })` then, after a block added before it, `return local.__chain1`; the counter
+`local.__count<N>` of a counted loop; `error: "local.__caught<N>"`). A reading never gives one of its own hidden locals
+a name its source holds: it takes the next number that is free, so the hidden locals the text does not name keep the
+numbers they had. A hidden local also keeps the node that writes it: the guard does not fold a hidden local into an
+assignment to another hidden local, so `return items.filter(…)` stays a `list.filter` call once its local is named. The
+nodes thus keep the names the tree shows for them when a Flow is written again.
+
 ## 15. Changes after the L6 bench (L0′, 18/11/2026)
 
 The L6 bench (v3 form B against v2, ML4, Opus and gpt-6-sol, 120/120 cases in both arms) showed 15 refusals of common
