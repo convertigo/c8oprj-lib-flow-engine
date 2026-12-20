@@ -150,8 +150,16 @@ try {
 	var tree = String(engine.describeTree(JSON.stringify({
 		target: "engine", engineSource: engineSource, project: "Shop", projectDir: String(root.getAbsolutePath())
 	})));
-	assertTrue((tree.match(/FRONTEND_CALLS_PRIVATE_FLOW/g) || []).length === 2 && /Shop\.Audit, which is private/.test(tree)
-		&& /Shop\.Purge, which is private/.test(tree), "The tree tells the warning of each private target");
+	// The same warning is also told on the node it names: the warnings are counted by their text.
+	var privateWarnings = {};
+	JSON.parse(tree, function (key, value) {
+		if (value && typeof value === "object" && value.code === "FRONTEND_CALLS_PRIVATE_FLOW") {
+			privateWarnings[String(value.message)] = true;
+		}
+		return value;
+	});
+	assertTrue(Object.keys(privateWarnings).length === 2 && /Shop\.Audit, which is private/.test(tree)
+		&& /Shop\.Purge, which is private/.test(tree), "The tree tells the warning of each private target: " + JSON.stringify(Object.keys(privateWarnings)));
 	var describedWithTree = described();
 
 	// The developer sets the accessibility of the Flow to Hidden: the next menu no longer tells it, while no source of

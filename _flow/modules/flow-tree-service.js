@@ -1100,8 +1100,10 @@
 					diagnostics: (described.diagnostics || []).slice(0)
 				});
 			}
+			var diagnostics = mergeFrontendDiagnostics(described.diagnostics, frontendCallDiagnostics(described, request, file));
+			tellFrontendNodeDiagnostics(described.tree && described.tree.children, diagnostics);
 			return normalizeTree(Object.assign({}, described, {
-				diagnostics: mergeFrontendDiagnostics(described.diagnostics, frontendCallDiagnostics(described, request, file))
+				diagnostics: diagnostics
 			}));
 		}
 		return {
@@ -2286,6 +2288,7 @@
 			code: "FRONTEND_CALLSEQUENCE_VARIABLE_UNKNOWN",
 			message: "Unknown CallSequence variable " + JSON.stringify(name) + " for " + requestable + ". Accepted inputs: " + accepted + ".",
 			path: namePath,
+			sourcePath: variable && variable.sourcePath,
 			requestable: requestable,
 			variable: name,
 			validVariables: validNames,
@@ -2562,6 +2565,68 @@
 			}
 		});
 		return out;
+	}
+
+	// The errors and warnings of a document are told on the nodes they name too, where a Studio marks them in its tree
+	// and says them in its properties: each goes to the node of its source whose mutation path starts its own the
+	// longest way (the node itself, one of its properties, a cell of its table), else to the first node of its source
+	// (its page, its layout, its component). One whose source has no node here stays on the document alone, where
+	// the agents read them all. Only the nodes the tree shows are looked at, and none when nothing is to tell: the
+	// description already computed is walked once, nothing is described again.
+	function tellFrontendNodeDiagnostics(roots, diagnostics) {
+		var bySource = {};
+		var entries = [];
+		(diagnostics || []).forEach(function (diagnostic) {
+			var severity = String(diagnostic && (diagnostic.severity || diagnostic.level) || "");
+			var sourcePath = String(diagnostic && diagnostic.sourcePath || "");
+			if (sourcePath && (severity === "error" || severity === "warning")) {
+				var entry = { diagnostic: diagnostic, severity: severity, path: String(diagnostic.path || ""), node: null, named: 0 };
+				(bySource[sourcePath] = bySource[sourcePath] || []).push(entry);
+				entries.push(entry);
+			}
+		});
+		if (!entries.length) {
+			return;
+		}
+		(function visit(nodes, inherited) {
+			(nodes || []).forEach(function (node) {
+				var sourcePath = String(node && node.sourcePath || inherited);
+				var own = String(node && node.sourceMutationPath || "");
+				(bySource[sourcePath] || []).forEach(function (entry) {
+					var named = own && entry.path.indexOf(own) === 0 &&
+						(entry.path.length === own.length || ".[".indexOf(entry.path.charAt(own.length)) >= 0) ? own.length : 0;
+					if (!entry.node || named > entry.named) {
+						entry.node = node;
+						entry.named = named;
+					}
+				});
+				visit(frontendProjectedChildren(node, "").children, sourcePath);
+			});
+		})(roots, "");
+		entries.forEach(function (entry) {
+			if (!entry.node) {
+				return;
+			}
+			var diagnostic = entry.diagnostic;
+			var told = { severity: entry.severity, code: String(diagnostic.code || ""), message: String(diagnostic.message || "") };
+			// what to do about it, as the diagnostic says it: its hint, then its next step
+			var hint = [diagnostic.hint, diagnostic.next].filter(function (text) { return typeof text === "string" && text; }).join(" ");
+			if (hint) {
+				told.hint = hint;
+			}
+			var property = /^\.props\.([A-Za-z_$][\w$-]*)$/.exec(entry.named ? entry.path.substring(entry.named) : "");
+			if (diagnostic.property || property) {
+				told.property = String(diagnostic.property || property[1]);
+			}
+			// the line of its source, when the diagnostic knows it: a code editor marks it there
+			if (typeof diagnostic.line === "number" && diagnostic.line > 0) {
+				told.line = diagnostic.line;
+				if (typeof diagnostic.column === "number" && diagnostic.column > 0) {
+					told.column = diagnostic.column;
+				}
+			}
+			(entry.node.diagnostics = entry.node.diagnostics || []).push(told);
+		});
 	}
 
 	// The client action values the frontbuilder composes (portableExpression.ts): literals, statically known paths of the
@@ -3282,6 +3347,8 @@
 			info.readOnlyReference = !!(request && request.readOnlyReference);
 		}
 		if (node.descriptorId) info.descriptorId = String(node.descriptorId);
+		// the errors and warnings that name this node (tellFrontendNodeDiagnostics)
+		if (node.diagnostics && node.diagnostics.length) info.diagnostics = node.diagnostics;
 		var definition = measureFrontendAuthoring("definition", function () {
 			return frontendAuthoringDefinition(node);
 		});
@@ -3535,6 +3602,7 @@
 			projectionId: true,
 			category: true,
 			descriptorId: true,
+			diagnostics: true,
 			icon: true,
 			kind: true,
 			label: true,
@@ -5513,7 +5581,9 @@
 		root = normalizeTree(root);
 		// This tree replaces, in the Studio, the one the tree request described before the change: a call tells here
 		// too what its requestable declares now (the parameters to propose, the schema of its result).
-		flowSvelteCallContractDiagnostics(root, request.request || {});
+		// and what its source has to fix now, on the nodes of the tree: the document does not answer its diagnostics here
+		tellFrontendNodeDiagnostics([root], mergeFrontendDiagnostics(document.diagnostics,
+			flowSvelteCallContractDiagnostics(root, request.request || {})));
 		addFrontendAuthoringNode(projected, root, rootPath, sourceFile);
 		return {
 			ok: true,

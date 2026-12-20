@@ -10,7 +10,10 @@ const project = vm.runInNewContext('(' + source.slice(start, end) + ')', {
     toPath() { return {normalize: () => path.resolve(this.path)}; } },
   normalizeTree: value => JSON.parse(JSON.stringify(value)),
   // what a call tells of its requestable (the parameters to propose, the schema of its result) is told on the tree given back
-  flowSvelteCallContractDiagnostics(node) { node.contractTold = true; },
+  flowSvelteCallContractDiagnostics(node) { node.contractTold = true; return [{code: 'CALL'}]; },
+  mergeFrontendDiagnostics: (existing, additions) => (existing || []).concat(additions || []),
+  // and what its source has to fix, on its nodes
+  tellFrontendNodeDiagnostics(roots, diagnostics) { roots[0].told = diagnostics.map(diagnostic => diagnostic.code); },
   addFrontendAuthoringNode(parent, node, rootPath) { parent.children.push({...node, path: rootPath}); }
 });
 const target = '/fixture/Source.flow.svelte';
@@ -19,8 +22,9 @@ const root = {kind: 'provider.CustomSource', sourcePath: target, sourceMutationP
 const request = {sourcePath: '/fixture/./Source.flow.svelte', authoringRootPath: 'any.visual.anchor'};
 const app = {children: [{kind: 'folder', children: [root]}]};
 const before = JSON.stringify(app);
-const result = project({...request, document: {tree: app}});
+const result = project({...request, document: {tree: app, diagnostics: [{code: 'SOURCE'}]}});
 assert.equal(result.ok, true);
+assert.deepEqual(result.children[0].told, ['SOURCE', 'CALL'], 'the projected tree must tell what its source has to fix on its nodes');
 assert.equal(result.children[0].path, request.authoringRootPath);
 assert.equal(result.children[0].kind, root.kind);
 assert.equal(result.children[0].label, root.label);
