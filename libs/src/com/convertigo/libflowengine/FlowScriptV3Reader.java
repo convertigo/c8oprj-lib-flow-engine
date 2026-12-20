@@ -109,6 +109,7 @@ public final class FlowScriptV3Reader {
 	// With positions, each node says where it was read (__flowScriptAt): the statement, its comment, the names in scope and,
 	// by property, the expression. The edit of one property of a tree writes there and leaves the rest of the source as is.
 	private final boolean positions;
+	private boolean labelledDeclaration;
 	private Scope statementScope;
 
 	private FlowScriptV3Reader(String source, Function catalog, boolean positions) {
@@ -401,6 +402,8 @@ public final class FlowScriptV3Reader {
 		root = ast;
 		// A function declared in a body is refused where it stands (statement), in the order of the source.
 		visit(ast, part -> {
+			if (positions && part instanceof org.mozilla.javascript.ast.LabeledStatement labelled
+					&& labelled.getStatement() instanceof VariableDeclaration) labelledDeclaration = true;
 			if (part instanceof VariableDeclaration declaration) for (var variable : declaration.getVariables()) {
 				if (variable.getTarget() instanceof Name n) allNames.add(n.getIdentifier());
 				if (variable.getTarget() instanceof Name n && variable.getInitializer() != null && unparen(variable.getInitializer()) instanceof FunctionNode)
@@ -486,6 +489,7 @@ public final class FlowScriptV3Reader {
 		}
 		if (deferred != null) throw new Refusal(deferred);
 		if (positions) definition.put("__flowScriptImports", new LinkedHashMap<>(imports));
+		if (labelledDeclaration) definition.put("__flowScriptLabelledDeclaration", true);
 		assignNames(definition);
 		return definition;
 	}
@@ -1775,6 +1779,7 @@ public final class FlowScriptV3Reader {
 					var where = at(output.get(i));
 					where.put("span", List.of(from, to));
 					where.put("names", visible);
+					if (item instanceof VariableDeclaration) where.put("declaration", true);
 					if (loopDepth > 0) where.put("loop", true);
 					if (i == first && gap.to > gap.from) where.put("comment", List.of(gap.from, gap.to));
 				}

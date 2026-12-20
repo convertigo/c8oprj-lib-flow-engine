@@ -8653,7 +8653,7 @@
 	// Mutations of the inputs alone write the inputs entry of the header and nothing else: the rest of the FlowScript,
 	// which they did not touch, stays as its author wrote it. Kept only when the header read back is the one the
 	// mutations gave beside the entries it had; any other case renders the Flow.
-	function flowInputsHeaderSource(request, definition, mutations) {
+	function flowInputsHeaderSource(request, definition, mutations, blocks) {
 		var code = request.flowSource, meta = definition.flow;
 		if (request.definition !== undefined && request.definition !== null || typeof code !== "string" || !meta
 				|| !env.flowScriptHeaderEntry || !env.isFlowScriptSource(code)
@@ -8662,6 +8662,8 @@
 		}
 		var written = env.flowScriptHeaderEntry(code, "inputs", meta.inputs || {});
 		if (written === null) return null;
+		var places = meta.sourceVersion === 3 && env.flowScriptPlaces ? env.flowScriptPlaces(blocks, code) : null;
+		if (places && places.__flowScriptLabelledDeclaration) return null;
 		function others(header) {
 			header = normalizeTree(header || {});
 			delete header.inputs;
@@ -8732,7 +8734,7 @@
 		// The FlowScript of the request keeps all that the mutations did not touch: the header entry of the inputs, the text
 		// of a property or of a statement ("local"), or the statement written again ("statement"); else the whole source
 		// is written from the definition ("whole").
-		var headerSource = target === "flow" && renderFlowScript ? flowInputsHeaderSource(request, definition, mutations) : null;
+		var headerSource = target === "flow" && renderFlowScript ? flowInputsHeaderSource(request, definition, mutations, blocks) : null;
 		var localEdit = !headerSource && written ? env.flowScriptLocalEdit(blocks, request.flowSource, written, definition) : null;
 		// a const or a let renamed with its reads: the local has the new name in the tree as in the text
 		if (localEdit && localEdit.definition) {

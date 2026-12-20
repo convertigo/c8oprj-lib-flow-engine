@@ -185,6 +185,7 @@
 	}
 
 	function edit(code, positioned, before, after, env) {
+		if (positioned.__flowScriptLabelledDeclaration) return null;
 		var eol = code.indexOf("\r\n") >= 0 ? "\r\n" : "\n";
 		var imports = positioned.__flowScriptImports || {}, callees = {};
 		Object.keys(imports).forEach(function (alias) { if (!/\.\*$/.test(alias)) callees[imports[alias]] = alias; });
@@ -285,9 +286,7 @@
 			// an attribute of the call, with the statement written again (or the name of the const or let, renameDeclared).
 			function writeName(at, node, first) {
 				var explicit = node.id !== undefined && node.id !== node.__flowImplicitId;
-				if (mode !== "local" || !first || !at.span) return false;
-				var statement = at.label ? code.substring(at.label[1], at.span[1]).replace(/^\s*:\s*/, "") : code.substring(at.span[0], at.span[1]);
-				if (/^(?:const|let|var|class|function)(?![\w$])/.test(statement)) return false;
+				if (mode !== "local" || !first || !at.span || at.declaration) return false;
 				if (at.label) {
 					if (explicit) {
 						if (!IDENTIFIER.test(String(node.id))) return false;

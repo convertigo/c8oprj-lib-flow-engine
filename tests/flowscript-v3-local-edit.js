@@ -363,6 +363,17 @@ try {
 		.replace("{ n, other: { n: n }, m: n ? n : 0 }", "{ n: total, other: { n: total }, m: total ? total : 0 }").replace("return { n,", "return { n: total,"),
 		"each read of the let takes its new name, and nothing else:\n" + everyForm);
 
+	var legacy = 'const _flow = { sourceVersion: 3, inputs: { count: { type: "integer", default: 1 } } }\n' +
+		'function Legacy({ input, config, result }) {\n  old: /* keep */ const n = 2\n  return { n }\n}\n';
+	[
+		{ op: "replace", path: "nodes[0].props.value", value: 3 },
+		{ op: "replace", path: "nodes[0].id", value: "edited" },
+		{ op: "replace", path: "flow.inputs.count.default", value: 4 }
+	].forEach(function (mutation) {
+		var source = edited("an edit to source with a labelled declaration", "Legacy", legacy, mutation, "whole");
+		check(!/\b(?:old|edited):\s*(?:\/\*.*?\*\/\s*)?const\b/.test(source), "the whole render replaces the legacy declaration");
+	});
+
 	// 4. The places of the text are read for the edit only: the definition of a validation holds none.
 	check(JSON.stringify(definitionOf("Replay", replay)).indexOf("__flowScriptAt") < 0, "the definition of a validation holds no place");
 
