@@ -395,9 +395,11 @@
 			} catch (_noAuthentication) {
 			}
 			// The inputs a Flow declares in its header, with their type and their default: what a call proposes as
-			// parameters. Read from the source as it is now, an input declared since is among them.
+			// parameters. Read from the source as it is now, an input declared since is among them. A request asking the
+			// private calls alone does not read the header.
 			try {
-				if (target.kind === "flow" && typeof env.flowDeclaredInputs === "function" && typeof dbo.getFlowSource === "function") {
+				if (request.privateCallsOnly !== true && target.kind === "flow" && typeof env.flowDeclaredInputs === "function" &&
+						typeof dbo.getFlowSource === "function") {
 					var declared = env.flowDeclaredInputs(String(dbo.getName()), String(dbo.getFlowSource()));
 					if (declared && typeof declared === "object") {
 						contract.inputs = declared;

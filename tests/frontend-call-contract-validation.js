@@ -146,16 +146,21 @@ assertTrue(legacyContract && legacyContract.accessibility === "Private" && legac
 var referencedContract = requestableService.inputContract({ project: "Marketplace" }, "lib_Users.Me", lookup);
 assertTrue(referencedContract && referencedContract.accessibility === "Hidden" && referencedContract.target.project === "lib_Users",
 	"A Flow of a referenced project: " + JSON.stringify(referencedContract));
-// Who may call a target, asked alone (privateCallsOnly, the state of a builder): its variables are not read.
-var variablesRead = 0;
+// Who may call a target, asked alone (privateCallsOnly, the state of a builder): neither its variables nor the header
+// of its source are read.
+var variablesRead = 0, sourcesRead = 0;
 catalogue["Marketplace.Replay"] = fakeRequestable("com.twinsoft.convertigo.beans.flow.Flow", "Marketplace", "Private", false, []);
 catalogue["Marketplace.Replay"].getVariables = catalogue["Marketplace.Replay"].getAllVariables = function () { variablesRead++; return []; };
-var whoMayCall = requestableService.inputContract({ project: "Marketplace", privateCallsOnly: true }, ".Replay", lookup);
+catalogue["Marketplace.Replay"].getName = function () { return "Replay"; };
+catalogue["Marketplace.Replay"].getFlowSource = function () { sourcesRead++; return "const _flow = { sourceVersion: 3 }"; };
+var withHeaders = Object.assign({}, lookup, { flowDeclaredInputs: function () { return { since: { type: "string" } }; } });
+var whoMayCall = requestableService.inputContract({ project: "Marketplace", privateCallsOnly: true }, ".Replay", withHeaders);
 assertTrue(whoMayCall && whoMayCall.accessibility === "Private" && whoMayCall.target.qname === "Marketplace.Replay" &&
-	whoMayCall.target.name === "Replay" && !("schema" in whoMayCall) && variablesRead === 0,
-	"The private calls asked alone read no variable: " + JSON.stringify(whoMayCall) + " " + variablesRead);
-requestableService.inputContract({ project: "Marketplace" }, ".Replay", lookup);
-assertTrue(variablesRead > 0, "The contract asked whole still reads them");
+	whoMayCall.target.name === "Replay" && !("schema" in whoMayCall) && !("inputs" in whoMayCall) && variablesRead === 0 && sourcesRead === 0,
+	"The private calls asked alone read no variable and no header: " + JSON.stringify(whoMayCall) + " " + variablesRead + " " + sourcesRead);
+var whole = requestableService.inputContract({ project: "Marketplace" }, ".Replay", withHeaders);
+assertTrue(variablesRead > 0 && sourcesRead > 0 && whole.inputs && whole.inputs.since.type === "string",
+	"The contract asked whole still reads them: " + JSON.stringify(whole));
 
 function callDocument(requestable, contract) {
 	return flowTreeService.embeddedFlowSvelteDocument("/smoke/+page.flow.svelte", [
