@@ -89,6 +89,49 @@
 		lines.push("");
 	}
 
+	// One entry of the _flow header written where it stands, or added after the last one: every other character of the
+	// text stays as its author wrote it, line endings included. positions are the AST ranges of the header
+	// (locations of native-property-contract.js). Answers null for a text without a _flow literal to write in.
+	function flowScriptHeaderEntry(code, key, value, positions) {
+		code = String(code);
+		var header = positions && positions._flow, at = positions && positions["_flow." + key];
+		if (!header || code.charAt(header.start) !== "{" || code.charAt(header.end - 1) !== "}") return null;
+		var eol = code.indexOf("\r\n") >= 0 ? "\r\n" : "\n";
+		function lineStart(offset) { return Math.max(code.lastIndexOf("\n", offset - 1), code.lastIndexOf("\r", offset - 1)) + 1; }
+		function indentAt(offset) { return code.substring(lineStart(offset)).match(/^[ \t]*/)[0]; }
+		function literal(indent, column) { return flowScriptCompound(value, indent, sourceLiteral, false, column).replace(/\n/g, eol); }
+		if (at) return code.substring(0, at.start) + literal(indentAt(at.start), at.start - lineStart(at.start)) + code.substring(at.end);
+		var name = flowScriptObjectKey(key) + ": ", last = -1;
+		Object.keys(positions).forEach(function (path) { if (path.indexOf("_flow.") === 0) last = Math.max(last, positions[path].end); });
+		var lines = /[\r\n]/.test(code.substring(header.start, header.end)), indent, entry;
+		if (last < 0) {
+			var inside = code.substring(header.start + 1, header.end - 1).replace(/\s+$/, "");
+			if (!inside.trim()) {
+				return code.substring(0, header.start) + "{ " + name
+					+ literal(indentAt(header.start), header.start - lineStart(header.start) + 2 + name.length) + " }" + code.substring(header.end);
+			}
+			// a header that holds comments only keeps them: the entry comes after the last one, indented as the first
+			var end = header.start + 1 + inside.length, first = end - inside.replace(/^\s+/, "").length;
+			if (!lines) return code.substring(0, end) + " " + name + literal(indentAt(end), end - lineStart(end) + 1 + name.length) + code.substring(end);
+			indent = lineStart(first) > header.start ? indentAt(first) : indentAt(header.start) + "  ";
+			return code.substring(0, end) + eol + indent + name + literal(indent, indent.length + name.length) + code.substring(end);
+		}
+		// after the comma of the last entry when it has one, so that a header written with trailing commas keeps them
+		var comma = /^\s*,/.exec(code.substring(last, header.end - 1)), after = comma ? last + comma[0].length : last;
+		// and after the comment that ends the line of the last entry, which stays with it
+		var kept = /^[ \t]*(?:\/\/[^\r\n]*|\/\*(?:[^*\r\n]|\*(?!\/))*\*\/)/.exec(code.substring(after, header.end - 1));
+		var at = kept ? after + kept[0].length : after;
+		// the comma the last entry lacks is written before a // comment, which would hold it
+		var open = comma ? code.substring(0, at) : kept && /^[ \t]*\/\//.test(kept[0])
+			? code.substring(0, last) + "," + code.substring(last, at) : code.substring(0, at) + ",";
+		indent = indentAt(last);
+		if (lines) {
+			return open + eol + indent + name + literal(indent, indent.length + name.length) + (comma ? "," : "") + code.substring(at);
+		}
+		entry = name + literal(indent, open.length - lineStart(at) + 1 + name.length);
+		return open + " " + entry + (comma ? "," : "") + code.substring(at);
+	}
+
 	function renderFlowScriptExpression(expr, locals, env, indent) {
 		if (expr !== undefined && expr !== null && typeof expr !== "string") {
 			return flowScriptInlineValue(expr, env, indent);
@@ -482,6 +525,7 @@
 		flowScriptCompound: flowScriptCompound,
 		sourceLiteral: sourceLiteral,
 		flowScriptTopLevelMeta: flowScriptTopLevelMeta,
+		flowScriptHeaderEntry: flowScriptHeaderEntry,
 		renderFlowScriptTemplateValue: renderFlowScriptTemplateValue,
 		layoutFlowScriptLines: layoutFlowScriptLines,
 		flowScriptInlineValue: flowScriptInlineValue,

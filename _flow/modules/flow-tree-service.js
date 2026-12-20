@@ -573,6 +573,72 @@
 		addObjectFields(folder, schema, path, null, writable);
 	}
 
+	// The types offered for an input: those a header accepts (native-property-contract.js), less unknown, which any
+	// says, and null, which declares nothing a caller can send.
+	function flowInputTypes() {
+		return env.flowInputTypes().filter(function (type) { return type !== "unknown" && type !== "null"; });
+	}
+
+	function flowInputCreationDescriptors() {
+		return [{ id: "flow.input.create", label: "Add input", name: "input", kind: "input", type: "string",
+			traits: ["flow.input"], value: { type: "string" }, icon: "mdi:variable", category: "Flow inputs",
+			description: "Adds an input to this Flow. Its name, type, default value and whether it is required are set in its properties." }];
+	}
+
+	// The properties of an input are those of its declaration in the header: the Properties of its node write them
+	// (setInputProperty), and the keys they do not show (items, properties, enum...) stay below as they are written.
+	var FLOW_INPUT_PROPERTIES = ["name", "type", "default", "required", "description"];
+
+	function flowInputNode(name, declaration, path, writable) {
+		var input = declaration && typeof declaration === "object" && !Array.isArray(declaration) ? declaration : {};
+		var type = typeof input.type === "string" ? input.type : "", types = flowInputTypes();
+		if (type && types.indexOf(type) < 0) types.push(type);
+		// the default value is typed as the input: a text as it is typed, true or false, else a JSON value
+		var defaultValue = type === "string" ? { kind: "text", type: "string" }
+			: type === "boolean" ? { kind: "boolean", type: "boolean", defaultValue: false } : { kind: "literal" };
+		var definitions = {
+			name: propertyDefinition("Name", "", "Name of the input: the Flow reads it as input." + name
+				+ " and callers send it under this name.", { kind: "text", type: "string", defaultValue: name }),
+			type: propertyDefinition("Type", "", "Type of the input: the value received is converted to it, and refused when it cannot be.",
+				{ kind: "text", type: "string", "enum": types }),
+			"default": propertyDefinition("Default value", "", "Value of the input when the caller sends none. Empty: no default value.",
+				defaultValue),
+			required: propertyDefinition("Required", "", "A required input without a default value must be sent by the caller.",
+				{ kind: "boolean", type: "boolean", defaultValue: false }),
+			description: propertyDefinition("Description", "", "What the input is for, shown to the callers of the Flow.",
+				{ kind: "text", type: "string" })
+		};
+		Object.keys(definitions).forEach(function (key) { definitions[key] = resolvedPropertyDefinition(definitions[key]); });
+		var summary = name + ": " + (type || "any")
+			+ (input["default"] === undefined ? "" : " = " + summaryText(JSON.stringify(input["default"]), 40))
+			+ (input.required === true ? ", required" : "");
+		var node = virtualNodeFromPlain(name, "input", type || "any", path, summary, input, {
+			sourceMutationPath: path, sourceWritable: writable !== false, sourceMutationOp: "setInputProperty",
+			deletable: true, renameValue: String(name), renameMutation: { op: "setInputProperty", path: path + ".name" },
+			traits: ["flow.input"], slots: {},
+			propertyDefinitions: definitions, propertyOrder: FLOW_INPUT_PROPERTIES
+		}, "mdi:variable");
+		addObjectFields(node, input, path, function (fieldPath, key) {
+			return fieldPath !== path + "." + key || FLOW_INPUT_PROPERTIES.indexOf(key) < 0;
+		}, writable);
+		return node;
+	}
+
+	// The inputs of a Flow in the order of its header, under a node that takes a new one.
+	function addFlowInputs(out, inputs, path, writable) {
+		inputs = inputs && typeof inputs === "object" && !Array.isArray(inputs) ? inputs : {};
+		var folder = virtualNodeFromPlain("inputs", "schema", "inputs", path, "Inputs", inputs, {
+			sourceMutationPath: path, sourceWritable: writable !== false,
+			traits: ["flow.inputs"],
+			slots: { entries: { label: "Inputs", accepts: ["flow.input"], sourceMutationPath: path, sourceWritable: writable !== false } },
+			creationDescriptors: flowInputCreationDescriptors()
+		}, "mdi:code-json");
+		out.push(folder);
+		Object.keys(inputs).forEach(function (name) {
+			folder.children.push(flowInputNode(name, inputs[name], path + "." + name, writable));
+		});
+	}
+
 	function addObjectFields(parent, object, path, filter, writable) {
 		Object.keys(object || {}).sort().forEach(function (key) {
 			var value = object[key];
@@ -5041,7 +5107,16 @@
 			var flowMeta = definition.flow || definition._flow || {};
 			if (flowMeta.config !== undefined) addConfig(children, flowMeta.config, "flow.config", {}, request);
 			if (env.effectiveConfigTrace) addEffectiveConfig(children, env.effectiveConfigTrace, request, definition);
+			// The inputs of the header have their node, which takes a new one and is there before the first; inputs written
+			// the former ways (input, or beside the header) stay shown as they are. The first input is written in the
+			// _flow header of the text, alone: a text without that header (FlowScript or not) shows no Inputs node to fill.
+			var formerInputs = !flowMeta.inputs && (flowMeta.input || definition.inputs || definition.input);
+			if (flowMeta.inputs || !formerInputs && writable && typeof request.flowSource === "string" && !!env.flowScriptHeaderEntry
+					&& env.isFlowScriptSource(request.flowSource) && env.flowScriptHeaderEntry(request.flowSource, "inputs", {}) !== null) {
+				addFlowInputs(children, flowMeta.inputs, (definition.flow || !definition._flow ? "flow." : "_flow.") + "inputs", writable);
+			}
 			[["inputs", "input", "Inputs"], ["outputs", "output", "Outputs"]].forEach(function (entry) {
+				if (entry[0] === "inputs" && !formerInputs) return;
 				var owner = flowMeta[entry[0]] || flowMeta[entry[1]] ? flowMeta : definition;
 				var key = owner[entry[0]] ? entry[0] : entry[1];
 				var path = (owner === flowMeta ? (definition.flow ? "flow." : "_flow.") : "") + key;
@@ -6634,7 +6709,9 @@
 				items: []
 			};
 		}
-		descriptors = descriptors.concat(focusedVirtualDescriptors(engine, focusInfo.node, tree));
+		// the entries a node creates are named in the definition that holds them: the Flow for a Flow, else the engine
+		descriptors = descriptors.concat(focusedVirtualDescriptors(request.target === "flow"
+			? request.definition || parseSource(sourceForFlowRequest(request, blocks)) : engine, focusInfo.node, tree));
 		request = Object.assign({}, request, {focusPath: focusInfo.node.path});
 		var result = computeAuthoringPalette(request, tree, descriptors, focusInfo);
 		if (result.eligibleCount === 0 && focusInfo.parent) {
@@ -6852,6 +6929,15 @@
 		if (request.target === "flow") {
 			if (candidates.length !== 1) raise("AMBIGUOUS_AUTHORING_ACTION_TARGET", "Select a destination slot in the tree.");
 			var selectedCandidate = candidates[0];
+			if (selectedCandidate.insert === undefined && resolved) {
+				// A named entry of the header (an input, a configuration group or setting), created by the descriptor
+				// its container declares: it is written at its own path, never over the Flow.
+				var entry = focusedVirtualDescriptors(request.definition || parseSource(sourceForFlowRequest(request, blocks)),
+					resolved.node, tree).filter(function (descriptor) { return String(descriptor.id || "") === actionId; })[0];
+				if (!entry) raise("INVALID_AUTHORING_ACTION", "The virtual authoring action has no mutation capability.");
+				var entryPath = parseMutationPath(entry.authoringMutation.__engineMutationPath).join(".");
+				return { op: "replace", path: entryPath, value: entry.authoringMutation.value, selectionMutationPath: entryPath };
+			}
 			return authoringTransferMutationFromTreeRequest(Object.assign({}, request, { transfer: {
 				targetPath: action.targetPath, targetSlotId: selectedCandidate.targetSlot.id,
 				position: action.position, traits: selectedCandidate.traits, value: selectedCandidate.insert
@@ -7027,6 +7113,15 @@
 		}
 		var sourceParts = parseMutationPath(String(transfer.sourcePath || ""));
 		var name = nextVirtualChildName(targetValue, String(transfer.name || sourceParts[sourceParts.length - 1] || "item"));
+		// a named entry of a Flow is written in the Flow, at its path; without a path the mutation replaced the Flow
+		if (request.target === "flow") {
+			// named as a renamed entry is: a dot would write the entry one level below
+			if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) || name === "__proto__" || name === "constructor" || name === "prototype") {
+				raise("INVALID_MUTATION_NAME", "Use a name beginning with a letter or underscore, followed by letters, digits or underscores.");
+			}
+			var namedPath = targetParts.concat([name]).join(".");
+			return { op: "replace", path: namedPath, value: normalizeTree(transfer.value), selectionMutationPath: namedPath };
+		}
 		return { op: "replace", __engineMutationPath: pointerPath(targetParts.concat([name])),
 			value: normalizeTree(transfer.value) };
 	}
@@ -7965,6 +8060,10 @@
 			mutation.selectionMutationPath = renameParts.join(".");
 			return;
 		}
+		if (op === "setInputProperty") {
+			setFlowInputProperty(root, mutation, blocks);
+			return;
+		}
 		if (op === "replaceVisibleConfig") {
 			var visibleParts = resolveMutationValueParts(root, mutation, blocks);
 			var visibilityMap = flattenConfigVisibility(root.configVisibility || {});
@@ -8088,6 +8187,71 @@
 		}
 	}
 
+	// One property of an input as its form gives it (the Properties of an input, its renaming in the tree), at
+	// flow.inputs.<input>.<property>: name renames the input where it stands, an emptied default value or description
+	// is removed, a default value is written in the type of the input, and a type the default value cannot take is
+	// refused. The header contract (native-property-contract.js) validates the result as any other.
+	function setFlowInputProperty(root, mutation, blocks) {
+		var parts = resolveMutationValueParts(root, mutation, blocks);
+		// nowhere else: one segment less reads the header as the inputs, and renames or empties one of its entries
+		if (parts.length !== 4 || parts[0] !== "flow" && parts[0] !== "_flow" || parts[1] !== "inputs" || parts[3] === "__proto__") {
+			raise("INVALID_MUTATION_TARGET", "A property of an input is set at flow.inputs.<input>.<property>: "
+				+ parts.join(".") + " is not the property of an input.");
+		}
+		var property = parts[3], name = parts[2], inputs = valueAt(root, parts.slice(0, 2));
+		// an input is an entry the header declares, by its own name
+		var input = inputs && typeof inputs === "object" && !Array.isArray(inputs) && Object.prototype.hasOwnProperty.call(inputs, name)
+			? inputs[name] : null;
+		if (!input || typeof input !== "object" || Array.isArray(input)) {
+			raise("INVALID_MUTATION_TARGET", "This Flow declares no input at " + parts.slice(0, -1).join(".") + ".");
+		}
+		var value = mutation.value, empty = value === "" || value === null || value === undefined;
+		function symbols(candidate) { return typeof candidate === "string" && candidate.indexOf("${") >= 0; }
+		// the default value in a type, or the refusal that names the input and what its type takes
+		function typed(candidate, declaration, advice) {
+			if (candidate === null || symbols(candidate)) return candidate;
+			var converted = env.inputConversion().convert(candidate, declaration);
+			// a request truncates a decimal number to an integer; a header says the value itself
+			if (converted.ok && typeof converted.value === "number" && Number(candidate) !== converted.value) {
+				converted = { ok: false, message: "Expected an integer, received the decimal number " + String(candidate).trim() + "." };
+			}
+			if (!converted.ok) {
+				raise("FLOW_INPUT_DEFAULT_INVALID", "The default value of input " + name + " does not fit its type: "
+					+ converted.message + (advice ? " " + advice : ""));
+			}
+			return converted.value;
+		}
+		if (property === "name") {
+			var renamed = String(empty ? "" : value).trim();
+			if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(renamed) || /^__/.test(renamed)) {
+				raise("INVALID_MUTATION_NAME", "The name of an input begins with a letter or one underscore, followed by letters, digits or underscores.");
+			}
+			if (renamed !== name) {
+				if (Object.prototype.hasOwnProperty.call(inputs, renamed)) {
+					raise("MUTATION_NAME_CONFLICT", "This Flow already has an input named " + renamed + ".");
+				}
+				// in place: the input keeps its rank in the header, and the former name is gone
+				var entries = Object.keys(inputs).map(function (key) { return [key === name ? renamed : key, inputs[key]]; });
+				Object.keys(inputs).forEach(function (key) { delete inputs[key]; });
+				entries.forEach(function (entry) { inputs[entry[0]] = entry[1]; });
+			}
+			mutation.selectionMutationPath = parts.slice(0, -2).concat([renamed]).join(".");
+		} else if (property === "default") {
+			if (empty) delete input["default"];
+			else input["default"] = typed(cloneMutationValue(value), input);
+		} else if (property === "type") {
+			if (input["default"] !== undefined) {
+				input["default"] = typed(input["default"], Object.assign({}, input, { type: value }),
+					"Change or clear the default value before changing the type.");
+			}
+			input.type = cloneMutationValue(value);
+		} else if (property === "description" && empty) {
+			delete input.description;
+		} else {
+			input[property] = cloneMutationValue(value);
+		}
+	}
+
 	// Shrink: a node property set to the default declared by its block is not written,
 	// as Convertigo project YAML omits default bean values; the runtime gives it back.
 	function defaultedNodeProperty(root, parts, value, blocks) {
@@ -8120,6 +8284,28 @@
 		}
 		visit(definition && definition.nodes, "nodes");
 		return ids;
+	}
+
+	// Mutations of the inputs alone write the inputs entry of the header and nothing else: the rest of the FlowScript,
+	// which they did not touch, stays as its author wrote it. Kept only when the header read back is the one the
+	// mutations gave beside the entries it had; any other case renders the Flow.
+	function flowInputsHeaderSource(request, definition, mutations) {
+		var code = request.flowSource, meta = definition.flow;
+		if (request.definition !== undefined && request.definition !== null || typeof code !== "string" || !meta
+				|| !env.flowScriptHeaderEntry || !env.isFlowScriptSource(code)
+				|| !mutations.every(function (mutation) { return /^flow\.inputs\./.test(String(mutation && mutation.path || "")); })) {
+			return null;
+		}
+		var written = env.flowScriptHeaderEntry(code, "inputs", meta.inputs || {});
+		if (written === null) return null;
+		function others(header) {
+			header = normalizeTree(header || {});
+			delete header.inputs;
+			return JSON.stringify(header);
+		}
+		var before = env.flowScriptHeader(code), after = env.flowScriptHeader(written);
+		return after && JSON.stringify(normalizeTree(after.inputs)) === JSON.stringify(normalizeTree(meta.inputs || {}))
+			&& others(after) === others(before) ? written : null;
 	}
 
 	function applyMutationRequest(request, blocks) {
@@ -8176,7 +8362,8 @@
 		if (target === "flow" && env.rememberImplicitNames) env.rememberImplicitNames(String(request.name || request.flowName || "Flow"),definition);
 		var yamlSource = engineEdit ? engineEdit.source : toYamlSource(definition);
 		var source = target === "flow" && renderFlowScript
-			? renderFlowScript(blocks, String(request.name || request.flowName || "Flow"), yamlSource, { includeHeader: false })
+			? flowInputsHeaderSource(request, definition, mutations)
+				|| renderFlowScript(blocks, String(request.name || request.flowName || "Flow"), yamlSource, { includeHeader: false })
 			: yamlSource;
 		var tree = request.includeTree === false ? { children: [] } : describeTreeRequest({
 			target: target,

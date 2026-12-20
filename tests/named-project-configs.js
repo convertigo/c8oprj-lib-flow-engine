@@ -65,13 +65,16 @@ try {
 		mutation: { op: "replace", path: "configs.B1", value: [] } }));
 	assert(!changed.ok && changed.error.code === "FLOW_CONFIG_DEFINITION_OBJECT_REQUIRED", "Invalid definition rejected even without tree projection");
 	var source = "const _flow={sourceVersion:2}\nfunction Proof(){ result.snapshot = config }";
+	// an input is one node, edited by its properties; the keys they do not show (items here) stay its descendants
 	var schemaTree = api("describeTree", { target: "flow", flowSource:
-		"const _flow={sourceVersion:2,inputs:{name:{type:'string'}},outputs:{type:'object'}}\nfunction Proof(){}" });
-	assert(JSON.parse(find(schemaTree, "flow.inputs.name.type").info).sourceWritable === true,
+		"const _flow={sourceVersion:2,inputs:{name:{type:'array',items:{type:'string'}}},outputs:{type:'object'}}\nfunction Proof(){}" });
+	assert(JSON.parse(find(schemaTree, "flow.inputs.name").info).sourceWritable === true
+		&& JSON.parse(find(schemaTree, "flow.inputs.name.items.type").info).sourceWritable === true,
 		"Input schema descendants must declare ownership");
 	var readOnlySchema = api("describeTree", { target: "flow", flowSource:
-		"const _flow={sourceVersion:2,inputs:{name:{type:'string'}}}\nfunction Proof(){}", readOnlyReference: true });
-	assert(JSON.parse(find(readOnlySchema, "flow.inputs.name.type").info).sourceWritable === false,
+		"const _flow={sourceVersion:2,inputs:{name:{type:'array',items:{type:'string'}}}}\nfunction Proof(){}", readOnlyReference: true });
+	assert(JSON.parse(find(readOnlySchema, "flow.inputs.name").info).sourceWritable === false
+		&& JSON.parse(find(readOnlySchema, "flow.inputs.name.items.type").info).sourceWritable === false,
 		"Read-only schema descendants must not gain implicit writes");
 	assert(!find(readOnlySchema, "effectiveConfig"), "A Flow without any configuration keeps its tree unchanged");
 	files.writeStringToFile(new java.io.File(project, "_flow/engine.yaml"), JSON.stringify(definition), "UTF-8");

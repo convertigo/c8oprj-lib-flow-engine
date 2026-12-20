@@ -6772,6 +6772,16 @@
 			debugSourceTarget: function(info,path,node){return loadEngineModule("debug-source-identities.js").target(info.uri,info.revision,path,node,info.lines);},
 			yamlSourceEdit: function () { return loadEngineModule("yaml-source-edit.js"); },
 			nativeFlowMetadata: nativeFlowMetadata,
+			// The inputs of a Flow edited from its tree: the types its header accepts, the conversion of a default value,
+			// and the header entry written alone in the FlowScript.
+			flowInputTypes: function () { return nativePropertyContract().inputTypes.slice(); },
+			inputConversion: function () { return loadEngineModule("type-conversion.js"); },
+			isFlowScriptSource: isFlowScriptSource,
+			flowScriptHeader: function (code) { return parseFlowScriptTopLevelObjectFromCode(code, "flow"); },
+			flowScriptHeaderEntry: function (code, key, value) {
+				return flowScriptRendererService().flowScriptHeaderEntry(code, key, normalizeTree(value),
+					nativePropertyContract().locations(code, flowScriptParserService().sourceEnd));
+			},
 			sources: sourceView(currentActiveRequest()),
 			sourceView: sourceView,
 			sourcePaths: sourcePaths(),

@@ -163,5 +163,5 @@
   edits.sort(function(a,b){return b.start-a.start;}).forEach(function(e){code=code.substring(0,e.start)+e.text+code.substring(e.end);});
   return {value:checked.value,normalizations:checked.normalizations,code:code,fixes:fixes};
  }
- return {scalar:scalar,properties:properties,metadata:metadata,sourceMetadata:sourceMetadata,invalid:invalid};
+ return {scalar:scalar,properties:properties,metadata:metadata,sourceMetadata:sourceMetadata,locations:locations,inputTypes:jsonTypes,invalid:invalid};
 }())
