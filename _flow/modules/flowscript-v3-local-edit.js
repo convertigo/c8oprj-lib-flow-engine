@@ -83,7 +83,9 @@
 				if (word === name) {
 					var prior = last < 0 ? "" : code.charAt(last), next = after(end);
 					var member = prior === "." && code.substring(last - 2, last + 1) !== "...";
-					var keyed = next === ":" && frame.ternary === 0 && wordBefore() !== "case";
+					var precedingWord = wordBefore();
+					if (!member && precedingWord === "class") return false;
+					var keyed = next === ":" && frame.ternary === 0 && precedingWord !== "case";
 					var alone = frame.kind === "object" && (prior === "{" || prior === ",") && (next === "," || next === "}");
 					if (alone || !member && !keyed) found.push({ start: i, end: end, alone: alone });
 				}
@@ -114,7 +116,7 @@
 	// The name of a const or a let is the name of its step: the step renamed in the tree renames its local in the text, at
 	// its declaration and where the text reads it, when these places are found at once (the old name bound nowhere else,
 	// the new one written nowhere in the text). The definition is then the one of that text: the local and what reads it
-	// have the new name. null for any other mutation, or when the text does not read as that definition.
+	// have the new name. False requests a whole rendering when the name also belongs to a different binding.
 	function renameDeclared(code, positioned, before, after, env) {
 		var renames = [];
 		function rest(node) {
@@ -141,6 +143,7 @@
 		var target = renamed.b.out !== undefined ? renamed.b.out : (renamed.b.props || {}).path;
 		function written(word) { return new RegExp("(?:^|[^\\w$])" + word.replace(/\$/g, "\\$") + "(?![\\w$])").test(code); }
 		if (target !== local || renamed.b.id !== renamed.b.__flowImplicitId || renamed.b.__flowNameExplicit || !IDENTIFIER.test(name) || !env.declarable(to) || written(to)) return null;
+		if ((positioned.__flowScriptOtherBindings || []).indexOf(name) >= 0) return false;
 		// no other step has the new name, and the old one is no other binding: an arrow parameter, a loop variable, another declaration
 		var free = true;
 		function visit(nodes, each) { (nodes || []).forEach(function (node) { each(node); slots(node).forEach(function (slot) { visit(node[slot], each); }); }); }
@@ -156,6 +159,7 @@
 		});
 		if (!free) return null;
 		var places = readsOf(code, site.at[0], name);
+		if (places === false) return false;
 		if (!places || !places.length || places[0].start !== site.at[0]) return null;
 		var text = code;
 		for (var i = places.length - 1; i >= 0; i--) text = text.substring(0, places[i].start) + (places[i].alone ? name + ": " : "") + to + text.substring(places[i].end);
@@ -446,6 +450,7 @@
 		// a mutation the text already says changes nothing in it
 		if (env.reads(code)) return { code: code, kind: "local" };
 		var named = renameDeclared(code, positioned, before, after, env);
+		if (named === false) return null;
 		if (named) return named;
 		var first = attempt("local");
 		if (first && env.reads(first.code)) return first;

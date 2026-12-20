@@ -39,10 +39,12 @@ var lines = [
 	var nodes = placed.definition.nodes;
 	function at(node) { return node.__flowScriptAt; }
 	// the same definition with and without the places
-	var bare = JSON.parse(JSON.stringify(placed.definition, function (key, value) { return key === "__flowScriptAt" || key === "__flowScriptImports" ? undefined : value; }));
+	var placeKeys = ["__flowScriptAt", "__flowScriptImports", "__flowScriptOtherBindings", "__flowScriptLabelledDeclaration"];
+	var bare = JSON.parse(JSON.stringify(placed.definition, function (key, value) { return placeKeys.indexOf(key) >= 0 ? undefined : value; }));
 	check(JSON.stringify(bare) === JSON.stringify(plain.definition), label + ": the places change nothing else of the definition");
 	check(nodes.map(function (node) { return node.block; }).join() === "list.filter,set,set,forEach,if,text.trim,set,set,set,return", label + ": the nodes: " + brief(nodes));
 	check(JSON.stringify(placed.definition.__flowScriptImports) === '{"clean":"text.trim"}', label + ": the imports and their names: " + brief(placed.definition.__flowScriptImports));
+	check(JSON.stringify(placed.definition.__flowScriptOtherBindings) === '["Orders","big"]', label + ": the function and label names are available to the editor");
 
 	// a statement ends where its text ends: its semicolon is in it, the line end that follows is not
 	check(text(at(nodes[0]).span) === "const orders = input.rows.filter(order => order.total >= input.minTotal);" && JSON.stringify(at(nodes[1]).span) === JSON.stringify(at(nodes[0]).span),

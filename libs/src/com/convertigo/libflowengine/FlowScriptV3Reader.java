@@ -400,10 +400,16 @@ public final class FlowScriptV3Reader {
 				"hint", "Fix the syntax at this line or before it (the parser stops where it cannot go on). JavaScript outside the FlowScript v3 grammar (async, await, class, generators) is refused too."));
 		}
 		root = ast;
+		var otherBindings = new HashSet<String>();
 		// A function declared in a body is refused where it stands (statement), in the order of the source.
 		visit(ast, part -> {
-			if (positions && part instanceof org.mozilla.javascript.ast.LabeledStatement labelled
-					&& labelled.getStatement() instanceof VariableDeclaration) labelledDeclaration = true;
+			if (positions) {
+				if (part instanceof org.mozilla.javascript.ast.LabeledStatement labelled) {
+					if (labelled.getStatement() instanceof VariableDeclaration) labelledDeclaration = true;
+					for (var label : labelled.getLabels()) otherBindings.add(label.getName());
+				} else if (part instanceof FunctionNode fn && !fn.getName().isEmpty()) otherBindings.add(fn.getName());
+				else if (part instanceof CatchClause clause && clause.getVarName() instanceof Name caught) otherBindings.add(caught.getIdentifier());
+			}
 			if (part instanceof VariableDeclaration declaration) for (var variable : declaration.getVariables()) {
 				if (variable.getTarget() instanceof Name n) allNames.add(n.getIdentifier());
 				if (variable.getTarget() instanceof Name n && variable.getInitializer() != null && unparen(variable.getInitializer()) instanceof FunctionNode)
@@ -490,6 +496,7 @@ public final class FlowScriptV3Reader {
 		if (deferred != null) throw new Refusal(deferred);
 		if (positions) definition.put("__flowScriptImports", new LinkedHashMap<>(imports));
 		if (labelledDeclaration) definition.put("__flowScriptLabelledDeclaration", true);
+		if (!otherBindings.isEmpty()) definition.put("__flowScriptOtherBindings", otherBindings.stream().sorted().toList());
 		assignNames(definition);
 		return definition;
 	}

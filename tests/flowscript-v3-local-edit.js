@@ -363,6 +363,16 @@ try {
 		.replace("{ n, other: { n: n }, m: n ? n : 0 }", "{ n: total, other: { n: total }, m: total ? total : 0 }").replace("return { n,", "return { n: total,"),
 		"each read of the let takes its new name, and nothing else:\n" + everyForm);
 
+	[
+		'  const same = function n(x) { return x };\n  return { n, x: same(n) }',
+		'  n: log({ message: n });\n  return { value: n }'
+	].forEach(function (body) {
+		var source = 'const _flow = { sourceVersion: 3 }\nfunction Scopes({ input, config, result }) {\n  const n = 2\n' + body + '\n}\n';
+		var result = edited("a node named like a separate binding", "Scopes", source, { op: "replace", path: "nodes[0].id", value: "amount" }, "whole");
+		check(/\bamount:\s*local\.n\s*=\s*2/.test(result) && !/function amount\(/.test(result),
+			"the tree rename keeps the local destination and does not rename a function");
+	});
+
 	var legacy = 'const _flow = { sourceVersion: 3, inputs: { count: { type: "integer", default: 1 } } }\n' +
 		'function Legacy({ input, config, result }) {\n  old: /* keep */ const n = 2\n  return { n }\n}\n';
 	[
