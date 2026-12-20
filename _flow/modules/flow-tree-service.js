@@ -2239,16 +2239,12 @@
 	// The "Output schema" of a call to a Flow shows the schema of its result, as the pickers read it under the State
 	// the call writes to: the default of the property, nothing is written in the page. A schema written in the page
 	// (outputSchema={...}) stays the one shown.
-	function flowSvelteShowCallResultSchema(node, requestable, request) {
+	function flowSvelteShowCallResultSchema(node, requestable, contractOf) {
 		var definitions = node.propertyDefinitions;
 		if (!definitions || typeof definitions !== "object" || !definitions.outputSchema || node.props && node.props.outputSchema !== undefined) {
 			return;
 		}
-		var result = null;
-		try {
-			result = requestableResultSchema(requestable, request || {});
-		} catch (_unavailableSchema) {
-		}
+		var result = contractOf.resultOf(requestable);
 		if (!result || !result.flow) {
 			return;
 		}
@@ -2368,9 +2364,11 @@
 	}
 
 	// The contract of the targets of one check, each looked up once: the pages of an application call the same few.
+	// The schema of the result of a Flow (resultOf) too: it reads the whole code of the Flow.
 	function callContracts(request) {
 		var known = {};
-		return function (requestable) {
+		var results = {};
+		function contractOf(requestable) {
 			var key = "=" + requestable;
 			if (!Object.prototype.hasOwnProperty.call(known, key)) {
 				known[key] = null;
@@ -2380,7 +2378,19 @@
 				}
 			}
 			return known[key];
+		}
+		contractOf.resultOf = function (requestable) {
+			var key = "=" + requestable;
+			if (!Object.prototype.hasOwnProperty.call(results, key)) {
+				results[key] = null;
+				try {
+					results[key] = requestableResultSchema(requestable, request || {}) || null;
+				} catch (_unavailableSchema) {
+				}
+			}
+			return results[key];
 		};
+		return contractOf;
 	}
 
 	// A request with privateCallsOnly asks the private calls alone, as the state of a builder does: nothing else is
@@ -2422,7 +2432,7 @@
 					flowSvelteProposeCallParameters(node, requestable, inputs);
 				}
 				if (flow) {
-					flowSvelteShowCallResultSchema(node, requestable, request);
+					flowSvelteShowCallResultSchema(node, requestable, contractOf);
 				}
 			}
 			(node && node.children || []).forEach(visit);

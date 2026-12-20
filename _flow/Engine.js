@@ -7967,6 +7967,19 @@
 		var projectName = projectNameForRoot(projectRoot) || currentProjectName(request);
 		var schemas = {};
 		var notes = {};
+		// The result of each requestable is read once: the calls of a page name the same few.
+		var results = {};
+		function resultOf(requestable) {
+			var key = "=" + requestable;
+			if (!Object.prototype.hasOwnProperty.call(results, key)) {
+				results[key] = null;
+				try {
+					results[key] = frontendCallResult(requestable, projectName, projectRoot);
+				} catch (_unavailableResult) {
+				}
+			}
+			return results[key];
+		}
 		function setActionEntry(entries, action, value) {
 			entries[String(action.id)] = value;
 			if (action.target) {
@@ -7993,16 +8006,13 @@
 			if (action.kind === "fullSync" || requestable.indexOf("fs://") === 0) {
 				return;
 			}
-			try {
-				var result = frontendCallResult(requestable, projectName, projectRoot);
-				if (result.schema) {
-					setActionSchema(action, result.schema);
-				}
-				// The State the call writes to says where its paths come from and, while no run told them, what to do.
-				if (result.flow) {
-					setActionEntry(notes, action, frontendCallResultNote(result));
-				}
-			} catch (e) {
+			var result = resultOf(requestable);
+			if (result && result.schema) {
+				setActionSchema(action, result.schema);
+			}
+			// The State the call writes to says where its paths come from and, while no run told them, what to do.
+			if (result && result.flow) {
+				setActionEntry(notes, action, frontendCallResultNote(result));
 			}
 		});
 		if (Object.keys(notes).length) {
