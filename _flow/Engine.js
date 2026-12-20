@@ -7504,7 +7504,7 @@
 			focused.info = typeof focused.info === "string" ? JSON.stringify(info) : info;
 			return tree;
 		}
-		definition = enrichedFrontendBindingDefinition(entry, definition, documentRequest);
+		definition = enrichedFrontendBindingDefinition(entry, definition, documentRequest, projected.props);
 		frontendPerformanceMark("frontend.document.enrich");
 		// The focused node gets its own complete definitions: the shared entry plus
 		// the context-specific binding sources of the requested property.
@@ -8071,7 +8071,8 @@
 	// One binding definition of a cached provider document, enriched. The schemas
 	// its sources read are computed once per revision of the document (and of the
 	// action schemas), and each source is enriched once per revision and detail.
-	function enrichedFrontendBindingDefinition(entry, definition, request) {
+	// props are the properties of its node: its described items read a sibling one.
+	function enrichedFrontendBindingDefinition(entry, definition, request, props) {
 		frontendPerformanceMark("frontend.enrich.beforeActionSchemas");
 		var actionSchemas = frontendBindingActionSchemas(entry.document, request, entry.projectRoot);
 		frontendPerformanceMark("frontend.enrich.actionSchemas");
@@ -8091,6 +8092,7 @@
 			sourceId: request && request.sourceId || "",
 			detail: detail.detail,
 			detailedKeys: detail.detailedKeys,
+			props: props,
 			candidateCache: function (index, key, level, compute) {
 				var cacheKey = entry.key + "\n" + index + "\n" + key + "\n" + level;
 				var cached = readRuntimeMapCache(candidates, cacheKey, revision);

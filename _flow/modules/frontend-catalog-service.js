@@ -1887,10 +1887,79 @@
 		return String(candidate && candidate.id || source.actionId || source.scopeId || "");
 	}
 
+	// The schema of the value a property of a node holds: the one of its literal, or
+	// the one of the binding source it reads (as the picker lists it for the node) at
+	// its path. Null when nothing declares it.
+	function bindingValueSchema(value, candidates, context) {
+		if (!value || typeof value !== "object") {
+			return null;
+		}
+		if (value.mode === "literal") {
+			return literalSchema(value.value);
+		}
+		if (value.mode !== "source" || !value.source || typeof value.source !== "object") {
+			return null;
+		}
+		var key = bindingSourceKey(value.source);
+		var candidate = null;
+		(Object.prototype.toString.call(candidates) === "[object Array]" ? candidates : []).forEach(function (entry) {
+			if (!candidate && bindingCandidateKey(entry) === key) {
+				candidate = entry;
+			}
+		});
+		return bindingSchemaAtPath(bindingCandidateSchema(candidate || { source: value.source }, context), value.path || []);
+	}
+
+	// The fields of one item of the array a property of a node holds, as the paths
+	// that name them from the item: [{ path, type }], an object by its dotted fields
+	// (address.city) and no array position. nested false keeps the fields of the item
+	// itself. Null when the schema of the items is unknown.
+	function bindingItemPaths(value, candidates, context, env, nested) {
+		var schema = bindingValueSchema(value, candidates, context);
+		var info = schema && schema.type === "array" && schema.items ? schemaInfo(schema.items, env) : null;
+		var paths = (info ? info.paths : []).filter(function (entry) {
+			return entry.path.indexOf("[") < 0 && (nested !== false || entry.path.indexOf(".") < 0);
+		});
+		return paths.length ? paths : null;
+	}
+
+	// A property that describes the items of an array (the columns of a table) may
+	// declare that a field of its items names a path of one item of the array a
+	// sibling property holds (items.properties.<field>: kind "path", current "item",
+	// sourceProperty: the rows of the table). That field gets these paths, as a
+	// binding source gets its own. Without a known schema of the items the field is
+	// left as it is: its editor takes a typed path.
+	function describedItems(definition, props, context, env) {
+		var items = definition && definition.items;
+		var fields = items && items.properties;
+		if (!props || !fields || typeof fields !== "object") {
+			return items;
+		}
+		var out = null;
+		Object.keys(fields).forEach(function (name) {
+			var field = fields[name];
+			if (!field || String(field.current || "") !== "item" || !field.sourceProperty) {
+				return;
+			}
+			var paths = bindingItemPaths(props[String(field.sourceProperty)], definition.bindingSources, context, env, field.nested);
+			if (!paths) {
+				return;
+			}
+			if (!out) {
+				out = Object.assign({}, items);
+				out.properties = Object.assign({}, fields);
+			}
+			out.properties[name] = Object.assign({}, field, { paths: paths });
+		});
+		return out || items;
+	}
+
 	// A copy of a property definition whose binding sources are enriched; the
 	// definition itself is not modified. options.detail "lazy" keeps the paths of
 	// the sources that options.detailedKeys does not name for a later request;
 	// options.candidateCache(index, key, detail, compute) may reuse their fields.
+	// options.props (the properties of the node) lets the described items of the
+	// definition list the paths of the items of a sibling property.
 	function enrichBindingDefinition(definition, context, env, options) {
 		options = options || {};
 		var candidates = definition && definition.bindingSources;
@@ -1924,6 +1993,10 @@
 			var fields = cache ? cache(index, key, detail, compute) : compute();
 			return fields || hinted ? Object.assign({}, candidate, fields || {}, hinted || {}) : candidate;
 		});
+		var items = describedItems(definition, options.props, context, env);
+		if (items !== definition.items) {
+			out.items = items;
+		}
 		return out;
 	}
 
@@ -1957,7 +2030,12 @@
 				if (Object.prototype.toString.call(definition && definition.bindingSources) !== "[object Array]") {
 					return;
 				}
-				definition.bindingSources = enrichBindingDefinition(definition, context, env, definitionOptions).bindingSources;
+				var enriched = enrichBindingDefinition(definition, context, env,
+					Object.assign({}, definitionOptions, { props: node.props }));
+				definition.bindingSources = enriched.bindingSources;
+				if (enriched.items !== undefined) {
+					definition.items = enriched.items;
+				}
 			});
 		});
 		performanceMark("frontend.enrich.candidates");
