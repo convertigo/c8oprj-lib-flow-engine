@@ -2,31 +2,58 @@
 	<style>
 		:host { display: block; font: 12px system-ui, sans-serif; color: var(--flow-editor-text); }
 		.toolbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
+		.fields { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-bottom: 8px; max-height: 120px; overflow: auto; }
 		.rows { display: grid; gap: 6px; }
+		.rows.described { grid-template-columns: repeat(var(--main, 1), minmax(0, 1fr)) auto; align-items: center; }
 		.row { display: grid; grid-template-columns: 1fr auto; gap: 6px; align-items: center; }
-		input, textarea { box-sizing: border-box; width: 100%; border: 1px solid var(--flow-editor-border-strong); background: var(--flow-editor-input-bg); color: var(--flow-editor-text-strong); border-radius: 4px; padding: 6px; font: 12px ui-monospace, monospace; }
+		.head, .field, .check { color: var(--flow-editor-label); font-weight: 700; }
+		.item-actions { display: flex; gap: 3px; justify-content: flex-end; }
+		.item-actions button { min-width: 28px; padding: 4px 6px; }
+		.more { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px 8px; align-items: end; padding: 2px 0 6px 8px; border-left: 2px solid var(--flow-editor-selection-border); }
+		.field { display: grid; gap: 3px; }
+		.check { display: flex; gap: 6px; align-items: center; }
+		.kept { grid-column: 1 / -1; }
+		input, select, textarea { box-sizing: border-box; width: 100%; border: 1px solid var(--flow-editor-border-strong); background: var(--flow-editor-input-bg); color: var(--flow-editor-text-strong); border-radius: 4px; padding: 6px; font: 12px ui-monospace, monospace; }
+		input[type=checkbox] { width: auto; }
+		input[readonly] { background: var(--flow-editor-surface); color: var(--flow-editor-readonly-text); cursor: default; }
+		input.invalid { border-color: var(--flow-editor-danger-border); }
 		textarea { min-height: 80px; resize: vertical; margin-top: 8px; }
+		.rows.described ~ textarea { min-height: 220px; }
 		button { border: 1px solid var(--flow-editor-accent-border); background: var(--flow-editor-primary-bg); color: white; border-radius: 4px; padding: 4px 8px; font-size: 12px; cursor: pointer; }
 		button.secondary { background: var(--flow-editor-secondary-bg); border-color: var(--flow-editor-secondary-border); color: var(--flow-editor-secondary-text); }
-		button.danger { background: var(--flow-editor-danger-bg); border-color: var(--flow-editor-danger-border); }
-		.hint, .status { color: var(--flow-editor-text-muted); line-height: 1.35; }
+		button.danger { background: var(--flow-editor-danger-bg); border-color: var(--flow-editor-danger-border); color: var(--flow-editor-danger-text); }
+		button:disabled { cursor: default; opacity: 0.5; }
+		.hint, .status { color: var(--flow-editor-text-muted); font-weight: 400; line-height: 1.35; }
 		.status.error { color: var(--flow-editor-danger-text); }
 		.hidden { display: none !important; }
+		@media (max-width: 420px) {
+			.rows.described { grid-template-columns: repeat(var(--main, 1), minmax(0, 1fr)); }
+			.item-actions { grid-column: 1 / -1; }
+			.head.end { display: none; }
+		}
 	</style>
 	<div class="toolbar">
 		<button data-add="true">Add</button>
 		<button class="secondary" data-mode="list">List</button>
 		<button class="secondary" data-mode="json">JSON</button>
 	</div>
+	<div class="fields hidden" part="fields"></div>
 	<div class="rows" part="rows"></div>
 	<textarea class="hidden" part="json" spellcheck="false"></textarea>
 	<div class="hint" part="hint"></div>
 	<div class="status" part="status"></div>
+	<div part="lists"></div>
 </template>
 <script>
 	(function () {
 		if (customElements.get("flow-array-editor")) {
 			return;
+		}
+
+		function esc(value) {
+			return String(value == null ? "" : value).replace(/[&<>\"]/g, function (c) {
+				return { "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c];
+			});
 		}
 
 		function parseItems(value) {
@@ -57,12 +84,76 @@
 			return item.kind || item.editor || item.type || "value";
 		}
 
+		// The fields a property describes for each of its items (items.properties: the path, the label, the
+		// format of a column): the item is an object, edited field by field and kept with every key it holds.
+		// Null for a list of texts.
+		function describedFields(state) {
+			var items = state && state.propertyDefinition && state.propertyDefinition.items || {};
+			var fields = items.properties;
+			return fields && typeof fields === "object" && Object.keys(fields).length ? fields : null;
+		}
+
+		function isRecord(value) {
+			return !!value && typeof value === "object" && !Array.isArray(value);
+		}
+
+		function valueText(value) {
+			return value == null ? "" : typeof value === "string" ? value : JSON.stringify(value);
+		}
+
+		// The list a value holds: the array itself or the one its JSON text spells. Null for any other value.
+		function listOf(value) {
+			if (Array.isArray(value)) {
+				return JSON.parse(JSON.stringify(value));
+			}
+			var text = String(value == null ? "" : value).trim();
+			if (!text) {
+				return [];
+			}
+			try {
+				var parsed = JSON.parse(text);
+				return Array.isArray(parsed) ? parsed : null;
+			} catch (e) {
+				return null;
+			}
+		}
+
+		// "customerName", "address.city", "order_id": "Customer name", "Address city", "Order id".
+		function labelFromPath(path) {
+			var words = String(path == null ? "" : path).replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+				.split(/[\s._\-\[\]]+/).filter(function (word) { return word !== ""; }).join(" ").toLowerCase();
+			return words.charAt(0).toUpperCase() + words.slice(1);
+		}
+
+		// The field every item has that names a path of one item of a sibling property (kind "path", current
+		// "item", sourceProperty: the rows of a table): an item is made of each field of that source. Its
+		// host lists these paths when it knows them (paths). An optional field of this kind (the condition
+		// of a row action) only suggests them.
+		function itemPathField(fields) {
+			return Object.keys(fields).filter(function (name) {
+				var field = fields[name];
+				return field && field.optional !== true && field.current === "item" && !!field.sourceProperty;
+			})[0] || "";
+		}
+
+		function pathsOf(field) {
+			return field && Array.isArray(field.paths) ? field.paths : [];
+		}
+
+		function fieldLabel(fields, name) {
+			return String(fields[name] && fields[name].label || name);
+		}
+
 		customElements.define("flow-array-editor", class extends HTMLElement {
 			constructor() {
 				super();
 				this._state = {};
 				this._items = [];
 				this._mode = "list";
+				// described items: the item whose optional fields are shown, and the value kept as it is while
+				// it is no list
+				this._open = -1;
+				this._kept = null;
 			}
 
 			connectedCallback() {
@@ -70,6 +161,7 @@
 					this.attachShadow({ mode: "open" })
 						.append(document.getElementById("flow-array-editor-template").content.cloneNode(true));
 					this.shadowRoot.addEventListener("input", this);
+					this.shadowRoot.addEventListener("change", this);
 					this.shadowRoot.addEventListener("click", this);
 				}
 				this.render();
@@ -77,60 +169,251 @@
 
 			setState(state) {
 				this._state = state || {};
-				this._items = parseItems(state && state.value);
+				var value = this._state.value;
+				if (!describedFields(this._state)) {
+					this._kept = null;
+					this._items = parseItems(value);
+				}
+				// Its own value given back by its host: the rows being edited (an empty one, the open options) stay.
+				else if (this._emitted === undefined || valueText(value) !== this._emitted) {
+					var list = listOf(value);
+					this._kept = list ? null : valueText(value);
+					this._items = list || [];
+					this._open = -1;
+				}
 				this.render();
 				this.emit();
 			}
 
 			get value() {
-				return JSON.stringify(this.normalizedItems());
+				return this._kept !== null ? this._kept : JSON.stringify(this.normalizedItems());
 			}
 
 			handleEvent(event) {
-				if (event.type === "input") {
-					var target = event.target;
-					if (target && target.matches("[data-index]")) {
-						this._items[Number(target.getAttribute("data-index"))] = target.value;
-						this.emit();
-						return;
-					}
-					if (target && target.matches("textarea")) {
-						this._items = parseItems(target.value);
-						this.emit();
+				var target = event.target;
+				var fields = describedFields(this._state);
+				if (event.type === "click") {
+					this.clicked(target, fields);
+					return;
+				}
+				if (!target || !target.matches) {
+					return;
+				}
+				if (target.matches("textarea")) {
+					if (event.type === "input") {
+						this.typedJson(target, fields);
 					}
 					return;
 				}
-				if (event.type === "click") {
-					var add = event.target && event.target.getAttribute && event.target.getAttribute("data-add");
-					if (add) {
-						this._items.push("");
-						this.render();
-						this.emit();
-						return;
-					}
-					var remove = event.target && event.target.getAttribute && event.target.getAttribute("data-remove");
-					if (remove !== null && remove !== undefined) {
-						this._items.splice(Number(remove), 1);
-						this.render();
-						this.emit();
-						return;
-					}
-					var mode = event.target && event.target.getAttribute && event.target.getAttribute("data-mode");
-					if (mode) {
-						this._mode = mode === "json" ? "json" : "list";
-						if (this._mode === "json") {
-							this._items = this.normalizedItems();
-						} else {
-							var json = this.shadowRoot.querySelector("textarea");
-							this._items = parseItems(json && json.value);
+				// A list or a box answers when chosen (change), a text while it is typed (input).
+				if (!target.matches("[data-index]")
+						|| (event.type === "change") !== target.matches("select, input[type=checkbox]")) {
+					return;
+				}
+				var index = Number(target.getAttribute("data-index"));
+				if (fields) {
+					this.editField(index, String(target.getAttribute("data-field")), target, fields);
+					return;
+				}
+				this._items[index] = target.value;
+				this.emit();
+			}
+
+			clicked(target, fields) {
+				var attribute = function (name) {
+					return target && target.getAttribute ? target.getAttribute(name) : null;
+				};
+				var index = Number(attribute("data-index"));
+				var pathName = fields ? itemPathField(fields) : "";
+				if (attribute("data-add")) {
+					this._kept = null;
+					this._items.push(fields ? {} : "");
+					this.changed('[data-index="' + (this._items.length - 1) + '"]');
+					return;
+				}
+				var path = attribute("data-add-field");
+				if (path !== null && pathName) {
+					this._kept = null;
+					this._items.push(this.itemForPath(fields, pathName, path));
+					this.changed("[data-add-field]", "[data-add]");
+					return;
+				}
+				if (attribute("data-add-all") && pathName) {
+					var self = this;
+					this._kept = null;
+					// a field that holds one value is a column; an object is listed by its own fields
+					pathsOf(fields[pathName]).forEach(function (entry) {
+						if (entry.type !== "object" && entry.type !== "array") {
+							self._items.push(self.itemForPath(fields, pathName, entry.path));
 						}
-						this.render();
-						this.emit();
+					});
+					this.changed("[data-add]");
+					return;
+				}
+				var remove = attribute("data-remove");
+				if (remove !== null && remove !== undefined) {
+					this._items.splice(Number(remove), 1);
+					this._open = this._open === Number(remove) ? -1 : this._open > Number(remove) ? this._open - 1 : this._open;
+					this.changed("");
+					return;
+				}
+				var move = Number(attribute("data-move"));
+				if (move && this._items[index + move] !== undefined) {
+					var moved = this._items[index];
+					this._items[index] = this._items[index + move];
+					this._items[index + move] = moved;
+					this._open = this._open === index ? index + move : this._open === index + move ? index : this._open;
+					this.changed('[data-move="' + move + '"][data-index="' + (index + move) + '"]');
+					return;
+				}
+				var more = attribute("data-more");
+				if (more !== null) {
+					// showing the optional fields of an item is navigation, not an edit
+					this._open = this._open === Number(more) ? -1 : Number(more);
+					this.render();
+					this.focusOn('[data-more="' + more + '"]');
+					return;
+				}
+				var mode = attribute("data-mode");
+				// Reselecting the active view is navigation too.
+				if (mode && (mode === "json") !== (this._mode === "json")) {
+					var json = this.shadowRoot.querySelector("textarea");
+					var typed = fields ? listOf(json && json.value) : null;
+					this._mode = mode === "json" ? "json" : "list";
+					if (this._mode === "json") {
+						this._items = this.normalizedItems();
+					} else if (!fields) {
+						this._items = parseItems(json && json.value);
+					} else if (typed) {
+						this._items = typed;
+						this._kept = null;
 					}
+					this._open = -1;
+					this.render();
+					this.emit();
 				}
 			}
 
+			// The item a field of the source makes: its path, and its label read from the path.
+			itemForPath(fields, pathName, path) {
+				var item = {};
+				item[pathName] = path;
+				Object.keys(fields).forEach(function (name) {
+					if (fields[name] && fields[name].labelOf === pathName) {
+						item[name] = labelFromPath(path);
+					}
+				});
+				return item;
+			}
+
+			// The list changed: it is drawn again, the keyboard stays on the control named (else on the next one).
+			changed(focus, otherwise) {
+				this.render();
+				if (!this.focusOn(focus)) {
+					this.focusOn(otherwise);
+				}
+				this.emit();
+			}
+
+			focusOn(selector) {
+				var element = selector ? this.shadowRoot.querySelector(selector) : null;
+				if (element) {
+					element.focus();
+				}
+				return !!element;
+			}
+
+			// One field of an item, typed or chosen. The item keeps every other key it holds, in their order;
+			// an emptied field (or a box back to its default) leaves the item. A text that is not the number
+			// or the JSON its field takes is marked, and the item keeps the last value it could read.
+			editField(index, name, target, fields) {
+				var self = this;
+				var item = this._items[index];
+				var field = fields[name] || {};
+				var previous = item[name];
+				var value;
+				if (target.type === "checkbox") {
+					value = target.checked === (field["default"] === true) ? undefined : target.checked;
+				} else {
+					var text = String(target.value).trim();
+					var invalid = false;
+					if (text === "") {
+						value = undefined;
+					} else if (field.type === "number") {
+						value = Number(text);
+						invalid = !isFinite(value);
+					} else if (field.type === "object" || field.type === "array") {
+						try {
+							value = JSON.parse(text);
+						} catch (e) {
+							invalid = true;
+						}
+						invalid = invalid || (field.type === "array" ? !Array.isArray(value) : !isRecord(value));
+					} else {
+						value = text;
+					}
+					target.classList.toggle("invalid", invalid);
+					if (invalid) {
+						this.status(fieldLabel(fields, name) + " takes " + (field.type === "number" ? "a number"
+							: field.type === "array" ? "a JSON array" : "a JSON object, as {\"key\":\"value\"}")
+							+ ": the item keeps its last value.", true);
+						return;
+					}
+				}
+				if (value === undefined) {
+					delete item[name];
+				} else {
+					item[name] = value;
+				}
+				// A label follows the field it names while it is empty or still the one read from that field.
+				Object.keys(fields).forEach(function (other) {
+					if (!fields[other] || fields[other].labelOf !== name) {
+						return;
+					}
+					var label = item[other] === undefined ? "" : item[other];
+					if (label !== "" && label !== labelFromPath(previous)) {
+						return;
+					}
+					label = labelFromPath(value);
+					if (label) {
+						item[other] = label;
+					} else {
+						delete item[other];
+					}
+					var input = self.shadowRoot.querySelector('[data-index="' + index + '"][data-field="' + other + '"]');
+					if (input) {
+						input.value = label;
+					}
+				});
+				this.renderFields(fields);
+				this.renderStatus();
+				this.emit();
+			}
+
+			typedJson(target, fields) {
+				if (!fields) {
+					this._items = parseItems(target.value);
+					this.emit();
+					return;
+				}
+				var list = listOf(target.value);
+				if (!list) {
+					this.status("This text is not a JSON array: the list keeps its last value.", true);
+					return;
+				}
+				this._items = list;
+				this._kept = null;
+				this.renderStatus();
+				this.emit();
+			}
+
 			normalizedItems() {
+				if (describedFields(this._state)) {
+					// an item just added, with nothing typed yet, is not saved
+					return this._items.filter(function (item) {
+						return !isRecord(item) || Object.keys(item).length > 0;
+					});
+				}
 				var def = this._state && this._state.propertyDefinition || {};
 				var itemDef = def.items || {};
 				var trim = itemDef.trim !== false;
@@ -158,44 +441,174 @@
 			}
 
 			emit() {
+				this._emitted = this.value;
 				this.dispatchEvent(new CustomEvent("flow-value", {
 					bubbles: true,
-					detail: { value: this.value }
+					detail: { value: this._emitted }
 				}));
+			}
+
+			status(text, error) {
+				var status = this.shadowRoot.querySelector("[part=status]");
+				if (status) {
+					status.textContent = text;
+					status.classList.toggle("error", error === true);
+				}
+			}
+
+			renderStatus() {
+				if (this._kept !== null) {
+					this.status("This value is not a list: " + (this._kept.length > 80 ? this._kept.substring(0, 80) + "…" : this._kept)
+						+ ". It stays as it is until an item is added.", false);
+					return;
+				}
+				this.status(this.normalizedItems().length + " item(s)", false);
+			}
+
+			// The control of one field of an item: a box for a boolean, a list for a closed choice (enum), else
+			// a text, with the values its field suggests (the paths of the source, suggestions).
+			control(index, name, fields) {
+				var field = fields[name] || {};
+				var value = this._items[index][name];
+				var label = fieldLabel(fields, name);
+				var common = ' data-index="' + index + '" data-field="' + esc(name) + '" aria-label="'
+					+ esc(label + " of item " + (index + 1)) + '"'
+					+ (field.description ? ' title="' + esc(field.description) + '"' : "");
+				var text = valueText(value);
+				if (field.type === "boolean") {
+					var checked = value === undefined ? field["default"] === true : value === true;
+					return '<label class="check"><input type="checkbox"' + common + (checked ? " checked" : "") + '>'
+						+ esc(label) + '</label>';
+				}
+				if (Array.isArray(field["enum"])) {
+					var choices = field["enum"].map(String);
+					return '<select' + common + '><option value="">Not set</option>'
+						+ (text && choices.indexOf(text) < 0
+							? '<option value="' + esc(text) + '" selected>Legacy value: ' + esc(text) + '</option>' : "")
+						+ choices.map(function (choice) {
+							return '<option value="' + esc(choice) + '"' + (choice === text ? " selected" : "") + '>' + esc(choice) + '</option>';
+						}).join("") + '</select>';
+				}
+				var listed = pathsOf(field).length || Array.isArray(field.suggestions);
+				return '<input' + common + (field.type === "number" ? ' type="number"' : "")
+					+ (listed ? ' list="flow-array-list-' + Object.keys(fields).indexOf(name) + '"' : "")
+					+ ' placeholder="' + esc(field.placeholder || label) + '" value="' + esc(text) + '">';
+			}
+
+			describedRows(fields) {
+				var self = this;
+				var names = Object.keys(fields);
+				var main = names.filter(function (name) { return !fields[name] || fields[name].optional !== true; });
+				var more = names.filter(function (name) { return main.indexOf(name) < 0; });
+				var last = this._items.length - 1;
+				var head = last < 0 ? "" : main.map(function (name) {
+					return '<span class="head">' + esc(fieldLabel(fields, name)) + '</span>';
+				}).join("") + '<span class="head end"></span>';
+				return head + this._items.map(function (item, index) {
+					var record = isRecord(item);
+					var others = record ? Object.keys(item).filter(function (key) { return main.indexOf(key) < 0; }) : [];
+					var unknown = others.filter(function (key) { return !fields[key]; });
+					var open = self._open === index;
+					var actions = '<span class="item-actions">'
+						+ (record && (more.length || unknown.length)
+							? '<button type="button" class="secondary" data-more="' + index + '" aria-expanded="' + open
+								+ '" title="Optional fields of this item">More' + (others.length ? " (" + others.length + ")" : "") + '</button>' : "")
+						+ '<button type="button" class="secondary" title="Move up" data-move="-1" data-index="' + index + '"'
+						+ (index === 0 ? " disabled" : "") + '>&#8593;</button>'
+						+ '<button type="button" class="secondary" title="Move down" data-move="1" data-index="' + index + '"'
+						+ (index === last ? " disabled" : "") + '>&#8595;</button>'
+						+ '<button type="button" class="danger" title="Remove" data-remove="' + index + '">&#215;</button></span>';
+					if (!record) {
+						return '<input readonly style="grid-column: span ' + main.length + '" value="' + esc(valueText(item))
+							+ '" title="This item is not an object: it is kept as written.">' + actions;
+					}
+					return main.map(function (name) { return self.control(index, name, fields); }).join("") + actions
+						+ (!open ? "" : '<div class="more">' + more.map(function (name) {
+							var control = self.control(index, name, fields);
+							return fields[name].type === "boolean" ? control
+								: '<label class="field">' + esc(fieldLabel(fields, name)) + control + '</label>';
+						}).join("") + (unknown.length ? '<div class="hint kept">Kept as written: ' + esc(unknown.join(", ")) + '</div>' : "")
+						+ '</div>');
+				}).join("");
+			}
+
+			// The values each field suggests while it is typed: the paths of the source, its suggestions.
+			renderLists(fields) {
+				this.shadowRoot.querySelector("[part=lists]").innerHTML = !fields ? "" : Object.keys(fields).map(function (name, position) {
+					var values = pathsOf(fields[name]).map(function (entry) { return entry.path; })
+						.concat(Array.isArray(fields[name].suggestions) ? fields[name].suggestions : []);
+					return !values.length ? "" : '<datalist id="flow-array-list-' + position + '">' + values.map(function (value) {
+						return '<option value="' + esc(value) + '"></option>';
+					}).join("") + '</datalist>';
+				}).join("");
+			}
+
+			// The fields of one item of the source that no item names yet, each added with a click.
+			renderFields(fields) {
+				var box = this.shadowRoot.querySelector("[part=fields]");
+				var pathName = fields ? itemPathField(fields) : "";
+				box.classList.toggle("hidden", !pathName || this._mode !== "list");
+				if (!pathName) {
+					box.innerHTML = "";
+					return;
+				}
+				var paths = pathsOf(fields[pathName]);
+				if (!paths.length) {
+					box.innerHTML = '<span class="hint">The fields of the items of ' + esc(fields[pathName].sourceProperty)
+						+ ' are not known here: type the path of each one.</span>';
+					return;
+				}
+				var used = {};
+				this._items.forEach(function (item) {
+					if (isRecord(item) && item[pathName] != null) {
+						used[String(item[pathName])] = true;
+					}
+				});
+				var free = paths.filter(function (entry) { return !used[entry.path]; });
+				box.innerHTML = '<span class="hint">' + (free.length ? "Fields to add:" : "Every field is listed.") + '</span>'
+					+ free.map(function (entry) {
+						return '<button type="button" class="secondary" data-add-field="' + esc(entry.path) + '" title="'
+							+ esc(entry.type || "") + '">' + esc(entry.path) + '</button>';
+					}).join("")
+					+ (this._items.length ? "" : '<button type="button" data-add-all="true">Add all fields</button>');
 			}
 
 			render() {
 				if (!this.shadowRoot) {
 					return;
 				}
+				var fields = describedFields(this._state);
 				var rows = this.shadowRoot.querySelector("[part=rows]");
 				var json = this.shadowRoot.querySelector("textarea");
 				var hint = this.shadowRoot.querySelector("[part=hint]");
-				var status = this.shadowRoot.querySelector("[part=status]");
 				var item = itemKind(this._state);
 				if (hint) {
 					hint.textContent = "Item type: " + item + ". Saved as a JSON array.";
 				}
 				if (rows) {
 					rows.classList.toggle("hidden", this._mode !== "list");
-					rows.innerHTML = this._items.map(function (value, index) {
-						return "<div class=\"row\"><input data-index=\"" + index + "\" value=\""
-							+ String(value == null ? "" : value).replace(/[&<>\"]/g, function (c) {
-								return { "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c];
-							})
+					rows.classList.toggle("described", !!fields);
+					if (fields) {
+						rows.style.setProperty("--main", String(Object.keys(fields).filter(function (name) {
+							return !fields[name] || fields[name].optional !== true;
+						}).length));
+					}
+					rows.innerHTML = fields ? this.describedRows(fields) : this._items.map(function (value, index) {
+						return "<div class=\"row\"><input data-index=\"" + index + "\" value=\"" + esc(value)
 							+ "\"><button class=\"danger\" data-remove=\"" + index + "\">Remove</button></div>";
 					}).join("");
 				}
+				this.renderLists(fields);
+				this.renderFields(fields);
 				if (json) {
 					json.classList.toggle("hidden", this._mode !== "json");
-					if (this._mode === "json" && json.value !== this.value) {
-						json.value = this.value;
+					// described items are read one key per line
+					var text = !fields ? this.value : this._kept !== null ? this._kept : JSON.stringify(this.normalizedItems(), null, 2);
+					if (this._mode === "json" && json.value !== text) {
+						json.value = text;
 					}
 				}
-				if (status) {
-					status.textContent = this.normalizedItems().length + " item(s)";
-					status.classList.remove("error");
-				}
+				this.renderStatus();
 			}
 		});
 	}());

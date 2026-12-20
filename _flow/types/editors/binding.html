@@ -24,6 +24,7 @@
 		input[readonly] { background: var(--flow-editor-surface); color: var(--flow-editor-readonly-text); cursor: default; }
 		.path { margin-top: 10px; }
 		.hint { color: var(--flow-editor-text-muted); margin-top: 6px; line-height: 1.35; }
+		.hint[data-list-hint] { margin: 0 0 10px; }
 		.direct { margin-top: 10px; padding: 10px; border: 1px solid var(--flow-editor-border-strong); border-radius: 4px; background: var(--flow-editor-control-bg); color: var(--flow-editor-text-muted); line-height: 1.4; }
 		.hidden { display: none; }
 		@media (max-width: 640px) {
@@ -45,6 +46,7 @@
 		<flow-literal-editor data-child="literal"></flow-literal-editor>
 		<div class="hidden" data-literal-custom></div>
 	</div>
+	<div class="hint hidden" data-list-hint></div>
 	<div data-picker class="hidden">
 		<div class="source">
 			<div class="field"><label>Scope</label><select data-category></select></div>
@@ -238,10 +240,17 @@
 			return inferred && inferred !== "flow-binding-editor" && customElements.get(inferred) ? inferred : "";
 		}
 
+		// A list (literalType "array") is edited whole, item by item, in Literal mode: it opens there while it
+		// is empty, and it is no text to compose with other parts.
+		function listLiteral(state) {
+			var definition = state && state.propertyDefinition || {};
+			return String(definition.literalType || "").trim().toLowerCase() === "array";
+		}
+
 		function literalEditorLabel(state) {
 			var definition = state && state.propertyDefinition || {};
 			var type = String(definition.literalType || "").trim().toLowerCase();
-			return type === "color" ? "color" : type && type !== "string" ? type : "text";
+			return type === "color" ? "color" : type && type !== "string" && type !== "array" ? type : "text";
 		}
 
 		function sourceId(source) {
@@ -466,7 +475,9 @@
 					this._binding.parts = normalizeCompositionParts(composedParts(this._binding));
 				}
 				this._selection = { mode: "source", source: { category: "requestable", actionId: "" }, path: [] };
-				if (this._binding.mode === "source") this._selection = copy(this._binding);
+				// A list without a value opens on its items; nothing is written until its author adds one.
+				if (this._emptyUntilChosen && listLiteral(this._state)) this._binding = { mode: "literal", value: [] };
+				else if (this._binding.mode === "source") this._selection = copy(this._binding);
 				else {
 					var selectedPart = composedParts(this._binding).find(function (part) { return part && part.kind === "source"; });
 					if (selectedPart) this._selection = sourceSelection(selectedPart);
@@ -750,7 +761,7 @@
 				if (mode === "literal") {
 					var choices = literalChoices(this._state);
 					var value = this._binding.value;
-					if (value === undefined) value = choices.length ? choices[0] : "";
+					if (value === undefined) value = choices.length ? choices[0] : listLiteral(this._state) ? [] : "";
 					this._binding = { mode: "literal", value: value };
 				}
 				else if (mode === "expression") this._binding = { mode: "expression", parts: composedParts(indexedBinding(this._binding)) };
@@ -820,6 +831,10 @@
 				this.shadowRoot.querySelectorAll("[data-panel]").forEach(function (panel) { panel.classList.toggle("hidden", panel.getAttribute("data-panel") !== mode); });
 				var picker = this.shadowRoot.querySelector("[data-picker]");
 				picker.classList.toggle("hidden", mode !== "source" && mode !== "expression");
+				var listHint = this.shadowRoot.querySelector("[data-list-hint]");
+				listHint.classList.toggle("hidden", mode === "literal" || !listLiteral(this._state));
+				listHint.textContent = mode === "source" ? "This list is read from the value chosen here. Literal lists its items one by one."
+					: "This list is computed by this composition. Literal lists its items one by one.";
 				if (mode === "literal") {
 					var literal = this.shadowRoot.querySelector('[data-child="literal"]');
 					var choiceSelect = this.shadowRoot.querySelector("[data-literal-choice]");
@@ -832,8 +847,10 @@
 					if (literal) literal.classList.toggle("hidden", hasChoices || !!customEditor);
 					if (customContainer) customContainer.classList.toggle("hidden", !customEditor);
 					if (customEditor && customEditor.setState) {
+						// a text as it is, any other value (the items of a list) as its JSON
+						var held = this._binding.value;
 						customEditor.setState(Object.assign({}, this._state, {
-							value: this._binding.value == null ? "" : String(this._binding.value)
+							value: held == null ? "" : typeof held === "string" ? held : JSON.stringify(held)
 						}));
 						return;
 					}
@@ -859,7 +876,7 @@
 				if (mode === "expression") {
 					var parts = composedParts(this._binding);
 					this._binding = { mode: "expression", parts: parts };
-					var customLiteralTag = literalEditorTag(this._state);
+					var customLiteralTag = listLiteral(this._state) ? "" : literalEditorTag(this._state);
 					var addLiteral = this.shadowRoot.querySelector('[data-add-part="literal"]');
 					if (addLiteral) addLiteral.textContent = "Add " + literalEditorLabel(this._state);
 					var addSource = this.shadowRoot.querySelector('[data-add-part="source"]');

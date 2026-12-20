@@ -3,7 +3,7 @@ name: "array"
 label: "Array"
 icon: "mdi:format-list-bulleted"
 type: "array"
-description: "Ordered list of values. The item type is declared by the property descriptor."
+description: "Ordered list of values. The item type is declared by the property descriptor; items described by their fields (items.properties) are edited one row per item."
 editor:
   valueEncoding: json
   label: "Array editor"
