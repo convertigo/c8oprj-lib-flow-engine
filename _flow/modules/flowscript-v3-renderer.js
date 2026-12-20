@@ -419,6 +419,7 @@
 			var directive = node.disabled === true;
 			if (node.comment !== undefined) {
 				String(node.comment).split("\n").forEach(function (line) { lines.push(indent + "//" + (line ? " " + line : "")); });
+				if (type === "comment" && index + 1 < siblings.length) lines.push("");
 				if (/(^|\n)\s*@disabled\b/.test(String(node.comment))) directive = false;
 				delete node.comment;
 			}

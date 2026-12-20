@@ -1760,7 +1760,7 @@ public final class FlowScriptV3Reader {
 		if (body instanceof org.mozilla.javascript.ast.Block || body instanceof org.mozilla.javascript.ast.Scope && !(body instanceof FunctionNode)) {
 			int cursor = pos(body) + 1;
 			for (AstNode item : children(body)) {
-				var gap = trivia(cursor, pos(item), output);
+				var gap = trivia(cursor, pos(item), cursor > pos(body) + 1, output);
 				int first = output.size();
 				var visible = positions ? names(scope) : null;
 				Scope enclosing = statementScope;
@@ -1791,10 +1791,10 @@ public final class FlowScriptV3Reader {
 					}
 					if (gap.blank) output.get(first).put("__flowBlankBefore", true);
 				}
-				cursor = end(item);
+				cursor = to;
 			}
 			// the comments that end a block are a comment node
-			var last = trivia(cursor, Math.max(cursor, end(body) - 1), output);
+			var last = trivia(cursor, Math.max(cursor, end(body) - 1), cursor > pos(body) + 1, output);
 			if (last.comment != null) commentNode(last.comment, last.blank, last.line, last.from, last.to, output);
 		} else statement(body, scope, output);
 	}
@@ -1803,9 +1803,9 @@ public final class FlowScriptV3Reader {
 	// one line end is one line end, CRLF included: \r\n alone is never a blank line
 	private static final java.util.regex.Pattern BLANK_LINE = java.util.regex.Pattern.compile("(?>\\r\\n|\\r|\\n)\\s*(?>\\r\\n|\\r|\\n)");
 	// The comments and blank lines between two statements, read as the v2 reading of the bridge text reads them: a blank
-	// line after comments makes them a comment node, and marks what follows (__flowBlankBefore, presentation only); the
-	// comments left are those of the next statement. Blank lines without any comment around them are not kept.
-	private Gap trivia(int from, int to, List<Map<String, Object>> output) {
+	// line after comments makes them a comment node and marks what follows (__flowBlankBefore, presentation only).
+	// An inline line comment is its own comment node. The remaining comments belong to the next statement.
+	private Gap trivia(int from, int to, boolean afterStatement, List<Map<String, Object>> output) {
 		if (to <= from) return new Gap(null, false, 0, 0, 0);
 		int start = Math.max(0, from);
 		String gap = source.substring(start, Math.min(source.length(), to));
@@ -1814,13 +1814,19 @@ public final class FlowScriptV3Reader {
 		boolean blank = false, found = false;
 		int cursor = 0, commentLine = 0, first = 0;
 		while (matcher.find()) {
+			String text = matcher.group();
+			if (afterStatement && text.startsWith("//") && gap.substring(0, matcher.start()).matches("[ \t]*;?[ \t]*")) {
+				int at = start + matcher.start();
+				commentNode(text.substring(2).replaceFirst("^ ", "").stripTrailing(), false, line(at), at, start + matcher.end(), output);
+				cursor = matcher.end();
+				continue;
+			}
 			if (BLANK_LINE.matcher(gap.substring(cursor, matcher.start())).find()) {
 				if (!comments.isEmpty()) commentNode(String.join("\n", comments), blank, commentLine, first, start + cursor, output);
 				comments.clear();
 				blank = true;
 			}
 			if (comments.isEmpty()) { commentLine = line(start + matcher.start()); first = start + matcher.start(); }
-			String text = matcher.group();
 			// "// note" is "note": the first space after // is dropped, the end is trimmed
 			if (text.startsWith("//")) comments.add(text.substring(2).replaceFirst("^ ", "").stripTrailing());
 			else for (String part : text.substring(2, text.length() - 2).split("\\r\\n|\\r|\\n")) comments.add(part.replaceFirst("^\\s*\\* ?", "").trim());

@@ -151,6 +151,24 @@ try {
 	check(written("a log appended before a return with a footer", "Replay", footer, beforeFooter, "local") ===
 		footer.replace("  return {", '  log({ message: "inserted" })\n  return {'), "the footer stays after the intact return");
 
+	["\n", "\r\n"].forEach(function (eol) {
+		[false, true].forEach(function (withReturn) {
+			var last = '  log({ message: "first" }); // belongs to first';
+			var source = ['const _flow = { sourceVersion: 3 }', 'function Inline({ input, config, result }) {',
+				last + (withReturn ? eol + '  return { value: 1 }' : ''), '}', ''].join(eol);
+			var out = api("applyMutation", { target: "flow", name: "Inline", flowSource: source,
+				mutation: { op: "append", path: "nodes", value: { block: "log", props: { message: "second" } } } });
+			check(written("a log appended after an inline comment", "Inline", source, out, "local") ===
+				source.replace(last, last + eol + '  log({ message: "second" })'), "the original line keeps its comment");
+		});
+	});
+
+	var leadingInline = 'const _flow = { sourceVersion: 3 }\nfunction Inline({ input, config, result }) {\n' +
+		'  first: log({ message: "first" }); // belongs to first\n  second: log({ message: "second" });\n}\n';
+	var afterDelete = edited("a statement removed before its inline comment", "Inline", leadingInline,
+		{ op: "delete", path: "nodes[0]" }, "whole");
+	check(afterDelete.indexOf('// belongs to first\n\n  second:') >= 0, "the rendered comment stays separate from the following step");
+
 	// A text cannot hold a result field assigned beside a returned object: with an assignment of a result field added
 	// among its steps, every return { … } of the Flow is written as result fields and a return, and nothing else is.
 	var early = 'const _flow = { sourceVersion: 3, inputs: { rows: { type: "array" } } }\n\nfunction Early({ input, config, result }) {\n' +
