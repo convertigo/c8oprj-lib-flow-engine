@@ -35,7 +35,7 @@ function __requestableByQName(qname) {
 		getName: function () { return parts[1]; },
 		getFlowSource: function () { return String(FileUtils.readFileToString(flowFile(parts[1]), "UTF-8")); },
 		getAllVariables: function () { return new java.util.ArrayList(); },
-		getAccessibility: function () { return "Public"; }
+		getAccessibility: function () { return parts[1] === "InternalOrders" ? "Private" : "Public"; }
 	};
 }
 var source = String(FileUtils.readFileToString(new java.io.File(engineDir, "Engine.js"), "UTF-8"));
@@ -53,7 +53,12 @@ write("_flow/flows/ListOrders.flow.js", [
 	'}',
 	''
 ].join("\n"));
-// The home page: a call to a Flow that does not exist, a call with a parameter its Flow does not declare.
+write("_flow/flows/InternalOrders.flow.js", [
+	'const _flow = { sourceVersion: 3, accessibility: "private" }',
+	'function InternalOrders() { return { orders: [] } }',
+	''
+].join("\n"));
+// The home page calls a missing Flow and a private Flow, and passes an undeclared parameter.
 var model = new java.io.File(root, "_flow/frontbuilder/svelte/model/OrdersDesk/src/routes/+page.flow.svelte");
 model.getParentFile().mkdirs();
 FileUtils.writeStringToFile(model, [
@@ -67,6 +72,7 @@ FileUtils.writeStringToFile(model, [
 		+ '<Variable $$id="byTotal" name="minTotal" type="number" value={1000} />'
 		+ '<Variable $$id="byRegion" name="region" type="number" value={100} />'
 		+ '</Variables></CallSequence>',
+	'    <CallSequence $$id="internal" $$out="page.reply" requestable=".InternalOrders" />',
 	'  </Actions></OnMount></Events>',
 	'  <Structure><Text $$id="title" text="Orders" /></Structure>',
 	'</FlowComponent>',
@@ -146,17 +152,24 @@ function tree(studio) {
 }
 
 function checkDescription(described, label) {
-	// The call to a Flow that does not exist says it, as the library words it, with what to do and its property.
+	// The missing target and undeclared parameter refer to controls in the Studio.
 	var missing = told(described, "missing");
 	assertTrue(missing && missing.length === 1 && missing[0].severity === "warning" && missing[0].code === "FRONTEND_CALLS_UNKNOWN_FLOW" &&
-		/^CallSequence calls \.Missing, which does not exist/.test(missing[0].message) && /^Write the Flow with this name/.test(missing[0].hint) &&
+		/^CallSequence calls \.Missing, which does not exist/.test(missing[0].message) &&
+		missing[0].hint === "Create the requestable with this name, or correct the name in Sequence." &&
 		missing[0].property === "requestable", label + ": the call to an unknown Flow does not tell it: " + JSON.stringify(missing));
-	// The parameter the Flow does not declare says it: its next step is its hint, the property is the one of its path.
 	var region = told(described, "byRegion");
 	assertTrue(region && region.length === 1 && region[0].severity === "warning" && region[0].code === "FRONTEND_CALLSEQUENCE_VARIABLE_UNKNOWN" &&
 		/"region" is not an input declared by \.ListOrders \(declared inputs: limit, minTotal\)/.test(region[0].message) &&
-		/^Choose a declared input, or declare "region" in the _flow\.inputs/.test(region[0].hint) && region[0].property === "name",
+		region[0].hint === "Choose one of the inputs of .ListOrders in Parameter name, or use Add input under the Inputs node of " +
+			".ListOrders to declare an input with this name." &&
+		region[0].property === "name",
 		label + ": the undeclared parameter does not tell it: " + JSON.stringify(region));
+	var internal = told(described, "internal");
+	assertTrue(internal && internal.length === 1 && internal[0].severity === "error" && internal[0].code === "FRONTEND_CALLSEQUENCE_PRIVATE" &&
+		/^In the Properties of \.InternalOrders, set Accessibility to Hidden or Public/.test(internal[0].hint) &&
+		/Authenticated context required/.test(internal[0].hint) && internal[0].hint.indexOf("_flow.") < 0,
+		label + ": the private call does not say what to change in Properties: " + JSON.stringify(internal));
 	// Told with these keys only: what a Studio shows, and the line of the page when the diagnostic knows it (the
 	// call, on the sixth line of its source; its parameter has no line of its own).
 	assertTrue(Object.keys(missing[0]).sort().join() === "code,column,hint,line,message,property,severity" &&
@@ -178,13 +191,20 @@ function checkDescription(described, label) {
 	var link = told(described, "itemLink");
 	assertTrue(link && link.length === 1 && link[0].severity === "error" && link[0].code === "FRONTEND_PROPERTY_UNKNOWN" && link[0].property === "hreff",
 		label + ": the unknown attribute is not told as an error of its node: " + JSON.stringify(link));
-	assertTrue(tellers(described).sort().join() === "byRegion,itemLink,itemPage,missing", label + ": other nodes tell a problem: " + tellers(described).join());
+	assertTrue(tellers(described).sort().join() === "byRegion,internal,itemLink,itemPage,missing", label + ": other nodes tell a problem: " + tellers(described).join());
 	// The definition of a node is what its source writes: the problem is not part of it.
 	assertTrue(String(findNode(described, "missing").definition).indexOf("FRONTEND_CALLS_UNKNOWN_FLOW") < 0, label + ": the definition of a node carries its problem");
 	// The builder keeps the whole list, as the agents read it.
-	var codes = (findKind(described, "frontendBuilder").diagnostics || []).map(function (diagnostic) { return diagnostic.code; }).sort().join();
-	assertTrue(codes === "FRONTEND_CALLSEQUENCE_VARIABLE_UNKNOWN,FRONTEND_CALLS_UNKNOWN_FLOW,FRONTEND_PAGE_ROUTE_SPELLING,FRONTEND_PROPERTY_UNKNOWN",
+	var diagnostics = findKind(described, "frontendBuilder").diagnostics || [];
+	var codes = diagnostics.map(function (diagnostic) { return diagnostic.code; }).sort().join();
+	assertTrue(codes === "FRONTEND_CALLSEQUENCE_PRIVATE,FRONTEND_CALLSEQUENCE_VARIABLE_UNKNOWN,FRONTEND_CALLS_UNKNOWN_FLOW,FRONTEND_PAGE_ROUTE_SPELLING,FRONTEND_PROPERTY_UNKNOWN",
 		label + ": the builder no longer lists the diagnostics: " + codes);
+	var byCode = {};
+	diagnostics.forEach(function (diagnostic) { byCode[diagnostic.code] = diagnostic; });
+	assertTrue(/flow-list/.test(byCode.FRONTEND_CALLS_UNKNOWN_FLOW.hint) &&
+		/_flow\.inputs/.test(byCode.FRONTEND_CALLSEQUENCE_VARIABLE_UNKNOWN.next) &&
+		/_flow\.accessibility/.test(byCode.FRONTEND_CALLSEQUENCE_PRIVATE.next),
+		label + ": the builder lost the source instructions of its diagnostics");
 }
 
 try {
@@ -223,13 +243,14 @@ try {
 	// The parameter named after a declared input no longer tells anything; the unknown call still does.
 	var fixed = rename(model, "byRegion", "limit");
 	assertTrue(told(fixed, "byRegion") === undefined, "a parameter corrected still tells its problem: " + JSON.stringify(told(fixed, "byRegion")));
-	assertTrue(told(fixed, "missing") && told(fixed, "missing")[0].code === "FRONTEND_CALLS_UNKNOWN_FLOW" && tellers(fixed).join() === "missing",
+	assertTrue(told(fixed, "missing") && told(fixed, "missing")[0].code === "FRONTEND_CALLS_UNKNOWN_FLOW" &&
+		tellers(fixed).sort().join() === "internal,missing",
 		"after a change the page no longer tells what is left to fix: " + tellers(fixed).join());
 	// A parameter renamed to a name the Flow does not declare tells it at once.
 	var broken = rename(model, "byTotal", "zone");
 	var zone = told(broken, "byTotal");
 	assertTrue(zone && zone.length === 1 && zone[0].severity === "warning" && /"zone" is not an input declared by \.ListOrders/.test(zone[0].message) &&
-		zone[0].property === "name" && tellers(broken).sort().join() === "byTotal,missing",
+		zone[0].property === "name" && tellers(broken).sort().join() === "byTotal,internal,missing",
 		"a parameter renamed to an undeclared name does not tell it: " + JSON.stringify(zone) + " " + tellers(broken).join());
 	// The problems the provider finds are told there too: the page of the route and of the unknown attribute.
 	var other = rename(item, "itemTotal", "limit");
@@ -238,7 +259,7 @@ try {
 		"after a change the page no longer tells the problems its provider finds: " + tellers(other).join());
 	// And the description that follows agrees.
 	var after = tree(true);
-	assertTrue(tellers(after).sort().join() === "byTotal,itemLink,itemPage,missing", "the description after the changes disagrees: " + tellers(after).join());
+	assertTrue(tellers(after).sort().join() === "byTotal,internal,itemLink,itemPage,missing", "the description after the changes disagrees: " + tellers(after).join());
 } finally {
 	FileUtils.deleteDirectory(root);
 }

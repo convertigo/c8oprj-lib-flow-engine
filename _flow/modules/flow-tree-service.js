@@ -2567,6 +2567,26 @@
 		return out;
 	}
 
+	function frontendNodeDiagnosticHint(diagnostic) {
+		var target = diagnostic.requestable;
+		switch (diagnostic.code) {
+		case "FRONTEND_CALLSEQUENCE_PRIVATE":
+			return "In the Properties of " + target + ", set Accessibility to Hidden or Public if browsers should call it. " +
+				"Enable Authenticated context required if it is for signed-in users and check their permissions in the requestable. " +
+				"Private requestables are for internal calls.";
+		case "FRONTEND_CALLS_UNKNOWN_FLOW":
+			return "Create the requestable with this name, or correct the name in Sequence.";
+		case "FRONTEND_CALLSEQUENCE_VARIABLE_UNKNOWN":
+			if (diagnostic.severity === "warning") {
+				return "Choose one of the inputs of " + target + " in Parameter name, or use Add input under the Inputs node of " +
+					target + " to declare an input with this name.";
+			}
+			return "Choose a declared parameter of " + target + " in Parameter name, or remove this parameter.";
+		default:
+			return [diagnostic.hint, diagnostic.next].filter(function (text) { return typeof text === "string" && text; }).join(" ");
+		}
+	}
+
 	// The errors and warnings of a document are told on the nodes they name too, where a Studio marks them in its tree
 	// and says them in its properties: each goes to the node of its source whose mutation path starts its own the
 	// longest way (the node itself, one of its properties, a cell of its table), else to the first node of its source
@@ -2609,8 +2629,7 @@
 			}
 			var diagnostic = entry.diagnostic;
 			var told = { severity: entry.severity, code: String(diagnostic.code || ""), message: String(diagnostic.message || "") };
-			// what to do about it, as the diagnostic says it: its hint, then its next step
-			var hint = [diagnostic.hint, diagnostic.next].filter(function (text) { return typeof text === "string" && text; }).join(" ");
+			var hint = frontendNodeDiagnosticHint(diagnostic);
 			if (hint) {
 				told.hint = hint;
 			}
