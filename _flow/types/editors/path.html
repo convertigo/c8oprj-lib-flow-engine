@@ -10,6 +10,7 @@
 		button.selected { border-color: var(--flow-editor-selection-border); background: var(--flow-editor-selection-bg-strong); color: white; box-shadow: inset 3px 0 0 var(--flow-editor-selection-edge); font-weight: 700; }
 		.type { color: var(--flow-editor-info); }
 		.hint, .empty { color: var(--flow-editor-text-muted); margin: 6px 0 0; line-height: 1.35; }
+		.picker .hint { margin: 0 0 8px; }
 		.hidden { display: none !important; }
 		@media (max-width: 640px) {
 			.layout { grid-template-columns: minmax(0, 1fr); min-height: 0; }
@@ -241,7 +242,11 @@
 						+ (row.type ? " <span class=\"type\">" + esc(row.type) + "</span>" : "") + "</button>";
 				});
 			});
-			return html || "<div class=\"empty\">No known path yet.</div>";
+			// What the host tells of these paths (the result of a Flow never run, or read from its code only): in place
+			// of the usual words when there is none, above them otherwise.
+			var hint = state && state.pathsHint ? String(state.pathsHint) : "";
+			return html ? (hint ? "<div class=\"hint\" data-paths-hint>" + esc(hint) + "</div>" : "") + html
+				: "<div class=\"empty\">" + esc(hint || "No known path yet.") + "</div>";
 		}
 
 		customElements.define("flow-path-editor", class extends HTMLElement {

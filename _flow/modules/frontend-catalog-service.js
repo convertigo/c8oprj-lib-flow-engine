@@ -1742,6 +1742,10 @@
 	function bindingSchemaContext(document, actionSchemas, performanceMark) {
 		performanceMark = typeof performanceMark === "function" ? performanceMark : function () {};
 		actionSchemas = Object.assign({}, actionSchemas || {});
+		// What is told of the result of the Flow a call names (where its paths come from, what to do while no run
+		// told them), by action id, target and result key.
+		var resultNotes = actionSchemas["#resultNotes"] || {};
+		delete actionSchemas["#resultNotes"];
 		var iterations = {};
 		walkDocument(document, function (node) {
 			var props = node.props || {};
@@ -1773,14 +1777,29 @@
 		performanceMark("frontend.enrich.schemas");
 		return {
 			actionSchemas: actionSchemas,
+			resultNotes: resultNotes,
 			iterationSchemas: iterationSchemas,
 			iterationCollectionSchemas: iterationCollectionSchemas
 		};
 	}
 
+	// The key an action writes a State with (its target): the storage key of the provider document.
+	function bindingStateKey(source) {
+		return source && source.category === "local" && source.name ? "local:" + String(source.scopeId || "") + ":" + String(source.name) : "";
+	}
+
 	function bindingCandidateSchema(candidate, context) {
 		var source = candidate && (candidate.source || candidate) || {};
 		var id = String(candidate && candidate.id || "");
+		// A State declares its type alone (object): the action that writes it knows what it holds, as the result of
+		// the Flow it calls. The richer of the two describes the State; as rich, what is written (a number in a State
+		// declared object).
+		var written = context.actionSchemas[bindingStateKey(source)];
+		var declared = candidate && candidate.schema;
+		var gain = written ? schemaRichness(written) - schemaRichness(declared) : -1;
+		if (gain > 0 || gain === 0 && schemaRichness(written) > 0 && declared && written.type !== declared.type) {
+			return written;
+		}
 		return candidate && candidate.schema || (source.category === "iteration"
 			? source.value === "index"
 				? { type: "integer" }
@@ -1888,15 +1907,22 @@
 				return candidate;
 			}
 			var schema = bindingCandidateSchema(candidate, context);
+			// A source that holds the result of a Flow says where its paths come from (pathsOrigin: unknown, code,
+			// learned or declared) and, while no run told them, what to do (pathsHint): its paths read from the code
+			// only are listed all the same.
+			var source = candidate && (candidate.source || candidate) || {};
+			var note = context.resultNotes && (context.resultNotes[bindingStateKey(source)] ||
+				source.category !== "local" && context.resultNotes[String(source.actionId || candidate.id || "")]);
+			var hinted = note && note.origin ? Object.assign({ pathsOrigin: String(note.origin) }, note.hint ? { pathsHint: String(note.hint) } : {}) : null;
 			if (!schema) {
-				return candidate;
+				return hinted ? Object.assign({}, candidate, hinted) : candidate;
 			}
 			var key = bindingCandidateKey(candidate);
 			var detail = !lazy ? "full"
 				: detailedKeys[key] === true || !schemaHasNestedPaths(schema, env) ? "paths" : "summary";
 			var compute = function () { return bindingSourceFields(candidate, schema, env, detail); };
 			var fields = cache ? cache(index, key, detail, compute) : compute();
-			return fields ? Object.assign({}, candidate, fields) : candidate;
+			return fields || hinted ? Object.assign({}, candidate, fields || {}, hinted || {}) : candidate;
 		});
 		return out;
 	}

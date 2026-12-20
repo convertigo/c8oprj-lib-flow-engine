@@ -76,12 +76,37 @@
 		};
 	}
 
+	// The stored schema of a result, or null when there is none to read. A file that is empty or is not JSON (cut by a
+	// crash, left with the marks of a merge conflict) counts as no file: the schema is read from the code again, and
+	// the next learning run writes the file again.
 	function readResultSchema(request, definition, env) {
 		var file = resultSchemaFile(request, definition, env);
-		if (!file || !file.isFile()) {
+		return file && file.isFile() ? storedSchema(file, env) : null;
+	}
+
+	function storedSchema(file, env) {
+		try {
+			var schema = JSON.parse(String(env.FileUtils.readFileToString(file, "UTF-8")));
+			return schema && typeof schema === "object" && Object.prototype.toString.call(schema) !== "[object Array]" ? schema : null;
+		} catch (unreadable) {
 			return null;
 		}
-		return JSON.parse(String(env.FileUtils.readFileToString(file, "UTF-8")));
+	}
+
+	// Written beside the file then moved onto it in one step: a reader, or a crash, never meets half a file.
+	function writeStoredSchema(file, schema, env) {
+		var dir = file.getParentFile();
+		dir.mkdirs();
+		var draft = env.File.createTempFile("result.out.schema.", ".tmp", dir);
+		try {
+			env.FileUtils.writeStringToFile(draft, JSON.stringify(schema, null, 2) + "\n", "UTF-8");
+			var options = Packages.java.nio.file.StandardCopyOption;
+			Packages.java.nio.file.Files.move(draft.toPath(), file.toPath(), options.REPLACE_EXISTING, options.ATOMIC_MOVE);
+		} finally {
+			if (draft.exists()) {
+				draft["delete"]();
+			}
+		}
 	}
 
 	function learnOutputSchema(request, definition, node, property, outPath, value, env) {
@@ -133,21 +158,35 @@
 		return env.summarizeSchema(schema);
 	}
 
+	// Asked by the run of a developer only (learnResultSchema). The result is sampled, never walked whole, and what is
+	// stored is completed, never reduced: a field seen since is added, a type left unknown (an empty list) takes the
+	// one seen, and what was known stays whatever the next results are (no rows, null, an error instead of the data).
+	// A stored file a human keeps read-only, or wrote in the short form, is left as it is.
 	function learnResultSchema(request, definition, value, env) {
 		if (declaredOutputSchema(definition)) {
 			return { learned: false, declared: true };
 		}
 		var file = resultSchemaFile(request, definition, env);
-		if (!file || file.isFile()) {
-			return { learned: false, file: file ? String(file.getAbsolutePath()) : "" };
+		if (!file) {
+			return { learned: false, file: "" };
 		}
-		var schema = env.inferSchema(value);
-		file.getParentFile().mkdirs();
-		env.FileUtils.writeStringToFile(file, JSON.stringify(schema, null, 2), "UTF-8");
+		var path = String(file.getAbsolutePath());
+		var known = file.isFile() ? storedSchema(file, env) : null;
+		if (file.isFile() && !file.canWrite() || known && typeof known.type !== "string") {
+			return { learned: false, file: path };
+		}
+		var schema = env.inferSampleSchema(value);
+		if (known) {
+			schema = env.completeSchema(known, schema);
+			if (JSON.stringify(schema) === JSON.stringify(known)) {
+				return { learned: false, file: path };
+			}
+		}
+		writeStoredSchema(file, schema, env);
 		clearConvertigoSchemaCache(request, env);
 		return {
 			learned: true,
-			file: String(file.getAbsolutePath()),
+			file: path,
 			schema: schema
 		};
 	}

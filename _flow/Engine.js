@@ -2008,6 +2008,8 @@
 		return {
 			normalizeTree: normalizeTree,
 			objectPathParts: objectPathParts,
+			jsValue: jsValue,
+			isHostObject: function (value) { return runtimeHandleUtils().isHostObject(value); },
 			isRuntimeHandle: isRuntimeHandle,
 			runtimeHandleType: runtimeHandleType
 		};
@@ -2151,6 +2153,8 @@
 			projectSchemasDir: projectSchemasDir,
 			flowNameFor: flowNameFor,
 			inferSchema: inferSchema,
+			inferSampleSchema: function (value) { return schemaUtils().inferSample(value, schemaUtilsEnv()); },
+			completeSchema: function (known, seen) { return schemaUtils().complete(known, seen); },
 			normalizeTree: normalizeTree,
 			schemaSimpleType: schemaSimpleType,
 			schemaPaths: schemaPaths,
@@ -5939,6 +5943,44 @@
 		};
 	}
 
+	// What a page knows of the result of a requestable it calls: its schema when one is known and, for a Flow, its
+	// name, whether a path of its result is known and where its schema comes from (origin: "declared" by the header,
+	// "learned" from a run, or read from the "code" only). The result of a Flow is learned when a developer runs it in
+	// the Studio; until then the pickers list what the code tells, or nothing, and say what to do.
+	function frontendCallResult(requestable, projectName, projectRoot) {
+		var response = requestableSchemaRequest({
+			requestable: requestable,
+			project: projectName,
+			projectDir: projectRoot ? String(projectRoot.getAbsolutePath()) : ""
+		});
+		var out = { schema: response && response.ok === true && response.schema ? response.schema : null };
+		if (response && response.target && response.target.kind === "flow") {
+			out.flow = String(response.target.name);
+			out.known = !!out.schema && schemaScore(out.schema) > 0;
+			out.origin = String(response.schemaOrigin || "code");
+		}
+		return out;
+	}
+
+	// What the pickers tell of the result of the Flow a call names: where its paths come from ("unknown" when none is
+	// known) and, while no run told them, what to do. Paths read from the code only are listed, under that sentence.
+	function frontendCallResultNote(result) {
+		var note = { flow: result.flow, origin: result.known ? result.origin : "unknown" };
+		if (note.origin === "unknown") {
+			note.hint = "No result schema is known for the Flow " + result.flow +
+				" yet: run it once in the Execution tab, then open this picker again.";
+		} else if (note.origin === "code") {
+			note.hint = "The result of the Flow " + result.flow +
+				" is read from its code only: run it once in the Execution tab to get its real paths.";
+		}
+		return note;
+	}
+
+	function requestableResultSchema(requestable, request) {
+		var root = projectDir();
+		return frontendCallResult(requestable, currentProjectName(request || {}) || projectNameForRoot(root), root);
+	}
+
 	function requestableOutputSchema(target) {
 		return requestableService().outputSchema(target, requestableServiceEnv());
 	}
@@ -7912,16 +7954,19 @@
 		});
 		var projectName = projectNameForRoot(projectRoot) || currentProjectName(request);
 		var schemas = {};
-		function setActionSchema(action, schema) {
-			var normalized = normalizeTree(schema);
-			schemas[String(action.id)] = normalized;
+		var notes = {};
+		function setActionEntry(entries, action, value) {
+			entries[String(action.id)] = value;
 			if (action.target) {
-				schemas[String(action.target)] = normalized;
+				entries[String(action.target)] = value;
 			}
 			// Backend results are also read by sequence (".Seq" or ".Seq#marker").
 			if (action.resultKey) {
-				schemas[String(action.resultKey)] = normalized;
+				entries[String(action.resultKey)] = value;
 			}
+		}
+		function setActionSchema(action, schema) {
+			setActionEntry(schemas, action, normalizeTree(schema));
 		}
 		(model.clientActions || []).forEach(function (action) {
 			var call = action && calls[String(action.backendCall || "")];
@@ -7937,17 +7982,21 @@
 				return;
 			}
 			try {
-				var response = requestableSchemaRequest({
-					requestable: requestable,
-					project: projectName,
-					projectDir: projectRoot ? String(projectRoot.getAbsolutePath()) : ""
-				});
-				if (response && response.ok === true && response.schema) {
-					setActionSchema(action, response.schema);
+				var result = frontendCallResult(requestable, projectName, projectRoot);
+				if (result.schema) {
+					setActionSchema(action, result.schema);
+				}
+				// The State the call writes to says where its paths come from and, while no run told them, what to do.
+				if (result.flow) {
+					setActionEntry(notes, action, frontendCallResultNote(result));
 				}
 			} catch (e) {
 			}
 		});
+		if (Object.keys(notes).length) {
+			// Read by the binding sources with the schemas (frontend-catalog-service.js); no action has this id.
+			schemas["#resultNotes"] = notes;
+		}
 		return schemas;
 	}
 

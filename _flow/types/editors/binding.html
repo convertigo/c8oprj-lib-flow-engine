@@ -946,13 +946,17 @@
 				else if (detailStatus === "error") hint.textContent = "The properties of this value could not be loaded: type the property path, or keep its root value.";
 				else if (selectedSource) hint.textContent = hasPaths
 					? "Choose a property from this source, type another path, or keep its root value."
-					: showPath ? "No schema is known for this value: type the property path, or keep its root value." : "";
+					: showPath ? (selectedSource.pathsHint ? selectedSource.pathsHint + " Until then, type the property path, or keep its root value."
+						: "No schema is known for this value: type the property path, or keep its root value.") : "";
 				else hint.textContent = missingSource
 					? "The saved source is unavailable here. Its value is preserved; choose another source or edit its property path."
 					: available.length ? "Choose a source." : "No value of this category is available here.";
 				if (showPath && path && path.setState) path.setState(Object.assign({}, this._state, {
 					context: context,
 					value: pathText(this._selection.path),
+					// Why this source lists no path, or paths read from the code only, and what makes them known: in
+					// place of "No known path yet.", or above the paths.
+					pathsHint: selectedSource && selectedSource.pathsHint || "",
 					pickerOnly: false
 				}));
 			}

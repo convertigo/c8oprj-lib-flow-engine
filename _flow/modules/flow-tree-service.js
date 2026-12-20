@@ -8635,6 +8635,11 @@
 			Object.keys(secondary.properties || {}).forEach(function (key) {
 				properties[key] = mergeSchemaWithoutDowngrade(properties[key], secondary.properties[key]);
 			});
+			// a map (keys that are data) stays one: its values keep their schema, and no key is listed for it
+			var values = primary.additionalProperties || secondary.additionalProperties;
+			if (values && typeof values === "object" && Object.keys(properties).length === 0) {
+				return { type: "object", additionalProperties: values };
+			}
 			return { type: "object", properties: properties };
 		}
 		if (primaryType === "array" && secondaryType === "array") {
@@ -8734,7 +8739,10 @@
 		} else if (declaredSchema) {
 			schema = declaredSchema;
 			schemaSource = "declared";
-		} else if (schemaChoiceScore(learnedSchema) > schemaChoiceScore(staticSchema)) {
+		} else if (learnedSchema && schemaChoiceScore(learnedSchema) >= schemaChoiceScore(staticSchema)) {
+			// A result learned from a run is given as soon as it tells as much as the code: its types are what a run
+			// returned, those of the code are a reading. The code stays the one given while it tells more (a first run
+			// without rows, a Flow changed since its last run).
 			schema = learnedSchema;
 			schemaSource = "learned";
 		} else {
@@ -8772,6 +8780,8 @@
 			ok: true,
 			source: selected.source,
 			declared: !!declaredSchema,
+			// a result learned from a run is stored; it is the schema given when the source says "learned" too
+			learned: !!learnedSchema,
 			schema: objectSchema(selected.schema),
 			warnings: warnings
 		};

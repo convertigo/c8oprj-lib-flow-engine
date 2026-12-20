@@ -64,6 +64,10 @@
 	// written as its text. A Java List keeps its index walk.
 	var HOST_OBJECT_TAGS = { "[object JavaObject]": true, "[object JavaArray]": true, "[object JavaMap]": true };
 
+	function isHostObject(value) {
+		return HOST_OBJECT_TAGS[Object.prototype.toString.call(value)] === true;
+	}
+
 	function type(value) {
 		return String(value && value.__flowHandleType || "unknown");
 	}
@@ -308,6 +312,7 @@
 	return {
 		jsValue: jsValue,
 		isHandle: isHandle,
+		isHostObject: isHostObject,
 		type: type,
 		summary: summary,
 		sanitize: sanitize,

@@ -621,8 +621,11 @@ human or agent intentionally wants a fixed contract.
 Ordinary Flow execution does not learn the final `result` schema. Runtime result
 recording is explicit through request flags such as `learnResultSchema`,
 `learnFlowResultSchema`, `recordResultSchema`, `recordOutputSchema` or
-`recordSchema`, and learned result schemas are only a fallback when static
-analysis does not know enough. Producer nodes can still learn richer output
+`recordSchema`. A learned result schema is the one given as soon as it tells at
+least as much as static analysis (its types are what a run returned, those of
+the code are a reading); static analysis stays the one given while it tells
+more, for instance after a first run without rows or once the Flow changed
+since its last run. Producer nodes can still learn richer output
 schemas when their block hooks call the learning API; built-in HTTP blocks use
 that path for response bodies. Stored files contain only types and object keys,
 never response values:
@@ -633,7 +636,17 @@ _flow/schemas/<flowName>/<nodeId>.out.schema.json
 ```
 
 If a file exists, it is reused and never overwritten by normal runtime
-execution. To relearn one producer, remove it through `Engine.nodeOutputSchema()`
+execution. The result schema is the exception for the runs that ask for it
+(`learnResultSchema`, as the Studio does for the run of a developer): each one
+completes the stored schema with what it sees and removes nothing (a field that
+comes back `null`, or a result of another kind, takes nothing away), so the
+fields of an older version of the Flow stay until
+`_flow/schemas/<flowName>/result.out.schema.json` is removed. The result is
+sampled (the first items of a list), never walked whole, and learning never
+changes the answer of the run. An object whose keys are data rather than names
+(a key that is not a plain name, or more than 40 keys) is stored as a map: the
+schema of its values under `additionalProperties` and none of its keys, so a
+picker offers that object itself. To relearn one producer, remove it through `Engine.nodeOutputSchema()`
 or the MCP `flow-node-output-schema` tool with `action:"remove"`; the next
 successful run can create it again when the producer hook learns schemas. Use
 `schemaReset()` / `flow-schema-reset` only for broader cleanup.

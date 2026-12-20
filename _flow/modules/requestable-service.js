@@ -183,7 +183,7 @@
 		}
 		try {
 			var qname = projectName + "." + (connectorName ? connectorName + "." : "") + requestableName;
-			var dbo = Packages.com.twinsoft.convertigo.engine.Engine.theApp.databaseObjectsManager.getDatabaseObjectByQName(qname);
+			var dbo = requestableByQName(qname, env);
 			if (!dbo) {
 				return null;
 			}
@@ -198,12 +198,23 @@
 					};
 					// Use the same effective schema as Studio, including inference
 					// from learned node outputs. A Flow need not declare its result.
+					// Where the schema given comes from, for who asks (options.report): the outputs the header declares,
+					// a result learned from a run, or the code alone, whose types are a reading, not what a run returned.
+					// A learned result that tells less than the code (a first run without rows) is not the one given.
+					var report = options.report || {};
 					if (typeof env.outputSchemaRequest === "function") {
 						var effective = env.outputSchemaRequest(request, blocks);
-						if (effective && effective.ok && effective.schema) return effective.schema;
+						if (effective && effective.ok && effective.schema) {
+							report.origin = effective.declared === true ? "declared"
+								: effective.learned === true && effective.source === "learned" ? "learned" : "code";
+							return effective.schema;
+						}
 					}
 					var definition = env.parseSource(env.sourceForFlowRequest(request, blocks));
-					return env.objectSchema(env.declaredOutputSchema(definition) || env.readResultSchema(request, definition) || {});
+					var declaredResult = env.declaredOutputSchema(definition);
+					var learnedResult = declaredResult ? null : env.readResultSchema(request, definition);
+					report.origin = declaredResult ? "declared" : learnedResult ? "learned" : "code";
+					return env.objectSchema(declaredResult || learnedResult || {});
 				});
 			}
 			var learnedSchema = learnedXsdOutputSchema(target, env, String(dbo.getProject().getDirPath()));
@@ -697,7 +708,8 @@
 					"Call requestable.list first and reuse one returned qname or localRequestable. Current-project requestables start with a dot.")
 			};
 		}
-		var output = outputSchema(target, env, { buildProjectSchema: true });
+		var report = {};
+		var output = outputSchema(target, env, { buildProjectSchema: true, report: report });
 		var learned = false;
 		var sample;
 		if (!output && request.learn === true) {
@@ -736,6 +748,10 @@
 			leafPaths: leafPaths,
 			flowScript: flowScriptHints(target, arrayPaths, leafPaths, env.currentProjectName(request), env)
 		};
+		if (report.origin) {
+			// The schema of a Flow: "declared" by its header, "learned" from a run, or read from its "code" only.
+			out.schemaOrigin = report.origin;
+		}
 		if (request.includeSample === true) {
 			out.sample = sample;
 		}

@@ -2056,7 +2056,15 @@
 					profile.resultSafetyMs = profileDuration(safetyStarted);
 				}
 				var schemaStarted = measure ? nanoTime() : 0;
-				var resultSchema = shouldLearnResultSchema(request) ? learnResultSchema(request, definition, result) : null;
+				// Learning never changes the run: a schema that cannot be stored (a folder that cannot be written) is
+				// a learning skipped, and the answer is the one of a plain run.
+				var resultSchema = null;
+				if (shouldLearnResultSchema(request)) {
+					try {
+						resultSchema = learnResultSchema(request, definition, result);
+					} catch (skipped) {
+					}
+				}
 				if (resultSchema && resultSchema.learned === true) {
 					appendSchemaUpdate(ctx, {
 						scope: "result",

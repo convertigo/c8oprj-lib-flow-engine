@@ -100,6 +100,160 @@
 		return { type: type };
 	}
 
+	// The schema of the result of a Flow, read from a sample of it: the first items of a list, the first values of a
+	// map, a bounded depth and a bounded number of objects, whatever the size of the result. The result is read where
+	// it is, never copied, and an object met again inside itself is left unknown (the answer writes "[Circular]").
+	var SAMPLE_ITEMS = 12, SAMPLE_DEPTH = 8, SAMPLE_OBJECTS = 2000;
+	// An object is told by its fields when their names are names and stay few. Any other one is a map, whose keys are
+	// data (an e-mail, an identifier, a date): they are never written, only what their values share.
+	var PLAIN_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/, PLAIN_KEYS = 40;
+
+	function plainKeys(keys) {
+		if (keys.length > PLAIN_KEYS) {
+			return false;
+		}
+		for (var i = 0; i < keys.length; i++) {
+			if (!PLAIN_KEY.test(keys[i])) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	function inferSample(value, env) {
+		return sampleSchema(value, env, { objects: SAMPLE_OBJECTS, inside: [] }, 0);
+	}
+
+	function sampleSchema(value, env, state, depth) {
+		value = env.jsValue(value);
+		if (value === null || value === undefined) {
+			return { type: "null" };
+		}
+		if (typeof value === "bigint") {
+			return { type: "integer" };
+		}
+		if (typeof value !== "object") {
+			return { type: typeof value === "function" ? "unknown" : valueType(value) };
+		}
+		if (env.isRuntimeHandle(value)) {
+			return { type: "handle<" + env.runtimeHandleType(value) + ">", handle: true };
+		}
+		// a Java object is written as its text
+		if (env.isHostObject(value)) {
+			return { type: "string" };
+		}
+		if (depth > SAMPLE_DEPTH || state.objects <= 0 || state.inside.indexOf(value) !== -1) {
+			return { type: "unknown" };
+		}
+		state.objects--;
+		state.inside.push(value);
+		var schema, shared = null, i;
+		if (Object.prototype.toString.call(value) === "[object Array]") {
+			for (i = 0; i < value.length && i < SAMPLE_ITEMS; i++) {
+				shared = complete(shared, sampleSchema(value[i], env, state, depth + 1), true);
+			}
+			schema = { type: "array", items: shared || { type: "unknown" } };
+		} else {
+			var keys = Object.keys(value);
+			if (plainKeys(keys)) {
+				schema = { type: "object", properties: {} };
+				for (i = 0; i < keys.length; i++) {
+					schema.properties[keys[i]] = sampleSchema(value[keys[i]], env, state, depth + 1);
+				}
+			} else {
+				for (i = 0; i < keys.length && i < SAMPLE_ITEMS; i++) {
+					shared = complete(shared, sampleSchema(value[keys[i]], env, state, depth + 1), true);
+				}
+				schema = { type: "object", additionalProperties: shared || { type: "unknown" } };
+			}
+		}
+		state.inside.pop();
+		return schema;
+	}
+
+	function isBlank(schema) {
+		return schema.type === "unknown" || schema.type === "null";
+	}
+
+	function isContainer(schema) {
+		return schema.type === "object" || schema.type === "array";
+	}
+
+	function isMap(schema) {
+		return !schema.properties && !!schema.additionalProperties && typeof schema.additionalProperties === "object";
+	}
+
+	// The known schema with one of its keys set: what a human added to the file (a description) stays.
+	function revised(known, key, value, without) {
+		var out = {};
+		Object.keys(known).forEach(function (name) {
+			if (name !== without) {
+				out[name] = known[name];
+			}
+		});
+		out[key] = value;
+		return out;
+	}
+
+	// What is known of a result, completed by what a later one shows. Nothing known is lost: a value that is null,
+	// missing or not told takes nothing away, an object or a list stays one whatever comes next, a text, a number or
+	// a boolean keeps its type (an integer and a number are numbers), and a map stays a map. The same results in any
+	// order end on the same schema, then nothing changes any more. Inside one sample (the items of a list), two
+	// scalar types leave the type unknown.
+	function complete(known, seen, sameSample) {
+		if (!known) {
+			return seen;
+		}
+		if (!seen || isBlank(seen)) {
+			return known;
+		}
+		if (isBlank(known)) {
+			return seen;
+		}
+		if (known.type === seen.type) {
+			if (known.type === "object") {
+				return completeObject(known, seen, sameSample);
+			}
+			return known.type === "array"
+				? revised(known, "items", complete(known.items, seen.items, sameSample) || { type: "unknown" })
+				: known;
+		}
+		var numbers = { integer: true, number: true };
+		if (numbers[known.type] === true && numbers[seen.type] === true) {
+			return revised(known, "type", "number");
+		}
+		if (isContainer(known)) {
+			return known;
+		}
+		if (isContainer(seen)) {
+			return seen;
+		}
+		return sameSample === true ? { type: "unknown" } : known;
+	}
+
+	function completeObject(known, seen, sameSample) {
+		var properties = {}, values = null, map = isMap(known) || isMap(seen);
+		[known, seen].forEach(function (side) {
+			if (isMap(side)) {
+				values = complete(values, side.additionalProperties, sameSample);
+				return;
+			}
+			Object.keys(side.properties || {}).forEach(function (key) {
+				// a field may be named as a member every object has (constructor, toString)
+				var own = Object.prototype.hasOwnProperty.call(properties, key) ? properties[key] : null;
+				properties[key] = complete(own, side.properties[key], sameSample);
+			});
+		});
+		var keys = Object.keys(properties);
+		if (!map && plainKeys(keys)) {
+			return revised(known, "properties", properties);
+		}
+		keys.forEach(function (key) {
+			values = complete(values, properties[key], sameSample);
+		});
+		return revised(known, "additionalProperties", values || { type: "unknown" }, "properties");
+	}
+
 	function isMetaKey(key) {
 		return {
 			type: true,
@@ -388,7 +542,8 @@
 			return score(schema.items, env);
 		}
 		if (schema.type === "object" || schema.properties) {
-			var out = 0;
+			// a map (keys that are data, values of one schema) is known as such, whatever its values
+			var out = isMap(schema) ? 1 : 0;
 			Object.keys(schema.properties || {}).forEach(function (key) {
 				out += score(schema.properties[key], env);
 			});
@@ -437,6 +592,8 @@
 		valueType: valueType,
 		merge: merge,
 		infer: infer,
+		inferSample: inferSample,
+		complete: complete,
 		isMetaKey: isMetaKey,
 		isLeaf: isLeaf,
 		paths: paths,
