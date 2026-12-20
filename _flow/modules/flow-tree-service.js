@@ -7422,7 +7422,7 @@
 				renewIds(copied, transfer.sourcePath ? valueAt(engine, parseMutationPath(String(transfer.sourcePath))) : null);
 			}
 			var index = targetSlot.index !== undefined ? targetSlot.index
-				: request.target === "flow" ? appendIndex(targetParts, targetValue, copied, returnStatementNodes(request, blocks))
+				: request.target === "flow" ? appendIndex(targetParts, targetValue, copied, returnStatementIndex(request, blocks))
 				: targetValue.length;
 			return { op: "insert", path: pointerPath(targetParts),
 				__engineMutationPath: request.target === "flow" ? undefined : pointerPath(targetParts),
@@ -8178,11 +8178,13 @@
 
 	// A node appended to a list that ends with a return takes its place before it, where it runs. A return is
 	// appended after it, and an index says the place. The statement return { … } of a FlowScript v3 text is several
-	// nodes (returnStatementNodes): the node goes before the statement, which stays as its author wrote it.
+	// nodes (returnStatementIndex): the node goes before the statement, which stays as its author wrote it.
 	function appendIndex(parts, array, value, returned) {
-		var last = array[array.length - 1];
-		return nodeListParts(parts) && last && blockName(last) === "return" && value && value.block !== undefined
-			&& blockName(value) !== "return" ? array.length - (returned ? returned(parts, array, value) : 1) : array.length;
+		if (!nodeListParts(parts) || !value || value.block === undefined || blockName(value) === "return") return array.length;
+		var end = array.length;
+		while (returned && end && blockName(array[end - 1]) === "comment") end--;
+		if (!end || blockName(array[end - 1]) !== "return") return array.length;
+		return returned ? returned(parts, array, value, end) : end - 1;
 	}
 
 	// The FlowScript text a request on a Flow holds, when its definition is read from it.
@@ -8191,37 +8193,37 @@
 			&& env.isFlowScriptSource(request.flowSource) ? request.flowSource : "";
 	}
 
-	// How many nodes end a list as the statement return { … } of the FlowScript v3 text of a request: the fields of the
-	// object, the steps they lift and the return, read at one place. 1 for a v2 text, for result.x = … lines followed by
-	// a return, for any other return, and for a list whose end the request has already changed. 1 also for a result
-	// field (result.x = …), which goes after the fields: a text holds no result field beside a returned object, and
-	// there it is one more field of the object.
-	function returnStatementNodes(request, blocks) {
+	// A FlowScript v3 return and its fields share one statement. Insert before that statement, leaving footer comments
+	// after it. A result field goes immediately before the return so it can become another field of the object.
+	function returnStatementIndex(request, blocks) {
 		var places;
 		function path(node) { return String((node.props || node).path || ""); }
-		return function (parts, array, value) {
-			if (blockName(value) === "set" && path(value).indexOf("result.") === 0) return 1;
+		return function (parts, array, value, end) {
 			if (places === undefined) {
 				var text = env.flowScriptPlaces ? requestFlowScript(request) : "";
 				places = text ? env.flowScriptPlaces(blocks, text) : null;
 			}
 			var read = places ? valueAt(places, parts) : null, size = 1;
-			if (!Array.isArray(read)) return 1;
+			if (!Array.isArray(read)) return end === array.length ? end - 1 : array.length;
+			if (blockName(value) === "set" && path(value).indexOf("result.") === 0) return end - 1;
+			var readEnd = read.length;
+			while (readEnd && blockName(read[readEnd - 1]) === "comment") readEnd--;
+			if (!readEnd || blockName(read[readEnd - 1]) !== "return") return end - 1;
 			function span(back) {
-				var node = read[read.length - back];
+				var node = read[readEnd - back];
 				return node && node.__flowScriptAt && node.__flowScriptAt.span || null;
 			}
 			var statement = span(1);
 			while (statement && span(size + 1) && span(size + 1)[0] === statement[0] && span(size + 1)[1] === statement[1]) size++;
-			if (size === 1) return 1;
-			var field = read[read.length - 2];
+			if (size === 1) return end - 1;
+			var field = read[readEnd - 2];
 			var sites = (field.__flowScriptAt || {}).props || {};
-			if (!(sites.path && sites.path.key || sites.$$out && sites.$$out.key)) return 1;
+			if (!(sites.path && sites.path.key || sites.$$out && sites.$$out.key)) return end - 1;
 			for (var back = 1; back <= size; back++) {
-				var node = array[array.length - back], placed = read[read.length - back];
-				if (!node || blockName(node) !== blockName(placed) || path(node) !== path(placed) || node.out !== placed.out) return 1;
+				var node = array[end - back], placed = read[readEnd - back];
+				if (!node || blockName(node) !== blockName(placed) || path(node) !== path(placed) || node.out !== placed.out) return end - 1;
 			}
-			return size;
+			return end - size;
 		};
 	}
 
@@ -8692,7 +8694,7 @@
 		// the definition of the FlowScript text the request holds, before the mutations: what they change is written there
 		var written = target === "flow" && renderFlowScript && env.flowScriptLocalEdit && requestFlowScript(request)
 			? JSON.parse(JSON.stringify(definition)) : null;
-		var returned = target === "flow" ? returnStatementNodes(request, blocks) : null;
+		var returned = target === "flow" ? returnStatementIndex(request, blocks) : null;
 		mutations.forEach(function (mutation) {
 			if (target === "engine") refuseEntityModelMutation(mutation);
 			var value = mutation.value;

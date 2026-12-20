@@ -145,6 +145,12 @@ try {
 			"the return and the rest of the text stay as written:\n" + result);
 	});
 
+	var footer = replay.replace("  return { orders, count: orders.length }\n", "  return { orders, count: orders.length }\n  // Footer\n");
+	var beforeFooter = api("applyMutation", { target: "flow", name: "Replay", flowSource: footer,
+		mutation: { op: "append", path: "nodes", value: { block: "log", props: { message: "inserted" } } } });
+	check(written("a log appended before a return with a footer", "Replay", footer, beforeFooter, "local") ===
+		footer.replace("  return {", '  log({ message: "inserted" })\n  return {'), "the footer stays after the intact return");
+
 	// A text cannot hold a result field assigned beside a returned object: with an assignment of a result field added
 	// among its steps, every return { … } of the Flow is written as result fields and a return, and nothing else is.
 	var early = 'const _flow = { sourceVersion: 3, inputs: { rows: { type: "array" } } }\n\nfunction Early({ input, config, result }) {\n' +
