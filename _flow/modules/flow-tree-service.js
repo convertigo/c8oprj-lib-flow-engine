@@ -120,6 +120,7 @@
 		var objectSchema = env.objectSchema;
 		var requestableInputContract = env.requestableInputContract || function () { return null; };
 		var requestableTargetUnknown = env.requestableTargetUnknown || function () { return false; };
+		var requestableResultSchema = env.requestableResultSchema || function () { return null; };
 		var frontendBlocksForSettings = env.frontendBlocksForSettings || function () { return []; };
 		var frontendCreateDescriptorsForSettings = env.frontendCreateDescriptorsForSettings || function () { return []; };
 		var frontendCreateDescriptorsForConfig = env.frontendCreateDescriptorsForConfig || function () { return []; };
@@ -1061,6 +1062,15 @@
 			var described = describeFrontendDocument(documentRequest);
 			if (!described || !described.model) {
 				throw new Error("Frontend document service did not return a model for " + String(file.getAbsolutePath()));
+			}
+			// What the requestables declare now (the inputs of a Flow, the schema of its result) is told on this
+			// description only. Without binding sources the document is the one the caches keep: a diagnostic or a
+			// proposal written on it would outlive the header it was read from.
+			if (documentRequest.includeBindings === false) {
+				described = Object.assign({}, described, {
+					tree: JSON.parse(JSON.stringify(described.tree || {})),
+					diagnostics: (described.diagnostics || []).slice(0)
+				});
 			}
 			var contractDiagnostics = [];
 			(described.tree && described.tree.children || []).forEach(function (root) {
@@ -2148,6 +2158,103 @@
 		return variables;
 	}
 
+	// A parameter a Flow does not declare is sent all the same, and the Flow may read it (input.name): the page says
+	// it, with the declared inputs, and its write goes on. A sequence takes its declared variables only: an error.
+	function flowSvelteUndeclaredCallInputDiagnostic(variable, requestable, validNames) {
+		var diagnostic = flowSvelteUnknownCallVariableDiagnostic(variable, requestable, validNames);
+		var name = diagnostic.variable;
+		diagnostic.level = diagnostic.severity = "warning";
+		diagnostic.message = "CallSequence variable " + JSON.stringify(name) + " is not an input declared by " + requestable +
+			(validNames.length ? " (declared inputs: " + validNames.join(", ") + ")" : " (it declares no input)") +
+			": the Flow receives it as input." + name + " all the same.";
+		if (!diagnostic.suggestedName) {
+			delete diagnostic.fix;
+		}
+		diagnostic.next = (diagnostic.suggestedName ? "Rename it " + JSON.stringify(diagnostic.suggestedName) : "Choose a declared input") +
+			", or declare " + JSON.stringify(name) + " in the _flow.inputs of the Flow if it reads it.";
+		return diagnostic;
+	}
+
+	// What a call proposes for a parameter: the type of a declared input, its default, whether it is required.
+	function flowSvelteCallInputLabel(input) {
+		input = input && typeof input === "object" ? input : {};
+		var label = String(input.type || "any");
+		if (input["default"] !== undefined && input["default"] !== null) {
+			label += ", default " + (typeof input["default"] === "string" ? input["default"] : JSON.stringify(input["default"]));
+		}
+		return label + (input.required === true ? ", required" : "");
+	}
+
+	// The parameters of a call are the inputs of what it calls: the name of a Variable proposes them (a list that
+	// takes a typed name as well: a Flow may read an input it does not declare), each with its type and its default,
+	// and the value of a parameter named after a number or boolean input is edited and stored as such.
+	function flowSvelteProposeCallParameters(node, requestable, inputs) {
+		var names = Object.keys(inputs);
+		var labels = {};
+		names.forEach(function (name) { labels[name] = flowSvelteCallInputLabel(inputs[name]); });
+		var declared = names.length ? "Declared inputs: " + names.map(function (name) { return name + " (" + labels[name] + ")"; }).join(", ") + "."
+			: requestable + " declares no input.";
+		flowSvelteCallVariables(node).forEach(function (variable) {
+			var definitions = variable.propertyDefinitions;
+			if (!definitions || typeof definitions !== "object" || !definitions.name) {
+				return;
+			}
+			var current = String(variable.props && variable.props.name || "");
+			var choices = names.slice();
+			if (current && choices.indexOf(current) < 0) {
+				choices.push(current);
+			}
+			var out = Object.assign({}, definitions);
+			out.name = Object.assign({}, definitions.name, {
+				"enum": choices,
+				enumLabels: labels,
+				freeText: true,
+				description: "Name of the parameter sent to " + requestable + ". " + declared + " Another name is sent as it is typed."
+			});
+			var input = Object.prototype.hasOwnProperty.call(inputs, current) ? inputs[current] : null;
+			if (input && definitions.value) {
+				var type = String(input && input.type || "");
+				out.value = Object.assign({}, definitions.value, { description: "Value sent for " + current + " (" + labels[current] + ")." },
+					["number", "integer", "boolean"].indexOf(type) >= 0 ? { type: type } : {});
+			}
+			variable.propertyDefinitions = out;
+		});
+	}
+
+	// The "Output schema" of a call to a Flow shows the schema of its result, as the pickers read it under the State
+	// the call writes to: the default of the property, nothing is written in the page. A schema written in the page
+	// (outputSchema={...}) stays the one shown.
+	function flowSvelteShowCallResultSchema(node, requestable, request) {
+		var definitions = node.propertyDefinitions;
+		if (!definitions || typeof definitions !== "object" || !definitions.outputSchema || node.props && node.props.outputSchema !== undefined) {
+			return;
+		}
+		var result = null;
+		try {
+			result = requestableResultSchema(requestable, request || {});
+		} catch (_unavailableSchema) {
+		}
+		if (!result || !result.flow) {
+			return;
+		}
+		var pickers = "the data pickers list its paths under the State this call writes to.";
+		var out = Object.assign({}, definitions);
+		out.outputSchema = Object.assign({}, definitions.outputSchema, !result.known ? {
+			description: "Not known yet: run the Flow " + result.flow + " once in the Execution tab to learn the schema of its result; " +
+				"the data pickers then list its paths under the State this call writes to."
+		} : {
+			"default": result.schema,
+			description: "Schema of the result of the Flow " + result.flow + (result.origin === "declared"
+				? ", declared by the outputs of its header: " + pickers
+				: result.origin === "learned"
+					? ", learned from its runs in the Studio: " + pickers + " Run the Flow again in the Execution tab to complete it: " +
+						"a later run adds what it sees and removes nothing, so the fields of an older version of the Flow stay until the file " +
+						"_flow/schemas/" + result.flow + "/result.out.schema.json is removed. An object whose keys are data is listed as itself, without its keys."
+					: ", read from its code only: run the Flow once in the Execution tab to learn its real result. Until then " + pickers)
+		});
+		node.propertyDefinitions = out;
+	}
+
 	function flowSvelteUnknownCallVariableDiagnostic(variable, requestable, validNames) {
 		var name = String(variable && variable.props && variable.props.name || "");
 		var ranked = nearestNames(name, validNames);
@@ -2263,17 +2370,24 @@
 					diagnostics.push(flowSvelteCallUnknownDiagnostic(node, requestable));
 				}
 				var schema = contract && contract.schema ? contract.schema : contract;
-				if (schema && schema.properties && typeof schema.properties === "object" &&
-						Object.prototype.toString.call(schema.properties) !== "[object Array]") {
-					var validNames = Object.keys(schema.properties).sort();
+				var flow = !!contract && !!contract.target && contract.target.kind === "flow";
+				// The inputs of a Flow are those of its header as it is written now; of a sequence, its variables.
+				var inputs = flow && contract.inputs && typeof contract.inputs === "object" ? contract.inputs : schema && schema.properties;
+				if (inputs && typeof inputs === "object" && Object.prototype.toString.call(inputs) !== "[object Array]") {
+					var validNames = Object.keys(inputs).sort();
 					flowSvelteCallVariables(node).forEach(function (variable) {
 						var name = String(variable && variable.props && variable.props.name || "");
 						// SDK transport flag, consumed by the client before requestable inputs.
 						// Do not allow arbitrary reserved __ parameters here.
-						if (name && name !== "__disableAutologin" && !Object.prototype.hasOwnProperty.call(schema.properties, name)) {
-							diagnostics.push(flowSvelteUnknownCallVariableDiagnostic(variable, requestable, validNames));
+						if (name && name !== "__disableAutologin" && !Object.prototype.hasOwnProperty.call(inputs, name)) {
+							diagnostics.push(flow ? flowSvelteUndeclaredCallInputDiagnostic(variable, requestable, validNames)
+								: flowSvelteUnknownCallVariableDiagnostic(variable, requestable, validNames));
 						}
 					});
+					flowSvelteProposeCallParameters(node, requestable, inputs);
+				}
+				if (flow) {
+					flowSvelteShowCallResultSchema(node, requestable, request);
 				}
 			}
 			(node && node.children || []).forEach(visit);
@@ -3811,7 +3925,7 @@
 		if (value.catalogProperty === true) {
 			definition.catalogProperty = true;
 		}
-		["mode", "targetType", "required", "editorContext", "choices", "freeText"].forEach(function (key) {
+		["mode", "targetType", "required", "editorContext", "choices", "freeText", "enumLabels"].forEach(function (key) {
 			if (value[key] !== undefined) definition[key] = normalizeTree(value[key]);
 		});
 		return resolvedPlainPropertyDefinition(definition);
@@ -5283,6 +5397,9 @@
 		var sourceFile = sourcePath ? new File(sourcePath) : null;
 		var projected = { children: [] };
 		root = normalizeTree(root);
+		// This tree replaces, in the Studio, the one the tree request described before the change: a call tells here
+		// too what its requestable declares now (the parameters to propose, the schema of its result).
+		flowSvelteCallContractDiagnostics(root, request.request || {});
 		addFrontendAuthoringNode(projected, root, rootPath, sourceFile);
 		return {
 			ok: true,

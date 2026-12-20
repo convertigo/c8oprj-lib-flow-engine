@@ -9,6 +9,8 @@ const project = vm.runInNewContext('(' + source.slice(start, end) + ')', {
   File: class { constructor(value) { this.path = value; } getAbsoluteFile() { return this; }
     toPath() { return {normalize: () => path.resolve(this.path)}; } },
   normalizeTree: value => JSON.parse(JSON.stringify(value)),
+  // what a call tells of its requestable (the parameters to propose, the schema of its result) is told on the tree given back
+  flowSvelteCallContractDiagnostics(node) { node.contractTold = true; },
   addFrontendAuthoringNode(parent, node, rootPath) { parent.children.push({...node, path: rootPath}); }
 });
 const target = '/fixture/Source.flow.svelte';
@@ -22,6 +24,7 @@ assert.equal(result.ok, true);
 assert.equal(result.children[0].path, request.authoringRootPath);
 assert.equal(result.children[0].kind, root.kind);
 assert.equal(result.children[0].label, root.label);
+assert.equal(result.children[0].contractTold, true, 'the projected tree must tell what its calls declare, as the tree request does');
 assert.equal(JSON.stringify(app), before, 'projection must not mutate the cached provider tree');
 assert.equal(project({...request, document: {tree: {children: []}, sourceRoots: [root]}}).ok, true);
 const other = {...root, children: [], sourcePath: '/fixture/Other.flow.svelte', kind: 'frontendPage'};

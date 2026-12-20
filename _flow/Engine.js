@@ -5939,6 +5939,11 @@
 			projectNameForRoot: projectNameForRoot,
 			flowCodeError: flowCodeError,
 			raise: raise,
+			// The inputs of the header of a FlowScript source (declared config, nothing is run); null for another source.
+			flowDeclaredInputs: function (name, flowSource) {
+				return isFlowScriptSource(flowSource)
+					? syncProjectFlowInputsRequest({ name: name, flowSource: flowSource, metadataOnly: true }).inputDefinitions : null;
+			},
 			context: typeof context === "undefined" ? null : context
 		};
 	}
@@ -6901,6 +6906,7 @@
 				objectSchema: objectSchema,
 				requestableInputContract: requestableInputContract,
 				requestableTargetUnknown: requestableTargetUnknown,
+				requestableResultSchema: requestableResultSchema,
 				frontendBlocksForSettings: frontendBlocksForSettings,
 				frontendCreateDescriptorsForSettings: frontendCreateDescriptorsForSettings,
 				frontendCreateDescriptorsForConfig: frontendCreateDescriptorsForConfig,
@@ -7752,7 +7758,9 @@
 				sourceFileFingerprint,
 				sha256Hex(JSON.stringify(request.tagContext || {})),
 				sha256Hex(JSON.stringify(request.config || {})),
-				describeTreeChoicesStamp(),
+				describeTreeChoicesStamp(request.target === "engine"),
+				// A page shows the schema of the result of the Flows it calls: learned since, it is described again.
+				request.target === "engine" ? String(generatedSchemaEpoch().get()) : "",
 				describeTreeSourceFingerprintInput(request)
 			].join("\n");
 	}
@@ -7761,12 +7769,16 @@
 	// widget: the entities of model.yaml): a Flow created since is offered without a change of the source naming it
 	// The lists proposed by the pickers come from the source view (drafts, removals, memory drafts): the stamp is
 	// computed from the same view, so a tree kept in cache is described again when one of them changes.
-	function describeTreeChoicesStamp() {
+	// A page also reads the header of the Flows it calls (the inputs a call proposes as parameters): with headers, the
+	// stamp follows each save of a Flow, so that an input declared since is proposed without a change of the page.
+	function describeTreeChoicesStamp(headers) {
 		var root = projectDir();
 		if (!root) return "";
 		try {
 			var flows = listProjectFlows();
-			var flowNames = (flows.flows || []).map(function (flow) { return String(flow.name); })
+			var flowNames = (flows.flows || []).map(function (flow) {
+				return String(flow.name) + (headers === true ? ":" + String(flow.lastModified) + ":" + String(flow.size) : "");
+			})
 				.concat((flows.unsavedSources && flows.unsavedSources.items || []).map(function (item) { return String(item.qname); }));
 			var fragmentNames = (listProjectFragments().fragments || []).map(function (fragment) { return String(fragment.name); });
 			return [flowNames.sort().join(","), fragmentNames.sort().join(","),
@@ -8632,6 +8644,11 @@
 				mutation: result.mutation || mutations[i],
 				debug: result.debug || null
 			});
+			var parameterType = frontendCallParameterTypeMutation(request, source, result.mutation || mutations[i], sourceFile);
+			if (parameterType) {
+				source = String(applyOneFlowSvelteSourceMutation(request, source, parameterType, sourceFile, sourcePath).source || "");
+				results[results.length - 1].followUp = parameterType;
+			}
 		}
 		var out = {
 			ok: true,
@@ -8684,7 +8701,8 @@
 					sourcePath: String(sourceFile.getAbsolutePath()),
 					authoringRootPath: String(request.authoringRootPath),
 					document: projectedDocument,
-					documentTree: projectedDocument && projectedDocument.tree
+					documentTree: projectedDocument && projectedDocument.tree,
+					request: request
 				}, flowTreeServiceEnv());
 			} catch (projectionError) {
 				out.authoringTree = {
@@ -8699,6 +8717,44 @@
 			}
 		}
 		return out;
+	}
+
+	// A parameter of a call named after an input its requestable declares takes the type of that input: choosing the
+	// name among the proposals also writes its type (type="number"), and the provider then stores the value typed
+	// for it as a number or a boolean. The second mutation to apply after the name was written, or null: another
+	// property, a name that is not declared, a type already right, a requestable that cannot be read here.
+	function frontendCallParameterTypeMutation(request, source, mutation, sourceFile) {
+		var match = mutation && String(mutation.op || "replace") === "replace" && typeof mutation.value === "string"
+			? /^((.*)\.slots\.variables\.children\[\d+\])\.props\.name$/.exec(String(mutation.path || "")) : null;
+		if (!match) {
+			return null;
+		}
+		try {
+			var document = describeFrontendDocument(Object.assign({}, request, {
+				source: source, sourceFile: String(sourceFile.getAbsolutePath()),
+				sourcePath: String(sourceFile.getAbsolutePath()), sourceTree: true, includeBindings: false
+			}));
+			var call = null, variable = null;
+			(function visit(node) {
+				var path = String(node && node.sourceMutationPath || "");
+				if (path === match[2]) call = node;
+				if (path === match[1]) variable = node;
+				(node && node.children || []).forEach(visit);
+			})(document && document.tree || {});
+			var requestable = call && String(call.sourceKind || "") === "callSequence" && call.props ? String(call.props.requestable || "").trim() : "";
+			if (!requestable || !variable) {
+				return null;
+			}
+			var contract = requestableInputContract(requestable, request);
+			var inputs = contract && (contract.inputs || contract.schema && contract.schema.properties);
+			var input = inputs && Object.prototype.hasOwnProperty.call(inputs, mutation.value) ? inputs[mutation.value] : null;
+			var type = input && typeof input.type === "string" ? input.type : "";
+			return ["string", "number", "integer", "boolean", "object", "array"].indexOf(type) >= 0 &&
+				String(variable.props && variable.props.type || "") !== type
+				? { op: "replace", path: match[1] + ".props.type", value: type } : null;
+		} catch (unavailable) {
+			return null;
+		}
 	}
 
 	function applyOneFlowSvelteSourceMutation(request, source, mutation, sourceFile, sourcePath) {

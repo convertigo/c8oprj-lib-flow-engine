@@ -196,6 +196,8 @@ try {
   const dispatchStart = engineSource.indexOf('function applyFlowSvelteSourceMutationRequest(');
   real.invalidateFrontendDocumentCaches = () => {};
   real.frontendRequestSourceFile = () => sourceFile;
+  // the type a call parameter takes with its name: not a parameter here
+  real.frontendCallParameterTypeMutation = () => null;
   vm.runInContext(engineSource.slice(dispatchStart, engineSource.indexOf('\n\tfunction ', dispatchStart)), real);
   const dispatchedPaste = real.applyFlowSvelteSourceMutationRequest({source, sourceFile: file,
     mutation: {op: 'paste', path: right.sourceMutationPath, from: nested.sourceMutationPath,
