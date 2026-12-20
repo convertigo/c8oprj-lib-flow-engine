@@ -2,7 +2,8 @@
 # What a tree mutation writes again in a FlowScript v3 text (local, statement, whole), on the v3 samples of the tests.
 # Usage: bash tools/flowscript-v3-local-edit-measure.sh [sample id fragment] [mutation path to print, or *]
 # Classpath: CONVERTIGO_TEST_CLASSPATH, or the engine and dependencies jars of $CONVERTIGO_ROOT (default ../convertigo),
-# followed by the classes of libs/build. The guides are read from ../lib_flow_mcp when it is there.
+# followed by the classes of libs/build. The guides are read from ../lib_flow_mcp when it is there, and acorn from the
+# Svelte frontbuilder (FLOW_FRONTBUILDER_RESOURCE_ROOT, or ../lib_flow_frontbuilder_svelte/_flow/frontbuilder/svelte).
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 classpath=${CONVERTIGO_TEST_CLASSPATH:-}

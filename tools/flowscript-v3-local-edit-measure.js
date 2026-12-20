@@ -3,7 +3,8 @@
 // forms and of the patterns. On each sample, every property of every node is changed once, then its comment, "Is
 // active" and its name, and the node is deleted and moved up. Each answer is counted by what was written (sourceEdit:
 // local, statement, whole; an engine without the field counts as whole), with the lines of the sample that are not in
-// the text obtained, and the forms that are not written in place are listed.
+// the text obtained, and the forms that are not written in place are listed. Each text written is parsed by acorn
+// (tests/support/javascript-parser.js, from the Svelte frontbuilder): a sample that is JavaScript must stay JavaScript.
 // Usage: bash tools/flowscript-v3-local-edit-measure.sh [sample id fragment] [mutation path to print, or *]
 var engineDir = new java.io.File(arguments[0]).getCanonicalFile();
 var __flowEngineDir = String(engineDir.getAbsolutePath());
@@ -14,6 +15,8 @@ var engine = eval(String(files.readFileToString(new java.io.File(engineDir, "Eng
 function api(name, request) { return JSON.parse(String(engine[name](JSON.stringify(request)))); }
 var root = engineDir.getParentFile();
 function read(path) { return String(files.readFileToString(new java.io.File(root, path), "UTF-8")); }
+load(new java.io.File(root, "tests/support/javascript-parser.js"));
+var javascript = javascriptParser(java.lang.System.getenv("FLOW_FRONTBUILDER_RESOURCE_ROOT") || new java.io.File(root, "../lib_flow_frontbuilder_svelte/_flow/frontbuilder/svelte").getCanonicalPath());
 
 var samples = [], seen = {};
 function add(id, source) { if (/sourceVersion\s*:\s*3/.test(source) && !seen[source]) { seen[source] = true; samples.push({ id: id, source: source }); } }
@@ -83,7 +86,7 @@ function lost(before, after) {
 }
 
 var FAMILIES = ["property", "comment", "active", "rename", "delete", "move"];
-var counts = {}, forms = {}, failures = [], started = java.lang.System.currentTimeMillis(), total = 0, measured = 0;
+var counts = {}, forms = {}, failures = [], broken = [], parsed = 0, started = java.lang.System.currentTimeMillis(), total = 0, measured = 0;
 var sample = arguments.length > 1 ? String(arguments[1]) : "", show = arguments.length > 2 ? String(arguments[2]) : "";
 samples.forEach(function (item) {
 	if (sample && item.id.indexOf(sample) < 0) return;
@@ -91,6 +94,7 @@ samples.forEach(function (item) {
 	try { validation = api("flowSourceValidate", { name: "Example", code: item.source, skipAnalysis: true }); } catch (e) { return; }
 	if (!validation.ok || !validation.definition) return;
 	measured++;
+	var isJavaScript = javascript.error(item.source) === null;
 	function mutate(family, form, mutation) {
 		total++;
 		var count = counts[family] = counts[family] || { local: 0, statement: 0, whole: 0, refused: 0, lines: 0, lost: 0 }, out;
@@ -100,6 +104,11 @@ samples.forEach(function (item) {
 		if (show === "*" || show && (mutation.from || mutation.path) + (mutation.op === "replace" ? "" : ":" + mutation.op) === show)
 			print("=== " + item.id + " " + JSON.stringify(mutation) + " -> " + out.sourceEdit + "\n--- before\n" + item.source + "\n--- after\n" + out.source);
 		var kind = out.sourceEdit === "local" || out.sourceEdit === "statement" ? out.sourceEdit : "whole";
+		if (isJavaScript) {
+			parsed++;
+			var error = javascript.error(out.source);
+			if (error !== null) broken.push(item.id + " " + JSON.stringify(mutation) + " -> " + kind + ": " + error);
+		}
 		count[kind]++;
 		count.lines += lines(item.source).length;
 		count.lost += lost(item.source, out.source);
@@ -135,6 +144,7 @@ FAMILIES.forEach(function (family) {
 		+ "   " + count.lost + " of " + count.lines + " (" + (count.lines ? Math.round(1000 * count.lost / count.lines) / 10 : 0) + " %)");
 });
 if (failures.length) print("FAILURES " + failures.length + "\n" + failures.slice(0, 12).join("\n"));
+print("texts written that are not JavaScript (acorn): " + broken.length + " of " + parsed + (broken.length ? "\n  " + broken.slice(0, 12).join("\n  ") : ""));
 var keys = Object.keys(forms).sort(function (a, b) { return forms[b].count - forms[a].count || (a < b ? -1 : 1); });
 print("not written in place, by form (" + keys.length + "):");
 keys.forEach(function (key) { print("  " + forms[key].count + " x " + key + "   e.g. " + forms[key].example); });
