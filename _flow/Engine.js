@@ -7970,7 +7970,7 @@
 		// The result of each requestable is read once: the calls of a page name the same few.
 		var results = {};
 		function resultOf(requestable) {
-			var key = "=" + requestable;
+			var key = "=" + flowTreeService().callTargetKey(requestable, projectName);
 			if (!Object.prototype.hasOwnProperty.call(results, key)) {
 				results[key] = null;
 				try {

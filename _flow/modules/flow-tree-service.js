@@ -64,6 +64,11 @@
 		return Object.keys(names);
 	}
 
+	function callTargetKey(requestable, projectName) {
+		var text = String(requestable || "").trim();
+		return projectName && text.charAt(0) === "." ? String(projectName) + text : text;
+	}
+
 	function create(env) {
 		var File = env.File;
 		var FileUtils = env.FileUtils;
@@ -1077,7 +1082,7 @@
 		var reportedCalls = {};
 		diagnostics.forEach(function (diagnostic) {
 			if (diagnostic.code === "FRONTEND_CALLSEQUENCE_PRIVATE") {
-				reportedCalls[callTargetKey(diagnostic.requestable, request)] = true;
+				reportedCalls[contractOf.targetKey(diagnostic.requestable)] = true;
 			}
 		});
 		return diagnostics.concat(frontendPrivateCallDiagnostics(described.model.backendCalls, request,
@@ -2366,28 +2371,22 @@
 		};
 	}
 
-	// The target a call names, with the project of the application written as the engine resolves it: ".F" and "Shop.F"
-	// are one target.
-	function callTargetKey(requestable, request) {
-		var text = String(requestable || "").trim();
-		if (text.charAt(0) !== ".") {
-			return text;
-		}
-		var project = typeof currentProjectName === "function" ? currentProjectName(request || {}) : request && request.project;
-		var dir = !project && typeof projectDir === "function" ? projectDir() : null;
-		if (dir && typeof env.projectNameForRoot === "function") {
-			project = env.projectNameForRoot(dir);
-		}
-		return project ? String(project) + text : text;
-	}
-
 	// The contract of the targets of one check, each looked up once: the pages of an application call the same few.
 	// The schema of the result of a Flow (resultOf) too: it reads the whole code of the Flow.
 	function callContracts(request) {
 		var known = {};
 		var results = {};
+		var project;
+		function targetKey(requestable) {
+			if (project === undefined) {
+				project = typeof currentProjectName === "function" ? currentProjectName(request || {}) : request && request.project;
+				var dir = !project && typeof projectDir === "function" ? projectDir() : null;
+				project = project || (dir && typeof env.projectNameForRoot === "function" ? env.projectNameForRoot(dir) : "") || "";
+			}
+			return callTargetKey(requestable, project);
+		}
 		function contractOf(requestable) {
-			var key = "=" + callTargetKey(requestable, request);
+			var key = "=" + targetKey(requestable);
 			if (!Object.prototype.hasOwnProperty.call(known, key)) {
 				known[key] = null;
 				try {
@@ -2397,8 +2396,9 @@
 			}
 			return known[key];
 		}
+		contractOf.targetKey = targetKey;
 		contractOf.resultOf = function (requestable) {
-			var key = "=" + callTargetKey(requestable, request);
+			var key = "=" + targetKey(requestable);
 			if (!Object.prototype.hasOwnProperty.call(results, key)) {
 				results[key] = null;
 				try {
@@ -2468,7 +2468,7 @@
 		var seen = {};
 		(calls || []).forEach(function (call) {
 			var requestable = String(call && call.requestable || "").trim();
-			var key = callTargetKey(requestable, request);
+			var key = contractOf.targetKey(requestable);
 			if (!requestable || seen[key] || reported && reported[key]
 					|| requestable.indexOf("fs://") === 0 || requestable.charAt(0) === "/") {
 				return;
@@ -9461,6 +9461,7 @@
 		frontendPrivateCalls: function (request, settings, env) {
 			return create(env).frontendPrivateCalls(request, settings);
 		},
+		callTargetKey: callTargetKey,
 		frontendCallContractDiagnostics: function (root, request, env) {
 			return create(env).flowSvelteCallContractDiagnostics(root, request);
 		},

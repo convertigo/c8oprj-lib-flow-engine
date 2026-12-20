@@ -60,13 +60,14 @@ write("_flow/flows/ListOrders.flow.js", [
 ].join("\n"));
 write("_flow/flows/Ping.flow.js", 'const _flow = { sourceVersion: 3 }\n\nfunction Ping({ input }) {\n  return { pong: "pong" }\n}\n');
 var model = new java.io.File(root, "_flow/frontbuilder/svelte/model/OrdersDesk/src/routes/+page.flow.svelte");
-// A page whose calls name ListOrders `count` times, and Ping twice.
+// A page whose calls name ListOrders `count` times, using both spellings when repeated, and Ping twice.
 function writePage(count) {
 	var states = [], calls = [];
 	for (var i = 0; i < count + 2; i++) {
 		var ping = i >= count;
+		var requestable = ping ? ".Ping" : (i % 2 ? "OrdersDesk.ListOrders" : ".ListOrders");
 		states.push('    <State $$id="s' + i + '" type="object" />');
-		calls.push('    <CallSequence $$id="c' + i + '" $$out="page.s' + i + '" requestable="' + (ping ? ".Ping" : ".ListOrders") + '">' +
+		calls.push('    <CallSequence $$id="c' + i + '" $$out="page.s' + i + '" requestable="' + requestable + '">' +
 			(ping ? '' : '<Variables><Variable $$id="v' + i + '" name="minTotal" type="number" value={10} /></Variables>') + '</CallSequence>');
 	}
 	FileUtils.writeStringToFile(model, ['<script module>export const _flow = { sourceVersion: 2 };</script><FlowComponent $$id="home" label="Orders">',
@@ -136,15 +137,16 @@ function readsOf(count) {
 	var projected = answer.authoringTree.children[0];
 	assertTrue(shownSchema(projected, "c0") && shownSchema(projected, "c" + (count - 1)) && shownSchema(projected, "c" + (count + 1)),
 		"after a change of the page a call no longer shows the result of its Flow");
-	// The picker of a property, opened on the State the first call writes to (studio.flowpicker.Get).
+	// With repeated calls, open the picker on the State written by the qualified spelling.
 	reads = [];
-	var value = { mode: "source", source: { category: "local", name: "s0", scopeId: "home" }, path: [] };
+	var stateName = count > 1 ? "s1" : "s0";
+	var value = { mode: "source", source: { category: "local", name: stateName, scopeId: "home" }, path: [] };
 	var picked = JSON.parse(engine.authoringTree(JSON.stringify({ surface: "frontend", builder: "svelte", engineSource: engineSource,
 		projectDir: String(root.getAbsolutePath()), detail: "full", focusPath: findNode(described, "title").path, property: "text", maxDepth: 0,
 		includeBindings: true, includeFrontendCatalog: false, includeFlowCatalog: false, bindingDetail: "lazy", bindingValue: JSON.stringify(value) })));
 	var ofPicker = counted();
 	var text = (nodeInfo(findNode(picked, "title")).propertyDefinitions || {}).text || {};
-	var state = (text.bindingSources || []).filter(function (candidate) { return candidate.label === "page.s0"; })[0];
+	var state = (text.bindingSources || []).filter(function (candidate) { return candidate.label === "page." + stateName; })[0];
 	assertTrue(state && (state.paths || []).some(function (row) { return row.path === "orders"; }),
 		"the picker does not list the result of the Flow under the State its call writes to: " + JSON.stringify(state).substring(0, 400));
 	return { tree: ofTree, change: ofChange, picker: ofPicker };

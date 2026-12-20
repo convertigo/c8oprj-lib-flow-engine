@@ -44,7 +44,7 @@ assert.equal(lookups.filter((target) => /book_create$/.test(target)).length, 1, 
 
 // The page: a CallSequence already reported (FRONTEND_CALLSEQUENCE_PRIVATE, an error) keeps its diagnostic alone.
 const tree = fs.readFileSync(path.join(flowDir, 'modules/flow-tree-service.js'), 'utf8');
-assert.ok(/reportedCalls\[callTargetKey\(diagnostic\.requestable, request\)\] = true/.test(tree) &&
+assert.ok(/reportedCalls\[contractOf\.targetKey\(diagnostic\.requestable\)\] = true/.test(tree) &&
   /frontendPrivateCallDiagnostics\(described\.model\.backendCalls, request,/.test(tree),
   'The page document adds the warning next to the CallSequence contract diagnostics');
 
