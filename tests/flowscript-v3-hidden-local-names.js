@@ -1,8 +1,8 @@
 // FlowScript v3: the hidden locals of a reading never take a name the source already holds. The reader lifts a list
 // method chain, a returned block call, a counted loop with continue… into hidden locals (local.__chain<N>,
 // local.__count<N>, local.__caught<N>), and a rendering writes under its name each one it cannot fold into a statement:
-// after a property change or a block added from the palette, return text.trim({ … }) is stored as
-// local.__chain1 = text.trim({ … }) and return local.__chain1. The reader numbered its hidden locals from 1 whatever
+// when a mutation writes the whole Flow again (here its tree is given, without the text of its author), return
+// text.trim({ … }) is stored as local.__chain1 = text.trim({ … }) and return local.__chain1. The reader numbered its hidden locals from 1 whatever
 // the source held: a chain written afterwards before that return was lifted into local.__chain1 again, and the Flow
 // returned the filtered list instead of the trimmed text, without any error. A reading skips the names of its source,
 // and the nodes keep the names the tree shows for them when the Flow is written again.
@@ -60,18 +60,28 @@ try {
 	}
 	var palette = api("authoringPalette", { target: "flow", name: "Palette", flowSource: flow("Palette", ["return result"]) });
 	var paletteSet = JSON.parse(palette.items.filter(function (item) { return item.id === "flow.block.set"; })[0].virtualPrototype.definition);
+	// The tree of a text: a mutation given with it, and not with the text, writes the whole Flow again.
+	function tree(name, code) {
+		var validation = api("flowSourceValidate", { name: name, code: code, skipAnalysis: true });
+		check(validation.ok, name + " is read: " + brief(validation));
+		return validation.definition;
+	}
 	// A set added from the palette at the end of the Flow (before its final return): the Flow is written again.
 	function added(name, code) {
-		var out = api("applyMutation", { target: "flow", name: name, flowSource: code, includeTree: false, mutation: { op: "append", path: "nodes", value: paletteSet } });
+		var out = api("applyMutation", { target: "flow", name: name, definition: tree(name, code), includeTree: false, mutation: { op: "append", path: "nodes", value: paletteSet } });
 		check(out.ok && out.source.indexOf('result.value = ""') > 0, "a block is added to " + name + ": " + brief(out));
 		return out.source;
 	}
 	var actives = "input.items.filter(item => item.active).map(item => item.name)";
 
-	// 1. A returned block call. A property of the call is changed in the Studio: the text written names the hidden local.
+	// 1. A returned block call. A property of the call is changed in the Studio: the text of its author keeps the call in
+	// its return, and the Flow written again names the hidden local.
 	var born = flow("Trimmed", ["return text.trim({ text: input.name })"]);
 	run("the returned call", "Trimmed", born, "Ada");
-	var changed = api("applyMutation", { target: "flow", name: "Trimmed", flowSource: born, includeTree: false,
+	var kept = api("applyMutation", { target: "flow", name: "Trimmed", flowSource: born, includeTree: false,
+		mutation: { op: "replace", nodeId: "__chain1", property: "text", value: '${input.name + "!"}' } });
+	check(kept.ok && kept.sourceEdit === "local" && kept.source === born.replace("input.name }", 'input.name + "!" }'), "the text of the author keeps its returned call: " + brief(kept));
+	var changed = api("applyMutation", { target: "flow", name: "Trimmed", definition: tree("Trimmed", born), includeTree: false,
 		mutation: { op: "replace", nodeId: "__chain1", property: "text", value: '${input.name + "!"}' } });
 	check(changed.ok && changed.source.indexOf("  local.__chain1 = text.trim(") > 0 && changed.source.indexOf("  return local.__chain1\n") > 0,
 		"the changed Flow names its hidden local: " + brief(changed));

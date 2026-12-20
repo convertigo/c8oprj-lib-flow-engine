@@ -125,7 +125,8 @@ var orderedOut = api("flowCodeMigrateV3", { name: "Ordered", definition: ordered
 check(orderedOut.ok && orderedOut.code.indexOf("local.sorted = list.sort({ items: input.rows, by: current.n, direction: \"asc\", order: \"desc\" })") >= 0,
 	"direction kept beside order: " + JSON.stringify(orderedOut).substring(0, 1200));
 
-// The Studio path: a tree edit of a v3 source writes v3 text; an edit v3 cannot write is refused with its code.
+// The Studio path: a tree edit of a v3 source writes v3 text, where its author wrote what changed; an edit v3 cannot
+// write is refused with its code.
 var studio = 'const _flow = { sourceVersion: 3, inputs: { items: { type: "array" } } }\n\n' +
 	'function Studio({ input, config, result }) {\n' +
 	'  const doubled = json.array({ itemType: { type: "number" } })\n' +
@@ -134,8 +135,7 @@ var studio = 'const _flow = { sourceVersion: 3, inputs: { items: { type: "array"
 var studioSet = api("flowCodeSet", { name: "Studio", code: studio });
 check(studioSet.ok, "v3 source: " + JSON.stringify(studioSet).substring(0, 900));
 var edited = api("applyMutation", { target: "flow", name: "Studio", flowSource: studio, mutation: { op: "replace", path: "nodes[2].props.path", value: "result.twice" } });
-check(edited.ok && /sourceVersion: 3/.test(edited.source) && edited.source.indexOf("for (const item of input.items) {") >= 0
-	&& edited.source.indexOf("local.doubled.push(item * 2)") >= 0 && edited.source.indexOf("result.twice = local.doubled") >= 0,
+check(edited.ok && edited.sourceEdit === "local" && edited.source === studio.replace("return { doubled }", "return { twice: doubled }"),
 	"Studio edit writes v3: " + JSON.stringify(edited).substring(0, 1500));
 var editedRun = api("flowCodeRun", { name: "Studio", code: edited.source, input: { items: [1, 2] }, includeTrace: false });
 check(editedRun.ok && JSON.stringify(editedRun.result.twice) === "[2,4]", "edited v3 source runs: " + JSON.stringify(editedRun).substring(0, 900));

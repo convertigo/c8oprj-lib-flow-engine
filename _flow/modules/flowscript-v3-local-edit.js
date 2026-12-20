@@ -1,0 +1,322 @@
+(function () {
+	// The source edit of a tree mutation on a FlowScript v3 text. What the mutation changed is written where the reader
+	// read it (__flowScriptAt of FlowScriptV3Reader: the statement, its comment, the names in scope and, by property,
+	// the expression), in the names of the author; every other character of the text stays as it is.
+	// - "local": the text of the changed property, comment, name or destination, or the statement removed, added or moved;
+	// - "statement": the change has no place of its own in the text, the statement that holds it is written again (and a
+	//   return { … } as result fields and a return, when a result field is now written elsewhere);
+	// - null: neither gives back the mutated definition, the caller writes the whole source again.
+	// The text is kept only when reading it gives the mutated definition (env.reads).
+	var IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
+	var FORMS = ["__flowScriptForm", "__flowScriptDeclare", "__flowScriptAs"];
+
+	function blockOf(node) { return String(node && node.block || ""); }
+	function slots(node) {
+		return Object.keys(node || {}).filter(function (key) { return key !== "props" && key.indexOf("__flow") !== 0 && Array.isArray(node[key]); });
+	}
+	function union(a, b) {
+		var keys = Object.keys(a || {});
+		Object.keys(b || {}).forEach(function (key) { if (keys.indexOf(key) < 0) keys.push(key); });
+		return keys;
+	}
+	function sameValue(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+
+	// B nodes paired with A nodes. A mutation keeps the name of the nodes it does not replace: the longest run of nodes of
+	// the same block and name, then the nodes changed in place (as many, of the same blocks, between two of those).
+	// -1: the node is gone; changed: the pair is not the same node any more.
+	function align(B, A, comparable) {
+		function identity(node) { return blockOf(node) === "comment" || !node.id ? comparable(node) : blockOf(node) + "\n" + node.id; }
+		var n = B.length, m = A.length, i, j, keysB = B.map(identity), keysA = A.map(identity), table = [];
+		for (i = n; i >= 0; i--) {
+			table[i] = [];
+			for (j = m; j >= 0; j--) table[i][j] = i === n || j === m ? 0 : keysB[i] === keysA[j] ? table[i + 1][j + 1] + 1 : Math.max(table[i + 1][j], table[i][j + 1]);
+		}
+		var match = B.map(function () { return -1; });
+		function gap(fromB, toB, fromA, toA) {
+			if (toB - fromB !== toA - fromA) return;
+			for (var k = 0; k < toB - fromB; k++) if (blockOf(B[fromB + k]) !== blockOf(A[fromA + k])) return;
+			for (k = 0; k < toB - fromB; k++) match[fromB + k] = fromA + k;
+		}
+		var lastB = 0, lastA = 0;
+		i = 0; j = 0;
+		while (i < n && j < m) {
+			if (keysB[i] === keysA[j]) { gap(lastB, i, lastA, j); match[i] = j; i++; j++; lastB = i; lastA = j; }
+			else if (table[i + 1][j] >= table[i][j + 1]) i++;
+			else j++;
+		}
+		gap(lastB, n, lastA, m);
+		return { match: match, changed: match.map(function (to, from) { return to >= 0 && comparable(B[from]) !== comparable(A[to]); }) };
+	}
+
+	function edit(code, positioned, before, after, env) {
+		var eol = code.indexOf("\r\n") >= 0 ? "\r\n" : "\n";
+		var imports = positioned.__flowScriptImports || {}, callees = {};
+		Object.keys(imports).forEach(function (alias) { if (!/\.\*$/.test(alias)) callees[imports[alias]] = alias; });
+		var renderer = null;
+		function pieces() { return renderer || (renderer = env.pieces(after, { callees: callees })); }
+
+		function lineStart(at) { return code.lastIndexOf("\n", at - 1) + 1; }
+		function indentAt(at) { return /^[ \t]*/.exec(code.substring(lineStart(at), at))[0]; }
+		function laidOut(text, indent) {
+			return String(text).split("\n").map(function (line, index) { return index && line ? indent + line : line; }).join(eol);
+		}
+		function visible(names) {
+			var out = Object.create(null);
+			Object.keys(names || {}).forEach(function (name) { out[name] = true; });
+			return out;
+		}
+		function statementsText(nodes, names, loop, indent) {
+			return laidOut(pieces().statements(nodes, Object.assign({}, names || {}), visible(names), loop).join("\n"), indent);
+		}
+		// the forms of the author (const, +=, the name of an arrow parameter), which the tree does not hold
+		function withForms(node, from) {
+			var out = Object.assign({}, node);
+			// "Is active" checked again and a comment emptied leave nothing in the text
+			if (out.disabled === false) delete out.disabled;
+			if (out.comment === "") delete out.comment;
+			// a call that takes or loses a slot is written in the form the renderer chooses (flow.if({ … }) with a first child is an if)
+			var kept = from && blockOf(from) === blockOf(node) && (from.__flowScriptForm !== "call" || slots(from).join() === slots(node).join());
+			if (kept) FORMS.forEach(function (key) { if (from[key] !== undefined) out[key] = from[key]; });
+			slots(node).forEach(function (slot) {
+				var theirs = from && from[slot];
+				var aligned = Array.isArray(theirs) && theirs.length === node[slot].length && theirs.every(function (child, i) { return blockOf(child) === blockOf(node[slot][i]); });
+				out[slot] = node[slot].map(function (child, i) { return withForms(child, aligned ? theirs[i] : null); });
+			});
+			return out;
+		}
+
+		// mode "local": each change at its place; "statement": the statements that hold a change written again; "fields":
+		// the same, with every return { … } written as its result fields and a return
+		function attempt(mode) {
+			var ops = [], inserts = [], removed = [], rewrote = false;
+			function returnsObject(group) { return group.to > group.from && group.span && /^return\b/.test(code.substring(group.span[0], group.span[1])); }
+
+			function siteText(node, key, site, value, at) {
+				var names = Object.assign({ "flow.default": "default" }, site.names || at.names || {});
+				if (site.literal) return typeof value === "string" || typeof value === "boolean" ? JSON.stringify(value) : null;
+				if (site.wrap) {
+					var open = site.wrap[0], close = site.wrap[1];
+					if (typeof value !== "string" || value.length < open.length + close.length || value.indexOf(open) !== 0 || value.substring(value.length - close.length) !== close) return null;
+					return pieces().expression(value.substring(open.length, value.length - close.length), names);
+				}
+				if (site.target) {
+					if (typeof value !== "string") return null;
+					var field = /^result\.([A-Za-z_$][\w$]*)$/.exec(value), local = /^local\.([A-Za-z_$][\w$]*)$/.exec(value);
+					// the key of a returned object is the name of the result field; a declaration declares the new name
+					if (site.key) return field ? (site.key === "alone" ? field[1] + ": " + code.substring(site.at[0], site.at[1]) : field[1]) : null;
+					if (site.declares) return local ? local[1] : null;
+					return pieces().expression(value, names);
+				}
+				var indent = indentAt(site.at[0]), column = site.at[0] - lineStart(site.at[0]);
+				var text = site.names
+					? pieces().valueWith(node, key, value, names, indent, column)
+					: pieces().value(node, key, value, { locals: names }, indent, column);
+				return (site.key ? site.key + ": " : "") + String(text).split("\n").join(eol);
+			}
+
+			function write(node, key, site, value, at) {
+				if (mode !== "local" || !site || value === undefined) return false;
+				var text = siteText(node, key, site, value, at);
+				if (text === null) return false;
+				ops.push({ start: site.at[0], end: site.at[1], text: text });
+				return true;
+			}
+
+			function commentLines(node) {
+				var lines = [];
+				if (node.comment !== undefined && node.comment !== null && String(node.comment) !== "") {
+					String(node.comment).split("\n").forEach(function (line) { lines.push("//" + (line ? " " + line : "")); });
+				}
+				if (node.disabled === true) lines.push("// @disabled");
+				return lines;
+			}
+
+			// The comment lines above a statement hold its comment and its @disabled directive.
+			function writeComment(at, node, first) {
+				if (mode !== "local" || !first || !at.span || node.disabled !== undefined && typeof node.disabled !== "boolean") return false;
+				var start = at.span[0], indent = indentAt(start), lines = commentLines(node);
+				if (blockOf(node) === "comment") {
+					if (!lines.length) return false;
+					ops.push({ start: at.span[0], end: at.span[1], text: lines.join(eol + indent) });
+				} else if (at.comment) {
+					if (lines.length) ops.push({ start: at.comment[0], end: at.comment[1], text: lines.join(eol + indent) });
+					else ops.push({ start: at.comment[0], end: start, text: "" });
+				} else if (lines.length) ops.push({ start: start, end: start, text: lines.join(eol + indent) + eol + indent });
+				return true;
+			}
+
+			// The name of a node is the label of its statement. JavaScript has no label on a const or a let: there the name
+			// is an attribute of the call, with the statement written again.
+			function writeName(at, node, first) {
+				var explicit = node.id !== undefined && node.id !== node.__flowImplicitId;
+				if (mode !== "local" || !first || !at.span) return false;
+				if (!at.label && /^(?:const|let|var)\b/.test(code.substring(at.span[0], at.span[1]))) return false;
+				if (at.label) {
+					if (explicit) {
+						if (!IDENTIFIER.test(String(node.id))) return false;
+						ops.push({ start: at.label[0], end: at.label[1], text: String(node.id) });
+						return true;
+					}
+					var colon = /^\s*:[ \t]*/.exec(code.substring(at.label[1]));
+					if (!colon) return false;
+					ops.push({ start: at.label[0], end: at.label[1] + colon[0].length, text: "" });
+					return true;
+				}
+				if (!explicit || !IDENTIFIER.test(String(node.id))) return false;
+				ops.push({ start: at.span[0], end: at.span[0], text: String(node.id) + ": " });
+				return true;
+			}
+
+			function nodeEdits(p, b, a, first) {
+				var at = p.__flowScriptAt || {}, sites = at.props || {}, ok = true, comment = false;
+				union(b, a).forEach(function (key) {
+					if (!ok || key.indexOf("__flow") === 0) return;
+					if (key === "props") {
+						var were = b.props || {}, are = a.props || {};
+						union(were, are).forEach(function (name) {
+							if (ok && !sameValue(were[name], are[name])) ok = write(a, name, sites[name], are[name], at);
+						});
+						return;
+					}
+					if (Array.isArray(b[key]) || Array.isArray(a[key])) {
+						ok = Array.isArray(b[key]) && Array.isArray(a[key]) && diffList(p[key], b[key], a[key]);
+						return;
+					}
+					if (sameValue(b[key], a[key])) return;
+					var attribute = sites["$$" + key];
+					if (attribute && (attribute.literal || key === "out")) ok = write(a, "$$" + key, attribute, a[key], at);
+					else if (key === "comment" || key === "disabled") comment = true;
+					else if (key === "id") ok = writeName(at, a, first);
+					else ok = false;
+				});
+				if (ok && comment) ok = writeComment(at, a, first);
+				return ok;
+			}
+
+			// The lines of a statement, with its comment: whole lines when it stands alone on them.
+			function extent(start, end) {
+				var from = lineStart(start), alone = /^[ \t]*$/.test(code.substring(from, start));
+				var tail = /^[ \t]*;?[ \t]*(?:\r\n|\n|\r|$)/.exec(code.substring(end)), semi = /^[ \t]*;/.exec(code.substring(end));
+				var textEnd = end + (semi ? semi[0].length : 0);
+				if (alone && tail) return { start: from, end: end + tail[0].length, text: code.substring(start, textEnd) };
+				// after another statement on its line: the spaces before it go with it
+				return { start: start - /[ \t]*$/.exec(code.substring(from, start))[0].length, end: textEnd, text: code.substring(start, textEnd) };
+			}
+
+			function diffList(P, B, A) {
+				if (!Array.isArray(P) || P.length !== B.length || P.some(function (p, i) { return blockOf(p) !== blockOf(B[i]); })) return false;
+				var paired = align(B, A, env.comparable), match = paired.match, changed = paired.changed;
+				var groups = [], used = {}, ok = true, lastKept = null;
+				P.forEach(function (p, i) {
+					var at = p.__flowScriptAt || {}, span = at.span, last = groups[groups.length - 1];
+					if (span && last && last.span && last.span[0] === span[0] && last.span[1] === span[1]) last.to = i;
+					else groups.push({ from: i, to: i, span: span || null, at: at, start: span ? (at.comment ? at.comment[0] : span[0]) : 0 });
+				});
+				var groupOf = {};
+				groups.forEach(function (group) {
+					if (!ok) return;
+					var indices = [], matched = [];
+					for (var i = group.from; i <= group.to; i++) { indices.push(i); groupOf[i] = group; if (match[i] >= 0) matched.push(i); }
+					if (!matched.length) {
+						if (!group.span) { ok = false; return; }
+						var gone = extent(group.start, group.span[1]);
+						removed.push({ key: env.comparable(B.slice(group.from, group.to + 1)), text: gone.text, indent: indentAt(group.start) });
+						ops.push({ start: gone.start, end: gone.end, text: "" });
+						return;
+					}
+					lastKept = group;
+					var fromA = match[matched[0]], toA = match[matched[matched.length - 1]];
+					var whole = matched.length === indices.length && toA - fromA + 1 === indices.length, fields = mode === "fields" && returnsObject(group);
+					for (var j = fromA; j <= toA; j++) used[j] = true;
+					// (every statement is visited for its return { … } in the mode "fields")
+					if (whole && mode !== "fields" && !indices.some(function (index) { return changed[index]; })) return;
+					if (whole && !fields) {
+						var mark = [ops.length, inserts.length, removed.length];
+						if (indices.every(function (index) { return !changed[index] && mode !== "fields" || nodeEdits(P[index], B[index], A[match[index]], index === group.from); })) return;
+						ops.length = mark[0]; inserts.length = mark[1]; removed.length = mark[2];
+					}
+					// a node without a statement of its own (an else if): the statement that holds it is written again
+					if (!group.span) { ok = false; return; }
+					// the statement written again, from the nodes it now gives
+					var forms = {}, nodes = [];
+					matched.forEach(function (index) { forms[match[index]] = P[index]; });
+					for (j = fromA; j <= toA; j++) nodes.push(withForms(A[j], forms[j]));
+					// return { … } stays an object while each of its fields is a plain result field
+					var last = nodes[nodes.length - 1];
+					if (!fields && nodes.length > 1 && blockOf(last) === "return" && last.comment === undefined && returnsObject(group)) nodes[0].__flowReturnCount = nodes.length;
+					ops.push({ start: group.start, end: group.span[1], text: statementsText(nodes, group.at.names, group.at.loop === true, indentAt(group.start)) });
+					rewrote = true;
+				});
+				if (!ok) return false;
+				// the nodes that are new in this list: before the statement that follows them, or after the last one kept
+				var next = {};
+				match.forEach(function (j, i) { if (j >= 0) next[j] = i; });
+				for (var j = 0; j < A.length; j++) {
+					if (used[j] || next[j] !== undefined) continue;
+					var run = [];
+					while (j < A.length && !used[j] && next[j] === undefined) run.push(A[j++]);
+					var follower = j < A.length && next[j] !== undefined ? groupOf[next[j]] : null;
+					if (follower && follower.span) {
+						inserts.push({ at: follower.start, before: true, indent: indentAt(follower.start), nodes: run, names: follower.at.names, loop: follower.at.loop === true });
+					} else if (!follower && lastKept && lastKept.span) {
+						// after a statement, its declarations are in scope
+						var names = Object.assign({}, lastKept.at.names || {});
+						for (var k = lastKept.from; k <= lastKept.to; k++) {
+							var declared = P[k].__flowScriptDeclare ? /^local\.([A-Za-z_$][\w$]*)$/.exec(String(P[k].out || (P[k].props || {}).path || "")) : null;
+							if (declared) names[declared[1]] = declared[0];
+						}
+						var tail = extent(lastKept.start, lastKept.span[1]);
+						inserts.push({ at: lastKept.start + tail.text.length, before: false, indent: indentAt(lastKept.start), nodes: run, names: names, loop: lastKept.at.loop === true });
+					} else return false;
+					j--;
+				}
+				return true;
+			}
+
+			if (!diffList(positioned.nodes, before.nodes || [], after.nodes || [])) return null;
+			var helpersP = positioned.helpers || [], helpersB = before.helpers || [], helpersA = after.helpers || [];
+			if (helpersP.length !== helpersB.length || helpersB.length !== helpersA.length) return null;
+			for (var h = 0; h < helpersB.length; h++) {
+				if (!sameValue(Object.assign({}, helpersB[h], { nodes: null }), Object.assign({}, helpersA[h], { nodes: null }))) return null;
+				if (!diffList(helpersP[h].nodes, helpersB[h].nodes || [], helpersA[h].nodes || [])) return null;
+			}
+			// a statement that moved keeps its text; a new one is written from its nodes
+			inserts.forEach(function (insert) {
+				var key = env.comparable(insert.nodes), text = null;
+				if (mode === "local") removed.forEach(function (gone) {
+					if (text === null && gone.key === key && !gone.taken) {
+						gone.taken = true;
+						text = gone.text.split(eol).map(function (line, index) {
+							return index && line.indexOf(gone.indent) === 0 ? insert.indent + line.substring(gone.indent.length) : line;
+						}).join(eol);
+					}
+				});
+				if (text === null) text = statementsText(insert.nodes.map(function (node) { return withForms(node, null); }), insert.names, insert.loop, insert.indent);
+				ops.push({ start: insert.at, end: insert.at, text: insert.before ? text + eol + insert.indent : eol + insert.indent + text });
+			});
+			if (!ops.length) return null;
+			// from the end of the text; at one place, what replaces a text is written before what is inserted in front of it
+			ops.sort(function (x, y) { return y.start - x.start || (y.end - y.start) - (x.end - x.start); });
+			var text = code, limit = code.length + 1;
+			for (var i = 0; i < ops.length; i++) {
+				var op = ops[i];
+				if (op.end > limit || op.end < op.start || i && op.start === ops[i - 1].start && op.end === op.start && ops[i - 1].end === ops[i - 1].start) return null;
+				text = text.substring(0, op.start) + op.text + text.substring(op.end);
+				limit = op.start;
+			}
+			return { code: text, kind: rewrote ? "statement" : "local" };
+		}
+
+		// a mutation the text already says changes nothing in it
+		if (env.reads(code)) return { code: code, kind: "local" };
+		var first = attempt("local");
+		if (first && env.reads(first.code)) return first;
+		var second = first && first.kind === "statement" ? null : attempt("statement");
+		if (second && env.reads(second.code)) return { code: second.code, kind: "statement" };
+		var third = attempt("fields");
+		if (third && env.reads(third.code)) return { code: third.code, kind: "statement" };
+		return null;
+	}
+
+	return { edit: edit };
+}())

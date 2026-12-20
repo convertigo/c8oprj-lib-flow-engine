@@ -475,6 +475,17 @@ numbers they had. A hidden local also keeps the node that writes it: the guard d
 assignment to another hidden local, so `return items.filter(…)` stays a `list.filter` call once its local is named. The
 nodes thus keep the names the tree shows for them when a Flow is written again.
 
+**A tree mutation on a source written by hand.** A mutation of the tree (a property, a comment, "Is active", a name,
+a step deleted, moved, added or pasted) is written where the author wrote what changed, and every other character of
+the source stays: the expression of the property, in the names its author reads at that place (`orders.length * 1`
+for `${local.orders.length * 1}`); the comment lines and `// @disabled` above the statement; its label; the statement
+removed, added, or moved with its text. What has no place of its own (a property the call did not have, a field of a
+`return { … }` deleted, a name given to a `const` call, which is written as `$$id` since JavaScript has no label on a
+declaration) writes again the statement that holds it, with its author forms. When neither reads back as the mutated
+tree (the name of a local that the rest of the text reads, a declaration read further that is deleted), the whole
+source is rendered from the tree, as above. The answer of the mutation says which: `sourceEdit` is `local`,
+`statement` or `whole`.
+
 ## 15. Changes after the L6 bench (L0′, 18/11/2026)
 
 The L6 bench (v3 form B against v2, ML4, Opus and gpt-6-sol, 120/120 cases in both arms) showed 15 refusals of common

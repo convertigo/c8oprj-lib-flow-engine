@@ -3,7 +3,8 @@
 // v3 writer accepts a text only when reading it gives back the definition. The value takes the read shape when the
 // mutation is applied, for insert and append, at the root and in a slot, by applyMutation and by the action the
 // Studio sends (authoringMutate). A v2 Flow keeps the value as given. In both, a block appended to a list that ends
-// with a return goes before it, and a copied node pasted beside its original keeps an implicit name.
+// with a return goes before it, and a copied node pasted beside its original keeps an implicit name. In a v3 text the
+// block is written at its place and the rest of the text stays as its author wrote it (its return result).
 var engineDir = new java.io.File(arguments.length ? arguments[0] : "_flow").getCanonicalFile();
 var __flowEngineDir = String(engineDir.getAbsolutePath());
 var __flowProjectDir = String(java.nio.file.Files.createTempDirectory("flow-v3-palette-insert-").toFile().getAbsolutePath());
@@ -130,16 +131,16 @@ check(inserted === 3 * (palette.items.length - 3), "every other block is inserte
 // is a call.
 var logLine = 'log({ level: "info", logger: "context", message: "" })';
 [
-	["log", "  " + logLine + "\n  return\n"],
-	["set", '  result.value = ""\n  return\n'],
-	["if", "  flow.if({ condition: true })\n  return\n"],
-	["forEach", "  flow.forEach({ items: local.items })\n  return\n"],
-	["try", '  flow.try({ error: "local.error" })\n  return\n'],
-	["http.get", '  http.get({ allowFileUrl: false, url: "" })\n  return\n'],
-	["http.request", '    connectTimeoutMs: 60000,\n    readTimeoutMs: 60000,\n    cookies: "context",\n  })\n  return\n'],
-	["text.lines", "  text.lines({ text: local.text, trim: true, skipEmpty: true })\n  return\n"],
-	["cache.preventStore", "  cache.preventStore({})\n  return\n"],
-	["demo.pick", '  demo.pick({ limit: null, strict: false, fields: ["id"] })\n  return\n']
+	["log", "  " + logLine + "\n  return result\n"],
+	["set", '  result.value = ""\n  return result\n'],
+	["if", "  flow.if({ condition: true })\n  return result\n"],
+	["forEach", "  flow.forEach({ items: local.items })\n  return result\n"],
+	["try", '  flow.try({ error: "local.error" })\n  return result\n'],
+	["http.get", '  http.get({ allowFileUrl: false, url: "" })\n  return result\n'],
+	["http.request", '    connectTimeoutMs: 60000,\n    readTimeoutMs: 60000,\n    cookies: "context",\n  })\n  return result\n'],
+	["text.lines", "  text.lines({ text: local.text, trim: true, skipEmpty: true })\n  return result\n"],
+	["cache.preventStore", "  cache.preventStore({})\n  return result\n"],
+	["demo.pick", '  demo.pick({ limit: null, strict: false, fields: ["id"] })\n  return result\n']
 ].forEach(function (expected) {
 	written(expected[0] + " at the root", mutate("Born", born, { op: "insert", path: "nodes", index: 0, value: entry(expected[0]).insert }), [expected[1]]);
 });
@@ -148,20 +149,20 @@ var logLine = 'log({ level: "info", logger: "context", message: "" })';
 // inserted without an index, at the root and in a slot. A return is added after it, an index says the place, and a
 // list without a return receives the block at its end.
 var onFlow = drop("Born", born, entry("log").id, "nodes");
-written("log dropped on the Flow", onFlow, ["{\n  " + logLine + "\n  return\n}\n"]);
+written("log dropped on the Flow", onFlow, ["{\n  " + logLine + "\n  return result\n}\n"]);
 check(onFlow.selectionMutationPath === "nodes[0]", "the block dropped on the Flow is selected: " + brief(onFlow.selectionMutationPath));
-written("set appended", mutate("Born", born, { op: "append", path: "nodes", value: entry("set").insert }), ['{\n  result.value = ""\n  return\n}\n']);
-written("set inserted without an index", mutate("Born", born, { op: "insert", path: "nodes", value: entry("set").insert }), ['{\n  result.value = ""\n  return\n}\n']);
-written("return appended", mutate("Born", born, { op: "append", path: "nodes", value: entry("return").insert }), ["{\n  return\n  return\n}\n"]);
-written("log inserted after the return", mutate("Born", born, { op: "insert", path: "nodes", index: 1, value: entry("log").insert }), ["{\n  return\n  " + logLine + "\n}\n"]);
+written("set appended", mutate("Born", born, { op: "append", path: "nodes", value: entry("set").insert }), ['{\n  result.value = ""\n  return result\n}\n']);
+written("set inserted without an index", mutate("Born", born, { op: "insert", path: "nodes", value: entry("set").insert }), ['{\n  result.value = ""\n  return result\n}\n']);
+written("return appended", mutate("Born", born, { op: "append", path: "nodes", value: entry("return").insert }), ["{\n  return result\n  return\n}\n"]);
+written("log inserted after the return", mutate("Born", born, { op: "insert", path: "nodes", index: 1, value: entry("log").insert }), ["{\n  return result\n  " + logLine + "\n}\n"]);
 var afterReturn = drop("Born", born, entry("log").id, "nodes[0]", "after");
-written("log dropped after the return", afterReturn, ["{\n  return\n  " + logLine + "\n}\n"]);
+written("log dropped after the return", afterReturn, ["{\n  return result\n  " + logLine + "\n}\n"]);
 check(afterReturn.selectionMutationPath === "nodes[1]", "the block dropped after the return is selected: " + brief(afterReturn.selectionMutationPath));
 var early = flowSource("Early", 3, "  if (input.on) {\n    result.on = true\n    return result\n  }\n  result.on = false\n");
 written("log appended in a Then that ends with a return", mutate("Early", early, { op: "append", path: "nodes[0].then", value: entry("log").insert }),
-	["    result.on = true\n    " + logLine + "\n    return\n  }\n  result.on = false\n}\n"]);
+	["    result.on = true\n    " + logLine + "\n    return result\n  }\n  result.on = false\n}\n"]);
 written("log dropped on a Then that ends with a return", drop("Early", early, entry("log").id, "nodes[0].then"),
-	["    result.on = true\n    " + logLine + "\n    return\n  }\n  result.on = false\n}\n"]);
+	["    result.on = true\n    " + logLine + "\n    return result\n  }\n  result.on = false\n}\n"]);
 written("log appended to a list without a return", mutate("Early", early, { op: "append", path: "nodes", value: entry("log").insert }), ["  result.on = false\n  " + logLine + "\n}\n"]);
 
 // As a person does in the Studio, each step from the text of the previous one: an if on the Flow, a log in
@@ -181,18 +182,18 @@ function build(label, block, targetPath, position, slotId, lines) {
 	return out;
 }
 var step = flowSource("Built", 3, "  return result\n");
-build("if on the Flow", "if", "nodes", "inside", "", ["{\n  flow.if({ condition: true })\n  return\n}\n"]);
-build("log in the Then of the if", "log", "nodes[0]", "inside", "then", ["  if (true) {\n    " + logLine + "\n  }\n  return\n"]);
-build("second log in the Then", "log", "nodes[0].then", "inside", "", ["  if (true) {\n    " + logLine + "\n    " + logLine + "\n  }\n  return\n"]);
+build("if on the Flow", "if", "nodes", "inside", "", ["{\n  flow.if({ condition: true })\n  return result\n}\n"]);
+build("log in the Then of the if", "log", "nodes[0]", "inside", "then", ["  if (true) {\n    " + logLine + "\n  }\n  return result\n"]);
+build("second log in the Then", "log", "nodes[0].then", "inside", "", ["  if (true) {\n    " + logLine + "\n    " + logLine + "\n  }\n  return result\n"]);
 build("third log before the if", "log", "nodes[0]", "before", "", ["{\n  " + logLine + "\n  if (true) {\n"]);
-build("loop after the if", "forEach", "nodes[1]", "after", "", ["  }\n  flow.forEach({ items: local.items })\n  return\n"]);
-build("assignment in the loop", "set", "nodes[2]", "inside", "", ['  for (const item of local.items) {\n    result.value = ""\n  }\n  return\n']);
-build("second assignment in the loop", "set", "nodes[2].nodes[0]", "after", "", ['  for (const item of local.items) {\n    result.value = ""\n    result.value = ""\n  }\n  return\n']);
-build("try after the loop", "try", "nodes[2]", "after", "", ['  }\n  flow.try({ error: "local.error" })\n  return\n']);
+build("loop after the if", "forEach", "nodes[1]", "after", "", ["  }\n  flow.forEach({ items: local.items })\n  return result\n"]);
+build("assignment in the loop", "set", "nodes[2]", "inside", "", ['  for (const item of local.items) {\n    result.value = ""\n  }\n  return result\n']);
+build("second assignment in the loop", "set", "nodes[2].nodes[0]", "after", "", ['  for (const item of local.items) {\n    result.value = ""\n    result.value = ""\n  }\n  return result\n']);
+build("try after the loop", "try", "nodes[2]", "after", "", ['  }\n  flow.try({ error: "local.error" })\n  return result\n']);
 build("request in the try", "http.get", "nodes[3]", "inside", "try",
-	['  flow.try({\n    error: "local.error",\n    $$try: function () {\n      http.get({ allowFileUrl: false, url: "" })\n    },\n  })\n  return\n']);
+	['  flow.try({\n    error: "local.error",\n    $$try: function () {\n      http.get({ allowFileUrl: false, url: "" })\n    },\n  })\n  return result\n']);
 var last = build("block without property in the Catch", "cache.preventStore", "nodes[3]", "inside", "catch",
-	['  try {\n    http.get({ allowFileUrl: false, url: "" })\n  } catch (error) {\n    cache.preventStore({})\n  }\n  return\n']);
+	['  try {\n    http.get({ allowFileUrl: false, url: "" })\n  } catch (error) {\n    cache.preventStore({})\n  }\n  return result\n']);
 check(last.selectionMutationPath === "nodes[3].catch[0]", "the new block is selected: " + brief(last.selectionMutationPath));
 check(readNode("Built", step, "nodes[0]").definition.props.level === "info" && readNode("Built", step, "nodes[1].then[1]").type === "log"
 	&& readNode("Built", step, "nodes[2].nodes[1]").definition.props.path === "result.value" && readNode("Built", step, "nodes[3]").type === "try"
@@ -224,7 +225,7 @@ check(inCatch.selectionMutationPath === "nodes[2].catch[1]" && readNode("Nested"
 
 // The Flow with its new blocks runs (log needs the logger of a server).
 var runnable = written("text.lines after an assignment", mutate("Born", mutate("Born", born, { op: "insert", path: "nodes", index: 0, value: entry("set").insert }).source,
-	{ op: "insert", path: "nodes", index: 1, value: entry("text.lines").insert }), ['  result.value = ""\n  text.lines({ text: local.text, trim: true, skipEmpty: true })\n  return\n']);
+	{ op: "insert", path: "nodes", index: 1, value: entry("text.lines").insert }), ['  result.value = ""\n  text.lines({ text: local.text, trim: true, skipEmpty: true })\n  return result\n']);
 var run = api("flowCodeRun", { name: "Born", code: runnable, input: {}, includeTrace: false });
 check(run.ok && run.result.value === "", "the edited Flow runs: " + brief(run));
 
@@ -241,7 +242,7 @@ inNested("null given flat", { op: "insert", path: "nodes", index: 0, value: { bl
 var helped = "const _flow = { sourceVersion: 3 }\n\nfunction double({ value, on }) {\n  return value * 2\n}\n\n" +
 	"function Helped({ input, config, result }) {\n  result.a = double({ value: 2, on: true })\n  return result\n}\n";
 written("flat call of a helper", mutate("Helped", helped, { op: "append", path: "nodes", value: { block: "double", out: "local.b", value: 4, on: false } }),
-	["  result.a = double({ value: 2, on: true })\n  local.b = double({ value: 4, on: false })\n  return\n}\n"]);
+	["  result.a = double({ value: 2, on: true })\n  local.b = double({ value: 4, on: false })\n  return result\n}\n"]);
 written("log appended in a helper", mutate("Helped", helped, { op: "append", path: "helpers[0].nodes", value: entry("log").insert }),
 	["function double({ value, on }) {\n  " + logLine + "\n  return value * 2\n}\n"]);
 // What is not a node stays as given, whatever its keys: a business value under props, a value of the header.
@@ -259,17 +260,17 @@ inNested("move", { op: "move", from: "nodes[2].try[0]", path: "nodes[0].then", i
 // implicit name and no label is written, on the Flow, after and before itself, and again from the text obtained. A
 // label a person wrote gives a label.
 function copied(name) { return flowSource(name, 3, '  log({ message: "a" })\n  fetch: http.get({ url: "https://example.org" })\n  return result\n'); }
-var twice = '  log({ message: "a" })\n  log({ message: "a" })\n  fetch: http.get({ url: "https://example.org" })\n  return\n}\n';
+var twice = '  log({ message: "a" })\n  log({ message: "a" })\n  fetch: http.get({ url: "https://example.org" })\n  return result\n}\n';
 check(readNode("OnFlow", copied("OnFlow"), "nodes[0]").definition.__flowImplicitId === undefined, "the tree shows a definition without the mark of an implicit name");
 var pasted = paste("OnFlow", copied("OnFlow"), "nodes[0]", "nodes");
-written("log pasted on the Flow", pasted, ['  fetch: http.get({ url: "https://example.org" })\n  log({ message: "a" })\n  return\n}\n']);
+written("log pasted on the Flow", pasted, ['  fetch: http.get({ url: "https://example.org" })\n  log({ message: "a" })\n  return result\n}\n']);
 check(pasted.selectionMutationPath === "nodes[2]", "the pasted node is selected: " + brief(pasted.selectionMutationPath));
 written("log pasted after itself", paste("After", copied("After"), "nodes[0]", "nodes[0]", "after"), ["{\n" + twice]);
 var before = paste("Before", copied("Before"), "nodes[0]", "nodes[0]", "before");
 written("log pasted before itself", before, ["{\n" + twice]);
 written("log pasted again", paste("Before", before.source, "nodes[0]", "nodes[1]", "after"), ['{\n  log({ message: "a" })\n' + twice]);
 written("labelled node pasted after itself", paste("Label", copied("Label"), "nodes[1]", "nodes[1]", "after"),
-	['  fetch: http.get({ url: "https://example.org" })\n  fetch2: http.get({ url: "https://example.org" })\n  return\n}\n']);
+	['  fetch: http.get({ url: "https://example.org" })\n  fetch2: http.get({ url: "https://example.org" })\n  return result\n}\n']);
 
 // A v2 Flow keeps the value as given: it is written as the same call as before, now before the return of the Flow,
 // and a second block of a kind, dropped from the palette or pasted, takes a label.

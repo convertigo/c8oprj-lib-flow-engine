@@ -168,7 +168,11 @@
 		}
 
 		function value(node, key, raw, ctx, indent, column) {
-			var locals = bindsCurrent(node, key) ? withoutTarget(ctx.locals, "current") : ctx.locals;
+			return valueWith(node, key, raw, bindsCurrent(node, key) ? withoutTarget(ctx.locals, "current") : ctx.locals, indent, column);
+		}
+
+		// The text of a property value read with these names (written name -> stored target).
+		function valueWith(node, key, raw, locals, indent, column) {
 			var kind = env.flowScriptPropKind(blocks, blockOf(node), key);
 			if (raw && typeof raw === "object" && ["expression", "template", "value", "binding", "configOverrides"].indexOf(kind) < 0) {
 				// a literal object (a schema, options) is written as JavaScript, its keys unquoted
@@ -179,6 +183,15 @@
 
 		function expression(text, locals) {
 			return v2.renderFlowScriptExpression(text, locals, env);
+		}
+
+		// The destination of a block output: the declaration its author wrote (options.declare, for the statement of a
+		// source written again in place), or the stored path.
+		function destination(node, outPath, ctx) {
+			var declared = options.declare && (node.__flowScriptDeclare === "const" || node.__flowScriptDeclare === "let") ? simpleLocal(outPath) : "";
+			if (!declared || !isIdentifier(declared) || RESERVED_NAMES.test(declared) || BLOCK_NAMESPACES.test(declared) || ctx.visible[declared]) return expression(outPath, ctx.locals);
+			ctx.declare(declared, outPath);
+			return node.__flowScriptDeclare + " " + declared;
 		}
 
 		function callArguments(node, args, ctx, indent, assignedOutput) {
@@ -410,6 +423,8 @@
 			if (type === "comment") return;
 			var explicit = node.id && node.id !== node.__flowImplicitId;
 			var labelable = !explicit || isIdentifier(node.id);
+			// JavaScript has no label on a declaration: a name beside the const its author wrote is an attribute of the call
+			if (explicit && options.declare && (node.__flowScriptDeclare === "const" || node.__flowScriptDeclare === "let")) labelable = false;
 			var label = explicit && labelable ? node.id + ": " : "";
 			var props = node.props || {}, effective = effectiveProps(node), keys = Object.keys(effective);
 			var outPath = typeof node.out === "string" && /^(local|result|parent)(\.[A-Za-z_$][\w$]*)+$/.test(node.out) ? node.out : "";
@@ -534,7 +549,7 @@
 			if (outPath && callable && node.disabled === undefined) {
 				var naturalText = naturalExpression(node, ctx, key);
 				if (naturalText !== null) {
-					lines.push(indent + label + expression(outPath, ctx.locals) + " = " + naturalText);
+					lines.push(indent + label + destination(node, outPath, ctx) + " = " + naturalText);
 					return;
 				}
 			}
@@ -560,10 +575,10 @@
 			var args = Object.create(null);
 			v2.flowScriptArgKeys(node, slotNames).forEach(function (name) { args[name] = node[name]; });
 			var parts = callArguments(node, args, ctx, indent + "  ", outPath);
-			var callee = CONTROL_CALLS[type] || type;
+			var callee = options.callees && options.callees[type] || CONTROL_CALLS[type] || type;
 			var naturalThrow = throwNatural && !slots.length;
 			var open = naturalThrow ? "throw {" : callee + "({", close = naturalThrow ? "}" : "})";
-			var prefix = label + (outPath ? expression(outPath, ctx.locals) + " = " : "");
+			var prefix = label + (outPath ? destination(node, outPath, ctx) + " = " : "");
 			var inline = indent + prefix + open + (parts.length ? " " + parts.join(", ") + " " : "") + close;
 			if (!slots.length && inline.indexOf("\n") < 0 && inline.length <= 120) { lines.push(inline); return; }
 			lines.push(indent + prefix + open);
@@ -620,7 +635,19 @@
 			return v2.layoutFlowScriptLines(lines).join("\n");
 		}
 
-		return { render: render, natural: function () { return natural.slice(); } };
+		return {
+			render: render,
+			natural: function () { return natural.slice(); },
+			// the pieces of a text, for the edit of one place of a source (flowscript-v3-local-edit.js)
+			value: value,
+			valueWith: valueWith,
+			expression: expression,
+			statements: function (nodes, locals, visible, loop) {
+				var lines = [];
+				renderNodes(nodes, 0, lines, context(Object.assign({ "flow.default": "default" }, locals), visible, loop === true), "edit");
+				return lines;
+			}
+		};
 	}
 
 	function render(blocks, name, definition, options, env) {
@@ -729,6 +756,7 @@
 	}
 
 	return {
+		create: create,
 		render: render,
 		renderGuarded: renderGuarded,
 		guardDefinition: guardDefinition,

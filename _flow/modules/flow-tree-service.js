@@ -8647,6 +8647,10 @@
 		});
 		var idsBefore = renamesOnly ? definitionNodeIds(definition) : null;
 		var configNamesBefore = target === "engine" ? configurationNameSet(definition) : null;
+		// the definition of the FlowScript text the request holds, before the mutations: what they change is written there
+		var written = target === "flow" && renderFlowScript && env.flowScriptLocalEdit && typeof request.flowSource === "string"
+			&& (request.definition === undefined || request.definition === null) && env.isFlowScriptSource(request.flowSource)
+			? JSON.parse(JSON.stringify(definition)) : null;
 		mutations.forEach(function (mutation) {
 			if (target === "engine") refuseEntityModelMutation(mutation);
 			var value = mutation.value;
@@ -8681,10 +8685,17 @@
 		var engineEdit = target === "engine" ? engineSourceFor(request.engineSource, definition) : null;
 		if (target === "flow" && env.rememberImplicitNames) env.rememberImplicitNames(String(request.name || request.flowName || "Flow"),definition);
 		var yamlSource = engineEdit ? engineEdit.source : toYamlSource(definition);
+		// The FlowScript of the request keeps all that the mutations did not touch: the header entry of the inputs, the text
+		// of a property or of a statement ("local"), or the statement written again ("statement"); else the whole source
+		// is written from the definition ("whole").
+		var headerSource = target === "flow" && renderFlowScript ? flowInputsHeaderSource(request, definition, mutations) : null;
+		var localEdit = !headerSource && written ? env.flowScriptLocalEdit(blocks, request.flowSource, written, definition) : null;
 		var source = target === "flow" && renderFlowScript
-			? flowInputsHeaderSource(request, definition, mutations)
+			? headerSource || localEdit && localEdit.code
 				|| renderFlowScript(blocks, String(request.name || request.flowName || "Flow"), yamlSource, { includeHeader: false })
 			: yamlSource;
+		// the whole source written again keeps the line ends of the text it replaces
+		if (written && !headerSource && !localEdit && request.flowSource.indexOf("\r\n") >= 0) source = String(source).replace(/\r?\n/g, "\r\n");
 		var tree = request.includeTree === false ? { children: [] } : describeTreeRequest({
 			target: target,
 			definition: target === "flow" ? definition : undefined,
@@ -8706,6 +8717,7 @@
 		};
 		if (native && native.normalizations.length) out.normalizations = native.normalizations;
 		if (engineEdit) out.sourceEdit = engineEdit.sourceEdit;
+		if (target === "flow" && renderFlowScript) out.sourceEdit = headerSource ? "local" : localEdit ? localEdit.kind : "whole";
 		if (renamedNodes.length) out.renamedNodes = renamedNodes;
 		if (target === "flow") {
 			out.analysis = analyzeFlowSource(blocks, source);

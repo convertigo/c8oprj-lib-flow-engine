@@ -4516,8 +4516,8 @@
 	}
 
 	// The v3 text of a definition, kept only when reading it back gives the same definition (flowscript-v3.md, 14).
-	function renderFlowScriptV3(blocks, name, definition, request) {
-		var env = Object.assign(flowScriptRendererEnv(), {
+	function flowScriptV3RendererEnv(blocks) {
+		return Object.assign(flowScriptRendererEnv(), {
 			v2Renderer: flowScriptRendererService(),
 			comparableDefinition: flowCodeService().comparableDefinition,
 			readV3Definition: function (_renderBlocks, _name, code) { return readFlowScriptV3Definition(blocks, code); },
@@ -4534,9 +4534,48 @@
 				return !!(prop && prop.current);
 			}
 		});
+	}
+
+	function renderFlowScriptV3(blocks, name, definition, request) {
+		var env = flowScriptV3RendererEnv(blocks);
 		var renderBlocks = blocksWithFlowHelpers ? blocksWithFlowHelpers(blocks, definition) : blocks;
 		env.renderBlocks = renderBlocks;
 		return flowScriptV3RendererService().renderGuarded(renderBlocks, name, definition, request || {}, env);
+	}
+
+	// A tree mutation on a FlowScript v3 text written by hand: the text of what changed, or of the statement that holds
+	// it, and nothing else of the source (flowscript-v3-local-edit.js). Kept only when reading it gives the mutated
+	// definition, as the guard of a rendering; null when the whole source is to be written again.
+	function flowScriptLocalEdit(blocks, code, before, after) {
+		var header = parseFlowScriptTopLevelObjectFromCode(code, "flow");
+		if (!header || header.sourceVersion !== 3) return null;
+		var env = flowScriptV3RendererEnv(blocks), v3 = flowScriptV3RendererService();
+		var renderBlocks = blocksWithFlowHelpers ? blocksWithFlowHelpers(blocks, after) : blocks;
+		env.renderBlocks = renderBlocks;
+		// a comment emptied is no comment and "Is active" checked again is no directive: their line leaves the text
+		function compared(definition) {
+			var copy = v3.guardDefinition(definition);
+			function clear(nodes) {
+				(nodes || []).forEach(function (node) {
+					if (!node || typeof node !== "object") return;
+					if (node.comment === "") delete node.comment;
+					if (node.disabled === false) delete node.disabled;
+					Object.keys(node).forEach(function (key) { if (key !== "props" && Array.isArray(node[key])) clear(node[key]); });
+				});
+			}
+			clear(copy.nodes);
+			(copy.helpers || []).forEach(function (helper) { clear(helper.nodes); });
+			return env.comparableDefinition(copy);
+		}
+		var expected = compared(after);
+		return loadEngineModule("flowscript-v3-local-edit.js").edit(code, parseFlowScript(blocks, code, { positions: true }), before, after, {
+			comparable: env.comparableDefinition,
+			pieces: function (definition, options) { return v3.create(renderBlocks, definition, Object.assign({ declare: true }, options), env); },
+			reads: function (text) {
+				try { return compared(readFlowScriptV3Definition(blocks, text)) === expected; }
+				catch (refused) { return false; }
+			}
+		});
 	}
 
 	// FlowScript v2 to v3 (lot L2): the definition of a v2 text written in v3 and read back; nothing is saved.
@@ -6829,6 +6868,7 @@
 				return flowScriptRendererService().flowScriptHeaderEntry(code, key, normalizeTree(value),
 					nativePropertyContract().locations(code, flowScriptParserService().sourceEnd));
 			},
+			flowScriptLocalEdit: flowScriptLocalEdit,
 			sources: sourceView(currentActiveRequest()),
 			sourceView: sourceView,
 			sourcePaths: sourcePaths(),
