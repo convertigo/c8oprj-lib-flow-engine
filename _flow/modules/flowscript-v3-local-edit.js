@@ -3,10 +3,13 @@
 	// read it (__flowScriptAt of FlowScriptV3Reader: the statement, its comment, the names in scope and, by property,
 	// the expression), in the names of the author; every other character of the text stays as it is.
 	// - "local": the text of the changed property, comment, name or destination, or the statement removed, added or moved;
+	//   a const or a let renamed is its declaration and its reads renamed (renameDeclared), and the answer gives the
+	//   definition of that text;
 	// - "statement": the change has no place of its own in the text, the statement that holds it is written again (and a
 	//   return { … } as result fields and a return, when a result field is now written elsewhere);
 	// - null: neither gives back the mutated definition, the caller writes the whole source again.
-	// The text is kept only when reading it gives the mutated definition (env.reads).
+	// The text is kept only when reading it gives the mutated definition (env.reads). JavaScript has no label on a
+	// declaration, which the reader accepts: no label is written in front of one.
 	var IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
 	var FORMS = ["__flowScriptForm", "__flowScriptDeclare", "__flowScriptAs"];
 
@@ -46,6 +49,139 @@
 		}
 		gap(lastB, n, lastA, m);
 		return { match: match, changed: match.map(function (to, from) { return to >= 0 && comparable(B[from]) !== comparable(A[to]); }) };
+	}
+
+	// The places a text reads a name, from its declaration to the end of the block that holds it: each identifier of the
+	// code that is the name, not a member (.name), a key or a label (name:), a string or a comment. A key written alone
+	// ({ name }) is a read under its key (alone). null when the block does not end where the brackets say.
+	function readsOf(code, from, name) {
+		var found = [], frames = [{ kind: "block", ternary: 0 }], i = from, last = -1, WORD = /[A-Za-z_$][\w$]*/g, NUMBER = /[\w.]+/g;
+		function wordBefore() { var match = last >= 0 && /[A-Za-z_$][\w$]*$/.exec(code.substring(Math.max(0, last - 20), last + 1)); return match ? match[0] : ""; }
+		function after(at) { while (at < code.length && /\s/.test(code.charAt(at))) at++; return code.charAt(at); }
+		while (i < code.length) {
+			var c = code.charAt(i), frame = frames[frames.length - 1];
+			if (frame.kind === "template") {
+				if (c === "\\") i += 2;
+				else if (c === "`") { frames.pop(); last = i++; }
+				else if (c === "$" && code.charAt(i + 1) === "{") { frames.push({ kind: "expression", ternary: 0 }); last = i + 1; i += 2; }
+				else i++;
+				continue;
+			}
+			if (/\s/.test(c)) { i++; continue; }
+			if (c === "/" && code.charAt(i + 1) === "/") { i = code.indexOf("\n", i) < 0 ? code.length : code.indexOf("\n", i); continue; }
+			if (c === "/" && code.charAt(i + 1) === "*") { if (code.indexOf("*/", i + 2) < 0) return null; i = code.indexOf("*/", i + 2) + 2; continue; }
+			if (c === '"' || c === "'") {
+				for (i++; i < code.length && code.charAt(i) !== c; i++) if (code.charAt(i) === "\\") i++;
+				if (i >= code.length) return null;
+				last = i++;
+				continue;
+			}
+			if (c === "`") { frames.push({ kind: "template" }); i++; continue; }
+			if (/[A-Za-z_$]/.test(c)) {
+				WORD.lastIndex = i;
+				var word = WORD.exec(code)[0], end = i + word.length;
+				if (word === name) {
+					var prior = last < 0 ? "" : code.charAt(last), next = after(end);
+					var member = prior === "." && code.substring(last - 2, last + 1) !== "...";
+					var keyed = next === ":" && frame.ternary === 0 && wordBefore() !== "case";
+					var alone = frame.kind === "object" && (prior === "{" || prior === ",") && (next === "," || next === "}");
+					if (alone || !member && !keyed) found.push({ start: i, end: end, alone: alone });
+				}
+				last = end - 1; i = end;
+				continue;
+			}
+			if (/[0-9]/.test(c)) { NUMBER.lastIndex = i; i += NUMBER.exec(code)[0].length; last = i - 1; continue; }
+			if (c === "{") {
+				var before = last < 0 ? "" : code.charAt(last);
+				var block = !before || /[;{})]/.test(before) || before === ">" && code.charAt(last - 1) === "=" || /^(?:else|try|finally|do)$/.test(wordBefore());
+				frames.push({ kind: block ? "block" : "object", ternary: 0 });
+			} else if (c === "(" || c === "[") frames.push({ kind: c, ternary: 0 });
+			else if (c === "}" || c === ")" || c === "]") {
+				if (frames.length === 1) return c === "}" ? found : null;
+				var open = frames.pop().kind;
+				if (c === ")" ? open !== "(" : c === "]" ? open !== "[" : open === "(" || open === "[") return null;
+			} else if (c === "?" && (code.charAt(i + 1) === "?" || code.charAt(i + 1) === "." && !/[0-9]/.test(code.charAt(i + 2)))) {
+				// ?? and ?. are no condition
+				last = i + 1; i += 2;
+				continue;
+			} else if (c === "?") frame.ternary++;
+			else if (c === ":" && frame.ternary > 0) frame.ternary--;
+			last = i++;
+		}
+		return null;
+	}
+
+	// The name of a const or a let is the name of its step: the step renamed in the tree renames its local in the text, at
+	// its declaration and where the text reads it, when these places are found at once (the old name bound nowhere else,
+	// the new one written nowhere in the text). The definition is then the one of that text: the local and what reads it
+	// have the new name. null for any other mutation, or when the text does not read as that definition.
+	function renameDeclared(code, positioned, before, after, env) {
+		var renames = [];
+		function rest(node) {
+			var out = {};
+			Object.keys(node).forEach(function (key) { if (key !== "id" && slots(node).indexOf(key) < 0) out[key] = node[key]; });
+			return out;
+		}
+		function same(P, B, A) {
+			if (!Array.isArray(P) || !Array.isArray(B) || !Array.isArray(A) || P.length !== B.length || B.length !== A.length) return false;
+			return B.every(function (b, i) {
+				if (blockOf(P[i]) !== blockOf(b) || !sameValue(rest(b), rest(A[i])) || slots(b).join() !== slots(A[i]).join()) return false;
+				if (b.id !== A[i].id) renames.push({ p: P[i], b: b, a: A[i] });
+				return slots(b).every(function (slot) { return same(P[i][slot], b[slot], A[i][slot]); });
+			});
+		}
+		function withoutNodes(definition) { return Object.assign({}, definition, { nodes: null, helpers: (definition.helpers || []).map(function (helper) { return Object.assign({}, helper, { nodes: null }); }) }); }
+		var helpersP = positioned.helpers || [], helpersB = before.helpers || [], helpersA = after.helpers || [];
+		if (!sameValue(withoutNodes(before), withoutNodes(after)) || helpersP.length !== helpersB.length || !same(positioned.nodes, before.nodes || [], after.nodes || [])
+			|| !helpersB.every(function (helper, h) { return same(helpersP[h].nodes, helper.nodes || [], helpersA[h].nodes || []); }) || renames.length !== 1) return null;
+		var renamed = renames[0], p = renamed.p, sites = (p.__flowScriptAt || {}).props || {};
+		var site = sites.$$out && sites.$$out.declares ? sites.$$out : sites.path && sites.path.declares ? sites.path : null;
+		if (!site || p.__flowScriptDeclare !== "const" && p.__flowScriptDeclare !== "let") return null;
+		var name = code.substring(site.at[0], site.at[1]), local = "local." + name, to = String(renamed.a.id);
+		var target = renamed.b.out !== undefined ? renamed.b.out : (renamed.b.props || {}).path;
+		function written(word) { return new RegExp("(?:^|[^\\w$])" + word.replace(/\$/g, "\\$") + "(?![\\w$])").test(code); }
+		if (target !== local || renamed.b.id !== renamed.b.__flowImplicitId || renamed.b.__flowNameExplicit || !IDENTIFIER.test(name) || !env.declarable(to) || written(to)) return null;
+		// no other step has the new name, and the old one is no other binding: an arrow parameter, a loop variable, another declaration
+		var free = true;
+		function visit(nodes, each) { (nodes || []).forEach(function (node) { each(node); slots(node).forEach(function (slot) { visit(node[slot], each); }); }); }
+		[after].concat(helpersA).forEach(function (holder) { visit(holder.nodes, function (node) { if (node !== renamed.a && node.id === to) free = false; }); });
+		visit(positioned.nodes, function (node) {
+			var at = node.__flowScriptAt || {};
+			if (node !== p && node.__flowScriptDeclare && Object.keys(at.props || {}).some(function (key) {
+				return at.props[key].declares && code.substring(at.props[key].at[0], at.props[key].at[1]) === name;
+			})) free = false;
+			[at.names].concat(Object.keys(at.props || {}).map(function (key) { return at.props[key].names; })).forEach(function (names) {
+				if (names && Object.prototype.hasOwnProperty.call(names, name) && names[name] !== local) free = false;
+			});
+		});
+		if (!free) return null;
+		var places = readsOf(code, site.at[0], name);
+		if (!places || !places.length || places[0].start !== site.at[0]) return null;
+		var text = code;
+		for (var i = places.length - 1; i >= 0; i--) text = text.substring(0, places[i].start) + (places[i].alone ? name + ": " : "") + to + text.substring(places[i].end);
+		// the definition of the text: the local and what reads it under the new name, the step named by its declaration
+		var reference = new RegExp("(^|[^\\w$.])local\\." + name.replace(/\$/g, "\\$") + "(?![\\w$])", "g");
+		function value(item) {
+			if (typeof item === "string") return item.replace(reference, function (all, prefix) { return prefix + "local." + to; });
+			if (Array.isArray(item)) return item.map(value);
+			if (!item || typeof item !== "object") return item;
+			var out = {};
+			Object.keys(item).forEach(function (key) { out[key] = value(item[key]); });
+			return out;
+		}
+		function nodes(list) {
+			return (list || []).map(function (node) {
+				var out = {}, inner = slots(node);
+				Object.keys(node).forEach(function (key) {
+					out[key] = inner.indexOf(key) >= 0 ? nodes(node[key]) : key === "id" || key === "comment" || key.indexOf("__flow") === 0 ? node[key] : value(node[key]);
+				});
+				if (node === renamed.a) { out.id = to; out.__flowImplicitId = to; }
+				return out;
+			});
+		}
+		var definition = Object.assign({}, after, { nodes: nodes(after.nodes) });
+		if (Array.isArray(after.helpers)) definition.helpers = after.helpers.map(function (helper) { return Object.assign({}, helper, { nodes: nodes(helper.nodes) }); });
+		return env.reads(text, definition) ? { code: text, kind: "local", definition: definition } : null;
 	}
 
 	function edit(code, positioned, before, after, env) {
@@ -145,12 +281,13 @@
 				return true;
 			}
 
-			// The name of a node is the label of its statement. JavaScript has no label on a const or a let: there the name
-			// is an attribute of the call, with the statement written again.
+			// The name of a node is the label of its statement. JavaScript has no label on a declaration: there the name is
+			// an attribute of the call, with the statement written again (or the name of the const or let, renameDeclared).
 			function writeName(at, node, first) {
 				var explicit = node.id !== undefined && node.id !== node.__flowImplicitId;
 				if (mode !== "local" || !first || !at.span) return false;
-				if (!at.label && /^(?:const|let|var)\b/.test(code.substring(at.span[0], at.span[1]))) return false;
+				var statement = at.label ? code.substring(at.label[1], at.span[1]).replace(/^\s*:\s*/, "") : code.substring(at.span[0], at.span[1]);
+				if (/^(?:const|let|var|class|function)(?![\w$])/.test(statement)) return false;
 				if (at.label) {
 					if (explicit) {
 						if (!IDENTIFIER.test(String(node.id))) return false;
@@ -309,6 +446,8 @@
 
 		// a mutation the text already says changes nothing in it
 		if (env.reads(code)) return { code: code, kind: "local" };
+		var named = renameDeclared(code, positioned, before, after, env);
+		if (named) return named;
 		var first = attempt("local");
 		if (first && env.reads(first.code)) return first;
 		var second = first && first.kind === "statement" ? null : attempt("statement");

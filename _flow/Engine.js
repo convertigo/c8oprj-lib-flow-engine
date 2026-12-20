@@ -4543,12 +4543,20 @@
 		return flowScriptV3RendererService().renderGuarded(renderBlocks, name, definition, request || {}, env);
 	}
 
+	// The definition of a FlowScript v3 text with the places of what it reads (the statement of each node, the
+	// expression of each property); null for another text.
+	function flowScriptPlaces(blocks, code) {
+		var header = parseFlowScriptTopLevelObjectFromCode(code, "flow");
+		return header && header.sourceVersion === 3 ? parseFlowScript(blocks, code, { positions: true }) : null;
+	}
+
 	// A tree mutation on a FlowScript v3 text written by hand: the text of what changed, or of the statement that holds
 	// it, and nothing else of the source (flowscript-v3-local-edit.js). Kept only when reading it gives the mutated
-	// definition, as the guard of a rendering; null when the whole source is to be written again.
+	// definition, as the guard of a rendering (or the definition the answer gives, for a const or a let renamed with
+	// its reads); null when the whole source is to be written again.
 	function flowScriptLocalEdit(blocks, code, before, after) {
-		var header = parseFlowScriptTopLevelObjectFromCode(code, "flow");
-		if (!header || header.sourceVersion !== 3) return null;
+		var places = flowScriptPlaces(blocks, code);
+		if (!places) return null;
 		var env = flowScriptV3RendererEnv(blocks), v3 = flowScriptV3RendererService();
 		var renderBlocks = blocksWithFlowHelpers ? blocksWithFlowHelpers(blocks, after) : blocks;
 		env.renderBlocks = renderBlocks;
@@ -4568,11 +4576,12 @@
 			return env.comparableDefinition(copy);
 		}
 		var expected = compared(after);
-		return loadEngineModule("flowscript-v3-local-edit.js").edit(code, parseFlowScript(blocks, code, { positions: true }), before, after, {
+		return loadEngineModule("flowscript-v3-local-edit.js").edit(code, places, before, after, {
 			comparable: env.comparableDefinition,
+			declarable: v3.declarable,
 			pieces: function (definition, options) { return v3.create(renderBlocks, definition, Object.assign({ declare: true }, options), env); },
-			reads: function (text) {
-				try { return compared(readFlowScriptV3Definition(blocks, text)) === expected; }
+			reads: function (text, definition) {
+				try { return compared(readFlowScriptV3Definition(blocks, text)) === (definition ? compared(definition) : expected); }
 				catch (refused) { return false; }
 			}
 		});
@@ -6869,6 +6878,7 @@
 					nativePropertyContract().locations(code, flowScriptParserService().sourceEnd));
 			},
 			flowScriptLocalEdit: flowScriptLocalEdit,
+			flowScriptPlaces: flowScriptPlaces,
 			sources: sourceView(currentActiveRequest()),
 			sourceView: sourceView,
 			sourcePaths: sourcePaths(),

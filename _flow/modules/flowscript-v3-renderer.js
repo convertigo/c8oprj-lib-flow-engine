@@ -34,6 +34,8 @@
 	var HIDDEN_LOCAL = /^local\.__chain\d+$/;
 
 	function isIdentifier(name) { return IDENTIFIER.test(String(name || "")) && !RESERVED_WORDS[name]; }
+	// a name a const or a let may declare
+	function declarable(name) { return isIdentifier(name) && !RESERVED_NAMES.test(name) && !BLOCK_NAMESPACES.test(name); }
 
 	function blockOf(node) { return String(node && (node.block || node.type) || ""); }
 
@@ -760,6 +762,7 @@
 		render: render,
 		renderGuarded: renderGuarded,
 		guardDefinition: guardDefinition,
+		declarable: declarable,
 		RUNTIME_DEFAULTS: RUNTIME_DEFAULTS
 	};
 }())

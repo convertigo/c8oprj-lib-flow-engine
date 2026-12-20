@@ -7422,7 +7422,8 @@
 				renewIds(copied, transfer.sourcePath ? valueAt(engine, parseMutationPath(String(transfer.sourcePath))) : null);
 			}
 			var index = targetSlot.index !== undefined ? targetSlot.index
-				: request.target === "flow" ? appendIndex(targetParts, targetValue, copied) : targetValue.length;
+				: request.target === "flow" ? appendIndex(targetParts, targetValue, copied, returnStatementNodes(request, blocks))
+				: targetValue.length;
 			return { op: "insert", path: pointerPath(targetParts),
 				__engineMutationPath: request.target === "flow" ? undefined : pointerPath(targetParts),
 				index: index, value: copied,
@@ -8176,11 +8177,49 @@
 	}
 
 	// A node appended to a list that ends with a return takes its place before it, where it runs. A return is
-	// appended after it, and an index says the place.
-	function appendIndex(parts, array, value) {
+	// appended after it, and an index says the place. The statement return { … } of a FlowScript v3 text is several
+	// nodes (returnStatementNodes): the node goes before the statement, which stays as its author wrote it.
+	function appendIndex(parts, array, value, returned) {
 		var last = array[array.length - 1];
 		return nodeListParts(parts) && last && blockName(last) === "return" && value && value.block !== undefined
-			&& blockName(value) !== "return" ? array.length - 1 : array.length;
+			&& blockName(value) !== "return" ? array.length - (returned ? returned(parts, array, value) : 1) : array.length;
+	}
+
+	// The FlowScript text a request on a Flow holds, when its definition is read from it.
+	function requestFlowScript(request) {
+		return typeof request.flowSource === "string" && (request.definition === undefined || request.definition === null)
+			&& env.isFlowScriptSource(request.flowSource) ? request.flowSource : "";
+	}
+
+	// How many nodes end a list as the statement return { … } of the FlowScript v3 text of a request: the fields of the
+	// object, the steps they lift and the return, read at one place. 1 for a v2 text, for result.x = … lines followed by
+	// a return, for any other return, and for a list whose end the request has already changed. 1 also for a result
+	// field (result.x = …), which goes after the fields: a text holds no result field beside a returned object, and
+	// there it is one more field of the object.
+	function returnStatementNodes(request, blocks) {
+		var places, text;
+		function path(node) { return String((node.props || node).path || ""); }
+		return function (parts, array, value) {
+			if (blockName(value) === "set" && path(value).indexOf("result.") === 0) return 1;
+			if (places === undefined) {
+				text = env.flowScriptPlaces ? requestFlowScript(request) : "";
+				places = text ? env.flowScriptPlaces(blocks, text) : null;
+			}
+			var read = places ? valueAt(places, parts) : null, size = 1;
+			if (!Array.isArray(read)) return 1;
+			function span(back) {
+				var node = read[read.length - back];
+				return node && node.__flowScriptAt && node.__flowScriptAt.span || null;
+			}
+			var statement = span(1);
+			while (statement && span(size + 1) && span(size + 1)[0] === statement[0] && span(size + 1)[1] === statement[1]) size++;
+			if (size === 1 || path(read[read.length - 2]).indexOf("result.") !== 0 || !/^(?:[A-Za-z_$][\w$]*\s*:\s*)?return\s*\{/.test(text.substring(statement[0], statement[1]))) return 1;
+			for (var back = 1; back <= size; back++) {
+				var node = array[array.length - back], placed = read[read.length - back];
+				if (!node || blockName(node) !== blockName(placed) || path(node) !== path(placed)) return 1;
+			}
+			return size;
+		};
 	}
 
 	function toReadShape(node, blocks) {
@@ -8332,7 +8371,7 @@
 		return target;
 	}
 
-	function applyOneMutation(root, mutation, blocks) {
+	function applyOneMutation(root, mutation, blocks, returned) {
 		mutation = mutation || {};
 		var op = String(mutation.op || "replace");
 		if (op === "set") {
@@ -8395,7 +8434,7 @@
 		}
 		if (op === "batch") {
 			(mutation.mutations || []).forEach(function (child) {
-				applyOneMutation(root, child, blocks);
+				applyOneMutation(root, child, blocks, returned);
 			});
 			return;
 		}
@@ -8452,7 +8491,7 @@
 			if (Object.prototype.toString.call(array) !== "[object Array]") {
 				raise("INVALID_MUTATION_TARGET", "Append target is not an array: " + pointerPath(parts));
 			}
-			array.splice(appendIndex(parts, array, mutation.value), 0, insertedValue(root, parts, mutation.value, blocks));
+			array.splice(appendIndex(parts, array, mutation.value, returned), 0, insertedValue(root, parts, mutation.value, blocks));
 			return;
 		}
 		if (op === "insert") {
@@ -8461,7 +8500,7 @@
 				raise("INVALID_MUTATION_TARGET", "Insert target is not an array: " + pointerPath(parts));
 			}
 			var index = mutation.index === undefined || mutation.index === null || mutation.index === "end"
-				? appendIndex(parts, targetArray, mutation.value) : asArrayIndex(targetArray, String(mutation.index), true);
+				? appendIndex(parts, targetArray, mutation.value, returned) : asArrayIndex(targetArray, String(mutation.index), true);
 			targetArray.splice(index, 0, insertedValue(root, parts, mutation.value, blocks));
 			return;
 		}
@@ -8648,9 +8687,9 @@
 		var idsBefore = renamesOnly ? definitionNodeIds(definition) : null;
 		var configNamesBefore = target === "engine" ? configurationNameSet(definition) : null;
 		// the definition of the FlowScript text the request holds, before the mutations: what they change is written there
-		var written = target === "flow" && renderFlowScript && env.flowScriptLocalEdit && typeof request.flowSource === "string"
-			&& (request.definition === undefined || request.definition === null) && env.isFlowScriptSource(request.flowSource)
+		var written = target === "flow" && renderFlowScript && env.flowScriptLocalEdit && requestFlowScript(request)
 			? JSON.parse(JSON.stringify(definition)) : null;
+		var returned = target === "flow" ? returnStatementNodes(request, blocks) : null;
 		mutations.forEach(function (mutation) {
 			if (target === "engine") refuseEntityModelMutation(mutation);
 			var value = mutation.value;
@@ -8664,7 +8703,7 @@
 				value=normalizeTree(value);value.id=candidate;value.__flowImplicitId=candidate;
 				mutation=Object.assign({},mutation,{value:value});
 			}
-			applyOneMutation(definition, mutation, blocks);
+			applyOneMutation(definition, mutation, blocks, returned);
 		});
 		var native = target === "flow" && env.nativeFlowMetadata ? env.nativeFlowMetadata(definition.flow || {}) : null;
 		if (native) definition.flow = native.value;
@@ -8690,6 +8729,11 @@
 		// is written from the definition ("whole").
 		var headerSource = target === "flow" && renderFlowScript ? flowInputsHeaderSource(request, definition, mutations) : null;
 		var localEdit = !headerSource && written ? env.flowScriptLocalEdit(blocks, request.flowSource, written, definition) : null;
+		// a const or a let renamed with its reads: the local has the new name in the tree as in the text
+		if (localEdit && localEdit.definition) {
+			definition = localEdit.definition;
+			if (env.rememberImplicitNames) env.rememberImplicitNames(String(request.name || request.flowName || "Flow"), definition);
+		}
 		var source = target === "flow" && renderFlowScript
 			? headerSource || localEdit && localEdit.code
 				|| renderFlowScript(blocks, String(request.name || request.flowName || "Flow"), yamlSource, { includeHeader: false })

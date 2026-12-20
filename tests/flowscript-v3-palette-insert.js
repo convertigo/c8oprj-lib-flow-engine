@@ -4,7 +4,9 @@
 // mutation is applied, for insert and append, at the root and in a slot, by applyMutation and by the action the
 // Studio sends (authoringMutate). A v2 Flow keeps the value as given. In both, a block appended to a list that ends
 // with a return goes before it, and a copied node pasted beside its original keeps an implicit name. In a v3 text the
-// block is written at its place and the rest of the text stays as its author wrote it (its return result).
+// block is written at its place and the rest of the text stays as its author wrote it (its return result, and its
+// return { … }: the block goes before the statement, not between the fields of the object and the return). Each v3
+// text written is JavaScript.
 var engineDir = new java.io.File(arguments.length ? arguments[0] : "_flow").getCanonicalFile();
 var __flowEngineDir = String(engineDir.getAbsolutePath());
 var __flowProjectDir = String(java.nio.file.Files.createTempDirectory("flow-v3-palette-insert-").toFile().getAbsolutePath());
@@ -28,7 +30,17 @@ files.writeStringToFile(new java.io.File(__flowProjectDir, "_flow/blocks/demo/pi
 	''
 ].join("\n"), "UTF-8");
 var engine = eval(String(files.readFileToString(new java.io.File(engineDir, "Engine.js"), "UTF-8")));
-function api(name, request) { return JSON.parse(String(engine[name](JSON.stringify(request)))); }
+// every v3 text written is JavaScript, as acorn parses it
+load(new java.io.File(engineDir.getParentFile(), "tests/support/javascript-parser.js"));
+var javascript = javascriptParser();
+function api(name, request) {
+	var out = JSON.parse(String(engine[name](JSON.stringify(request))));
+	if (out.ok && typeof out.source === "string" && /sourceVersion: 3/.test(out.source) && /^(applyMutation|authoringMutate)$/.test(name)) {
+		var error = javascript.error(out.source);
+		check(error === null, "the text written is JavaScript (" + error + "):\n" + out.source);
+	}
+	return out;
+}
 function check(ok, message) { if (!ok) throw new Error(message); }
 function brief(value) { return JSON.stringify(value).substring(0, 1500); }
 
@@ -165,6 +177,32 @@ written("log dropped on a Then that ends with a return", drop("Early", early, en
 	["    result.on = true\n    " + logLine + "\n    return result\n  }\n  result.on = false\n}\n"]);
 written("log appended to a list without a return", mutate("Early", early, { op: "append", path: "nodes", value: entry("log").insert }), ["  result.on = false\n  " + logLine + "\n}\n"]);
 
+// The statement return { … } of a v3 text is read as the fields of the object and the return. A block added without
+// a place goes before the statement, written as its author wrote it: dropped or pasted on the Flow, appended or
+// inserted without an index, at the root and in a slot. An assignment of a result field is one more field of the
+// object, a return is added after the statement, and an index says the place.
+var objectBody = '  log({ message: "a" })\n  if (input.on) {\n    // nothing more\n    return { on: true, n: 0 }\n  }\n  const n = 2\n  return { on: false, n }\n';
+function returned(name) { return sourceOf(name, 3, 'inputs: { on: { type: "boolean" } }', objectBody); }
+function beforeObject(label, out, selection) {
+	check(out.ok && out.sourceEdit === "local" && out.source === returned("Returned").replace("  return { on: false, n }\n", "  " + label[1] + "\n  return { on: false, n }\n"),
+		label[0] + " is the line before the return { … } of the Flow: " + brief(out));
+	check(selection === undefined || out.selectionMutationPath === selection, label[0] + " is selected: " + brief(out.selectionMutationPath));
+}
+beforeObject(["log dropped on a Flow that returns an object", logLine], drop("Returned", returned("Returned"), entry("log").id, "nodes"), "nodes[3]");
+beforeObject(["log appended to a Flow that returns an object", logLine], mutate("Returned", returned("Returned"), { op: "append", path: "nodes", value: entry("log").insert }));
+beforeObject(["log inserted without an index in a Flow that returns an object", logLine], mutate("Returned", returned("Returned"), { op: "insert", path: "nodes", value: entry("log").insert }));
+beforeObject(["log pasted on a Flow that returns an object", 'log({ message: "a" })'], paste("Returned", returned("Returned"), "nodes[0]", "nodes"), "nodes[3]");
+var inThen = "  if (input.on) {\n    " + logLine + "\n    // nothing more\n    return { on: true, n: 0 }\n  }\n  const n = 2\n  return { on: false, n }\n}\n";
+written("log appended in a Then that returns an object", mutate("Returned", returned("Returned"), { op: "append", path: "nodes[1].then", value: entry("log").insert }), [inThen]);
+var onThen = drop("Returned", returned("Returned"), entry("log").id, "nodes[1].then");
+written("log dropped on a Then that returns an object", onThen, [inThen]);
+check(onThen.selectionMutationPath === "nodes[1].then[0]", "the block dropped on the Then is selected: " + brief(onThen.selectionMutationPath));
+written("set appended to a Flow that returns an object", mutate("Returned", returned("Returned"), { op: "append", path: "nodes", value: entry("set").insert }),
+	['  const n = 2\n  return { on: false, n: n, value: "" }\n}\n', "    return { on: true, n: 0 }\n"]);
+written("return appended to a Flow that returns an object", mutate("Returned", returned("Returned"), { op: "append", path: "nodes", value: entry("return").insert }), ["  return { on: false, n }\n  return\n}\n"]);
+written("log inserted between the fields of the object and the return", mutate("Returned", returned("Returned"), { op: "insert", path: "nodes", index: 5, value: entry("log").insert }),
+	["  result.on = false\n  result.n = n\n  " + logLine + "\n  return\n}\n"]);
+
 // As a person does in the Studio, each step from the text of the previous one: an if on the Flow, a log in
 // its Then (the palette of the selected node gives the slot) and a second one, a third log before the if, a loop
 // and two assignments in it, a try, a request in it and a block without property in its Catch (a try without Catch
@@ -288,6 +326,18 @@ var legacy = flowSource("Legacy", 2, "  return result\n");
 });
 var relabelled = drop("Labels", flowSource("Labels", 2, '  log({ message: "a" })\n  return result\n'), entry("log").id, "nodes[0]", "after");
 check(relabelled.ok && relabelled.source.indexOf('  log({ message: "a" })\n  log2: ' + logLine + "\n  return result\n") >= 0, "v2 second log is written as before: " + brief(relabelled));
+// The return { … } of a v2 text keeps the block where it was: after the fields of the object, before the return.
+var legacyObject = sourceOf("LegacyObject", 2, 'inputs: { on: { type: "boolean" } }',
+	'  if({ condition: input.on, $$then: function () {\n    return { on: true, n: 0 }\n  } })\n  set({ path: "local.n", value: 2 })\n  return { on: false, n: local.n }\n');
+var legacyEnd = "  local.n = 2\n  result.on = false\n  result.n = local.n\n  " + logLine + "\n  return result\n}\n";
+var legacyAppended = mutate("LegacyObject", legacyObject, { op: "append", path: "nodes", value: entry("log").insert });
+check(legacyAppended.ok && legacyAppended.sourceEdit === "whole" && /sourceVersion: 2/.test(legacyAppended.source) && legacyAppended.source.indexOf(legacyEnd) >= 0,
+	"v2 log appended to a Flow that returns an object is written as before: " + brief(legacyAppended));
+var legacyDropped = drop("LegacyObject", legacyObject, entry("log").id, "nodes");
+check(legacyDropped.ok && legacyDropped.source === legacyAppended.source && legacyDropped.selectionMutationPath === "nodes[4]", "v2 log dropped on a Flow that returns an object is written as before: " + brief(legacyDropped));
+var legacyThen = mutate("LegacyObject", legacyObject, { op: "append", path: "nodes[0].then", value: entry("log").insert });
+check(legacyThen.ok && legacyThen.source.indexOf("  if (input.on) {\n    result.on = true\n    result.n = 0\n    " + logLine + "\n    return result\n  }\n") >= 0,
+	"v2 log appended in a Then that returns an object is written as before: " + brief(legacyThen));
 var legacyPaste = paste("LegacyPaste", flowSource("LegacyPaste", 2, '  log({ message: "a" })\n  return result\n'), "nodes[0]", "nodes");
 check(legacyPaste.ok && legacyPaste.source.indexOf('{\n  log({ message: "a" })\n  log2: log({ message: "a" })\n  return result\n}\n') >= 0, "v2 pasted log is written as before, before the return: " + brief(legacyPaste));
 check(mutate("LegacyHeader", sourceOf("LegacyHeader", 2, 'config: { rows: [] }', "  return result\n"), { op: "append", path: "flow.config.rows", value: { id: 2, block: "B", level: 2 } })

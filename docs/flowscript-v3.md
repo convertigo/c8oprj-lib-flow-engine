@@ -479,12 +479,17 @@ nodes thus keep the names the tree shows for them when a Flow is written again.
 a step deleted, moved, added or pasted) is written where the author wrote what changed, and every other character of
 the source stays: the expression of the property, in the names its author reads at that place (`orders.length * 1`
 for `${local.orders.length * 1}`); the comment lines and `// @disabled` above the statement; its label; the statement
-removed, added, or moved with its text. What has no place of its own (a property the call did not have, a field of a
-`return { … }` deleted, a name given to a `const` call, which is written as `$$id` since JavaScript has no label on a
-declaration) writes again the statement that holds it, with its author forms. When neither reads back as the mutated
-tree (the name of a local that the rest of the text reads, a declaration read further that is deleted), the whole
-source is rendered from the tree, as above. The answer of the mutation says which: `sourceEdit` is `local`,
-`statement` or `whole`.
+removed, added, or moved with its text. A step added without a place (appended, dropped or pasted on the Flow) is a
+new line before a final `return { … }`, which stays as written; an assignment of a result field added so is one more
+field of the object. The name of a `const` or a `let` is the name of its step: renamed, the declaration and each read
+of the local take the new name (`{ total }` becomes `{ total: start }`), and the tree shows the local under that name;
+when the new name is already in the text, the name is written as `$$id` on a call (JavaScript has no label on a
+declaration), or the source is rendered. What has no place of its own (a property the call did not have, a field of a
+`return { … }` deleted) writes again the statement that holds it, with its author forms. When neither reads back as
+the mutated tree (the name of a local that the rest of the text reads, a declaration read further that is deleted),
+the whole source is rendered from the tree, as above. The answer of the mutation says which: `sourceEdit` is `local`,
+`statement` or `whole`. No text written holds a label on a declaration, which the reader accepts and JavaScript does
+not.
 
 ## 15. Changes after the L6 bench (L0′, 18/11/2026)
 

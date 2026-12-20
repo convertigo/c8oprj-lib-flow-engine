@@ -6,6 +6,7 @@
 // the statement removed, added or moved), "statement" (the statement that holds the change, written again) or "whole"
 // (the whole source written from the tree, when neither reads back as the mutated tree).
 // Each case gives the lines that change, and the text obtained reads as the tree of the mutation applied to the tree.
+// Every text written is JavaScript, as acorn parses it (the reader accepts a label on a const, JavaScript does not).
 var engineDir = new java.io.File(arguments.length ? arguments[0] : "_flow").getCanonicalFile();
 var __flowEngineDir = String(engineDir.getAbsolutePath());
 var project = java.nio.file.Files.createTempDirectory("flow-v3-local-edit-").toFile();
@@ -17,7 +18,16 @@ function brief(value) { return String(JSON.stringify(value)).substring(0, 2500);
 
 try {
 	var engine = eval(String(files.readFileToString(new java.io.File(engineDir, "Engine.js"), "UTF-8")));
-	function api(name, request) { return JSON.parse(String(engine[name](JSON.stringify(request)))); }
+	load(new java.io.File(engineDir.getParentFile(), "tests/support/javascript-parser.js"));
+	var javascript = javascriptParser();
+	function api(name, request) {
+		var out = JSON.parse(String(engine[name](JSON.stringify(request))));
+		if (out.ok && typeof out.source === "string" && /^(applyMutation|authoringMutate)$/.test(name)) {
+			var error = javascript.error(out.source);
+			check(error === null, "the text written is JavaScript (" + error + "):\n" + out.source);
+		}
+		return out;
+	}
 
 	// The lines that differ between two texts, each with its line end: the lines taken away, the lines put in their place.
 	function changed(before, after) {
@@ -108,9 +118,9 @@ try {
 	var ran = api("flowCodeRun", { name: "Replay", code: counted, input: { minTotal: 100 }, includeTrace: false });
 	check(ran.ok && ran.result.count === 1 && ran.result.orders.length === 1, "the edited Flow runs: " + brief(ran));
 
-	// A block of the palette. Before a step, it is a new line. Dropped on the Flow, it goes before its return, after the
-	// result fields: the statement of the return is written again, as an object while it holds only result fields, and
-	// as result fields and a return when it holds another step.
+	// A block of the palette. Before a step, it is a new line. Dropped on the Flow, it is a new line before the
+	// statement return { … }, which stays as its author wrote it; an assignment of a result field is one more field of
+	// the object returned, and the statement is written again.
 	var palette = api("authoringPalette", { target: "flow", name: "Replay", flowSource: replay });
 	function entry(block) {
 		var found = palette.items.filter(function (item) { return item.id === "flow.block." + block; })[0];
@@ -123,8 +133,8 @@ try {
 	}
 	dropped("a block dropped before a step", "http.get", "nodes[1]", "before", "local", [], ['  http.get({ allowFileUrl: false, url: "" })']);
 	dropped("an assignment dropped on the Flow", "set", "nodes", "inside", "statement", ["  return { orders, count: orders.length }"], ['  return { orders: orders, count: orders.length, value: "" }']);
-	dropped("a block dropped on the Flow", "log", "nodes", "inside", "statement", ["  return { orders, count: orders.length }"],
-		["  result.orders = orders", "  result.count = orders.length", '  log({ level: "info", logger: "context", message: "" })', "  return"]);
+	var logged = dropped("a block dropped on the Flow", "log", "nodes", "inside", "local", [], ['  log({ level: "info", logger: "context", message: "" })']);
+	check(logged === replay.replace("  return {", '  log({ level: "info", logger: "context", message: "" })\n  return {'), "the block is the line before the return:\n" + logged);
 
 	// A text cannot hold a result field assigned beside a returned object: with an assignment of a result field added
 	// among its steps, every return { … } of the Flow is written as result fields and a return, and nothing else is.
@@ -217,6 +227,32 @@ try {
 		var named = local("a step renamed", set("nodes[6].id", "bigOnes"), [IF], ["  bigOnes: if (total > 1000) {"]);
 		from(named, "a step renamed again", set("nodes[6].id", "huge"), "local", ["  bigOnes: if (total > 1000) {"], ["  huge: if (total > 1000) {"]);
 		local("an assignment renamed", set("nodes[4].nodes[0].id", "sum"), [ADD], ["    sum: total += order.amount"]);
+		// The name of a const or a let is the name of its local: renamed, its declaration and each read of it take the new
+		// name (a field written by its name alone keeps its key), and the tree shows the local under that name.
+		function declared(label, path, from, to, removed, added) {
+			var flow = author(), out = api("applyMutation", { target: "flow", name: flow.name, flowSource: flow.source, mutation: set(path, to) });
+			var result = written(label, flow.name, flow.source, out, "local", removed, added);
+			check(JSON.stringify(out.renamedNodes) === JSON.stringify([{ from: from, to: to }]), flow.name + ": " + label + " is reported: " + brief(out.renamedNodes));
+			var tree = read(flow.name, result);
+			check(node(flow.name, result, path.replace(/\.id$/, "")).name === to && !new RegExp("local\\." + from + "(?![\\w$])").test(tree) && tree.indexOf("local." + to) > 0,
+				flow.name + ": " + label + " is the local renamed in the tree:\n" + tree);
+			return result;
+		}
+		var started = declared("a let renamed", "nodes[3].id", "total", "start", ["  let total = 0", "", SUM, FOR, ADD, "  }", WHO, IF, LOG, "  }", RETURN],
+			["  let start = 0", "", SUM, FOR, "    start += order.amount", "  }", WHO, "  if (start > 1000) {", LOG, "  }", "  return { orders, count: orders.length, total: start }"]);
+		// the tree keeps the names of the steps of a Flow from one change to the next: a let may be shown under another
+		// name than its own, and renamed all the same
+		var shifted = author();
+		check(api("applyMutation", { target: "flow", name: shifted.name, flowSource: shifted.source, mutation: set("nodes[3].props.path", "local.sum") }).ok, shifted.name + ": a change before");
+		var shown3 = node(shifted.name, shifted.source, "nodes[3]").name;
+		var again = written("a let shown under another name, renamed", shifted.name, shifted.source,
+			api("applyMutation", { target: "flow", name: shifted.name, flowSource: shifted.source, mutation: set("nodes[3].id", "start") }), "local");
+		check(shown3 !== "total" && again === started.replace(/function \w+\(/, "function " + shifted.name + "("), shifted.name + ": the let shown as " + shown3 + " is renamed:\n" + again);
+		declared("a declared call renamed", "nodes[5].id", "who", "cleaned", [WHO, IF, LOG], ["  const cleaned = clean({ text: input.name });", IF, "    log({ message: `big ${cleaned}` })"]);
+		declared("a declared list renamed", "nodes[2].id", "orders", "paid",
+			["  const orders = page.body.filter(order => order.total >= input.minTotal)", "  let total = 0", "", SUM, FOR, ADD, "  }", WHO, IF, LOG, "  }", RETURN],
+			["  const paid = page.body.filter(order => order.total >= input.minTotal)", "  let total = 0", "", SUM, "  for (const order of paid) {", ADD, "  }", WHO, IF, LOG, "  }",
+				"  return { orders: paid, count: paid.length, total }"]);
 
 		// a step deleted, moved (up, down, into another step, out of it), added, pasted
 		local("a step deleted", { op: "delete", path: "nodes[6]" }, [IF, LOG, "  }"], []);
@@ -233,27 +269,68 @@ try {
 			transfer: { sourcePath: "nodes[6].then[0]", targetPath: "nodes[6]", position: "after", name: copied.name, traits: JSON.parse(copied.info).traits, value: JSON.parse(copied.definition) } });
 		written("a step pasted after another", name, orders, pasted, "local", [], ["  log({ message: `big ${who}` })"]);
 
+		// A step added without a place is the line before the statement return { … }, which stays as its author wrote it:
+		// dropped from the palette or pasted on the Flow, appended or inserted without an index by an agent. The tree is
+		// the one of the step inserted before the first field of the object.
+		function atTheEnd(label, request, value, line) {
+			var flow = author(), end = lineEnd(flow.source);
+			var out = api(request.mutations ? "applyMutation" : "authoringMutate", Object.assign({ target: "flow", name: flow.name, flowSource: flow.source, surface: "virtual" }, request));
+			var result = written(label, flow.name, flow.source, out, "local", [], [line]);
+			check(result === flow.source.replace(RETURN, line + end + "\n" + RETURN), flow.name + ": " + label + " is the line before the return:\n" + result);
+			// a pasted step takes a name of its own: its place is the one of its selection
+			if (!value) return out;
+			var inserted = api("applyMutation", { target: "flow", name: flow.name, definition: definitionOf(flow.name, flow.source), mutation: { op: "insert", path: "nodes", index: 7, value: value } });
+			check(inserted.ok && shown(inserted.children) === read(flow.name, result), flow.name + ": " + label + " reads as the step inserted before the first field: " + brief(inserted) + "\n" + result);
+			return out;
+		}
+		atTheEnd("a step appended", { mutations: [{ op: "append", path: "nodes", value: logged }] }, logged, "  log({ message: total })");
+		atTheEnd("a step inserted without an index", { mutations: [{ op: "insert", path: "nodes", value: logged }] }, logged, "  log({ message: total })");
+		var onFlow = atTheEnd("a block of the palette dropped on the Flow", { action: { id: entry("log").id, targetPath: "nodes", position: "inside" } }, entry("log").insert,
+			'  log({ level: "info", logger: "context", message: "" })');
+		check(onFlow.selectionMutationPath === "nodes[7]", name + ": the block dropped on the Flow is selected: " + onFlow.selectionMutationPath);
+		var onFlowPasted = atTheEnd("a step pasted on the Flow", { transfer: { sourcePath: "nodes[6].then[0]", targetPath: "nodes", name: copied.name, traits: JSON.parse(copied.info).traits, value: JSON.parse(copied.definition) } },
+			null, "  log({ message: `big ${who}` })");
+		check(onFlowPasted.selectionMutationPath === "nodes[7]", name + ": the step pasted on the Flow is selected: " + onFlowPasted.selectionMutationPath);
+		var two = author();
+		var both = written("two steps appended together", two.name, two.source, api("applyMutation", { target: "flow", name: two.name, flowSource: two.source,
+			mutations: [{ op: "append", path: "nodes", value: logged }, { op: "append", path: "nodes", value: { block: "log", props: { message: "end" } } }] }),
+			"local", [], ["  log({ message: total })", '  log({ message: "end" })']);
+		check(both === two.source.replace(RETURN, "  log({ message: total })" + lineEnd(text) + '\n  log({ message: "end" })' + lineEnd(text) + "\n" + RETURN), two.name + ": two steps appended are two lines before the return:\n" + both);
+
 		// What has no place of its own in the text: the statement that holds it is written again, and it alone.
 		statement("a property the call did not have", set("nodes[0].props.headers", { Accept: "application/json" }),
 			["  const page = http.get({ url: `${config.base}/orders` })"], ['  const page = http.get({ url: `${config.base}/orders`, headers: { Accept: "application/json" } })']);
 		statement("another value in place of a +=", set("nodes[4].nodes[0].props.value", "${current.amount}"), [ADD], ["    total = order.amount"]);
-		// JavaScript has no label on a const: the name of the step is an attribute of its call
-		statement("a declared call renamed", set("nodes[5].id", "cleaned"), [WHO], ['  const who = clean({ $$id: "cleaned", text: input.name })']);
+		// JavaScript has no label on a const: a name the text holds already is an attribute of its call
+		statement("a declared call renamed to a name of the text", set("nodes[5].id", "order"), [WHO], ['  const who = clean({ $$id: "order", text: input.name })']);
 		statement("a returned field deleted", { op: "delete", path: "nodes[8]" }, [RETURN], ["  return { orders: orders, total: total }"]);
+		// a result field added without a place is one more field of the object returned
+		statement("a result field appended", { op: "append", path: "nodes", value: { block: "set", props: { path: "result.who", value: "${local.who}" } } }, [RETURN],
+			["  return { orders: orders, count: orders.length, total: total, who: who }"]);
 		statement("a returned field made inactive", set("nodes[8].disabled", true), [RETURN], ["  result.orders = orders", "  // @disabled", "  result.count = orders.length", "  result.total = total", "  return"]);
 
 		// What the rest of the text reads under its name: the whole source is written from the tree, as before.
 		[
 			["the name of a local read further", set("nodes[3].props.path", "local.sum")],
 			["a declaration read further, deleted", { op: "delete", path: "nodes[5]" }],
-			["a let renamed", set("nodes[3].id", "start")]
+			["a let renamed to a name of the text", set("nodes[3].id", "order")]
 		].forEach(function (item) {
 			var whole = from(author(), item[0], item[1], "whole").source;
 			check(whole.indexOf("local.total = local.total + (current.amount)") < 0 && whole.indexOf("local.orders = ") > 0 && whole.indexOf(" clean") < 0, name + ": " + item[0] + " writes the tree:\n" + whole);
 		});
 	});
 
-	// 3. The places of the text are read for the edit only: the definition of a validation holds none.
+	// 3. A let renamed where the text reads it in every form: a condition, a template, a key of its name, a field written
+	// by its name alone, a nested object, a condition in an object. A key, a string and a comment keep the old name.
+	var tricky = 'const _flow = { sourceVersion: 3, inputs: { count: { type: "integer" } } }\n\nfunction Tricky({ input, config, result }) {\n' +
+		'  let n = input.count\n  const label = n > 1 ? `${n} items` : "one"\n  const pair = { n, other: { n: n }, m: n ? n : 0 }\n  // n is the count\n  return { n, label: "n", pair }\n}\n';
+	var everyForm = written("a let read in every form, renamed", "Tricky", tricky, api("applyMutation", { target: "flow", name: "Tricky", flowSource: tricky,
+		mutation: { op: "replace", path: "nodes[0].id", value: "total" } }), "local");
+	check(everyForm === tricky.replace("let n =", "let total =").replace("n > 1 ? `${n} items`", "total > 1 ? `${total} items`")
+		.replace("{ n, other: { n: n }, m: n ? n : 0 }", "{ n: total, other: { n: total }, m: total ? total : 0 }").replace("return { n,", "return { n: total,"),
+		"each read of the let takes its new name, and nothing else:\n" + everyForm);
+
+	// 4. The places of the text are read for the edit only: the definition of a validation holds none.
 	check(JSON.stringify(definitionOf("Replay", replay)).indexOf("__flowScriptAt") < 0, "the definition of a validation holds no place");
 
 	print("flowscript-v3-local-edit: " + checks + " checks passed");
