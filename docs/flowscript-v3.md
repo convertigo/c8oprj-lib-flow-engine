@@ -475,21 +475,23 @@ numbers they had. A hidden local also keeps the node that writes it: the guard d
 assignment to another hidden local, so `return items.filter(…)` stays a `list.filter` call once its local is named. The
 nodes thus keep the names the tree shows for them when a Flow is written again.
 
-**A tree mutation on a source written by hand.** A mutation of the tree (a property, a comment, "Is active", a name,
-a step deleted, moved, added or pasted) is written where the author wrote what changed, and every other character of
-the source stays: the expression of the property, in the names its author reads at that place (`orders.length * 1`
-for `${local.orders.length * 1}`); the comment lines and `// @disabled` above the statement; its label; the statement
-removed, added, or moved with its text. A step added without a place (appended, dropped or pasted on the Flow) is a
-new line before a final `return { … }`, which stays as written; an assignment of a result field added so is one more
-field of the object. The name of a `const` or a `let` is the name of its step: renamed, the declaration and each read
-of the local take the new name (`{ total }` becomes `{ total: start }`), and the tree shows the local under that name;
-when the new name is already in the text, the name is written as `$$id` on a call (JavaScript has no label on a
-declaration), or the source is rendered. What has no place of its own (a property the call did not have, a field of a
-`return { … }` deleted) writes again the statement that holds it, with its author forms. When neither reads back as
-the mutated tree (the name of a local that the rest of the text reads, a declaration read further that is deleted),
-the whole source is rendered from the tree, as above. The answer of the mutation says which: `sourceEdit` is `local`,
-`statement` or `whole`. No text written holds a label on a declaration, which the reader accepts and JavaScript does
-not.
+**A tree mutation on a source written by hand.** The writer first tries changing the authored text at the affected
+locations. A local property edit uses the names visible there, such as `orders.length * 1` for `${local.orders.length * 1}`.
+A step added without a place goes on a new line before a final `return { … }`. Standalone footer comments stay after
+the return and an inline line comment stays on its original line. A new plain result field can become another field
+of the returned object.
+
+A `const` or `let` rename changes the declaration and its reads only when the scanner can identify them and reading
+the edit back confirms the intended rename. For example, `{ total }` becomes `{ total: start }` when `total` is
+renamed to `start`. If a local rename cannot be proved, the renderer can keep the destination and write the new step
+name as `$$id` on a call or render the whole source from the tree.
+
+A change without its own location can require rewriting the containing statement. Interior comments in a statement
+or returned object are preserved by local splices. Rewriting the statement can discard those comments. The local
+writer's JavaScript guarantee assumes valid source without a label on a declaration. When the reader accepts a legacy
+label on a declaration, the whole renderer replaces the legacy form. The whole renderer also handles edits that
+cannot be read back as the intended tree. The mutation reports the chosen form in `sourceEdit` as `local`,
+`statement` or `whole`.
 
 ## 15. Changes after the L6 bench (L0′, 18/11/2026)
 

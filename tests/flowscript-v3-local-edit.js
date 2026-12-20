@@ -105,7 +105,7 @@ try {
 		return found;
 	}
 
-	// 1. The Flow of the report: the value of result.count, changed in the Properties panel.
+	// 1. The value of result.count changed in the Properties panel.
 	var replay = 'const _flow = { sourceVersion: 3, inputs: { minTotal: { type: "number", default: 0 }, limit: { type: "integer", default: 10 } } }\n\n' +
 		'function Replay({ input, config, result }) {\n' +
 		'  const all = [{ id: 1, customer: "Ada", total: 1200.5 }, { id: 2, customer: "Bob", total: 80 }]\n' +
