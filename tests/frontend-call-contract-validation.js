@@ -146,6 +146,16 @@ assertTrue(legacyContract && legacyContract.accessibility === "Private" && legac
 var referencedContract = requestableService.inputContract({ project: "Marketplace" }, "lib_Users.Me", lookup);
 assertTrue(referencedContract && referencedContract.accessibility === "Hidden" && referencedContract.target.project === "lib_Users",
 	"A Flow of a referenced project: " + JSON.stringify(referencedContract));
+// Who may call a target, asked alone (privateCallsOnly, the state of a builder): its variables are not read.
+var variablesRead = 0;
+catalogue["Marketplace.Replay"] = fakeRequestable("com.twinsoft.convertigo.beans.flow.Flow", "Marketplace", "Private", false, []);
+catalogue["Marketplace.Replay"].getVariables = catalogue["Marketplace.Replay"].getAllVariables = function () { variablesRead++; return []; };
+var whoMayCall = requestableService.inputContract({ project: "Marketplace", privateCallsOnly: true }, ".Replay", lookup);
+assertTrue(whoMayCall && whoMayCall.accessibility === "Private" && whoMayCall.target.qname === "Marketplace.Replay" &&
+	whoMayCall.target.name === "Replay" && !("schema" in whoMayCall) && variablesRead === 0,
+	"The private calls asked alone read no variable: " + JSON.stringify(whoMayCall) + " " + variablesRead);
+requestableService.inputContract({ project: "Marketplace" }, ".Replay", lookup);
+assertTrue(variablesRead > 0, "The contract asked whole still reads them");
 
 function callDocument(requestable, contract) {
 	return flowTreeService.embeddedFlowSvelteDocument("/smoke/+page.flow.svelte", [

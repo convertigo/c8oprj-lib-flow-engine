@@ -1038,56 +1038,71 @@
 		return file && String(file.getName()).endsWith(".flow.svelte");
 	}
 
+	// The document of a .flow.svelte model as its provider describes it. Read without its bindings, it is the one its
+	// cache holds: to be read only.
+	function frontendDescribedModel(request, file, source, settings) {
+		var documentRequest = {
+			sourceFile: String(file.getAbsolutePath()),
+			source: source,
+			projectDir: projectDir() ? String(projectDir().getAbsolutePath()) : "",
+			resourceRoot: settings && settings.resourceRoot || "",
+			engineSource: request && request.engineSource || "",
+			drafts: request && request.frontendSourceDrafts || {},
+			sourceRemovals: request && request.sourceRemovals || [],
+			property: request && request.property || "",
+			sourceId: request && request.sourceId || "",
+			bindingTargetPath: request && request.bindingTargetPath || "",
+			bindingTargetSource: request && request.bindingTargetSource || "",
+			sourceTree: request && request.sourceTree === true,
+			includeBindings: request && request.includeBindings !== false
+		};
+		performanceMark("frontend.model.documentRequest");
+		var described = describeFrontendDocument(documentRequest);
+		if (!described || !described.model) {
+			throw new Error("Frontend document service did not return a model for " + String(file.getAbsolutePath()));
+		}
+		return described;
+	}
+
+	// What the targets of the calls of a described model say now: their accessibility, their existence, their inputs.
+	// Each target is looked up once (contractOf), however many pages call it.
+	function frontendCallDiagnostics(described, request, file, contractOf) {
+		contractOf = contractOf || callContracts(request);
+		var diagnostics = [];
+		(described.tree && described.tree.children || []).forEach(function (root) {
+			flowSvelteCallContractDiagnostics(root, request, contractOf).forEach(function (diagnostic) {
+				diagnostics.push(diagnostic);
+			});
+		});
+		var reportedCalls = {};
+		diagnostics.forEach(function (diagnostic) {
+			if (diagnostic.code === "FRONTEND_CALLSEQUENCE_PRIVATE") {
+				reportedCalls[String(diagnostic.requestable)] = true;
+			}
+		});
+		return diagnostics.concat(frontendPrivateCallDiagnostics(described.model.backendCalls, request,
+			String(file.getAbsolutePath()), reportedCalls, contractOf));
+	}
+
 	function frontendModelDocument(request, file, settings) {
 		performanceMark("frontend.model.beforeSource");
 		var source = frontendModelSource(request, file);
 		performanceMark("frontend.model.source");
 		if (isFlowSvelteModel(file)) {
-			var documentRequest = {
-				sourceFile: String(file.getAbsolutePath()),
-				source: source,
-				projectDir: projectDir() ? String(projectDir().getAbsolutePath()) : "",
-				resourceRoot: settings && settings.resourceRoot || "",
-				engineSource: request && request.engineSource || "",
-				drafts: request && request.frontendSourceDrafts || {},
-				sourceRemovals: request && request.sourceRemovals || [],
-				property: request && request.property || "",
-				sourceId: request && request.sourceId || "",
-				bindingTargetPath: request && request.bindingTargetPath || "",
-				bindingTargetSource: request && request.bindingTargetSource || "",
-				sourceTree: request && request.sourceTree === true,
-				includeBindings: request && request.includeBindings !== false
-			};
-			performanceMark("frontend.model.documentRequest");
-			var described = describeFrontendDocument(documentRequest);
-			if (!described || !described.model) {
-				throw new Error("Frontend document service did not return a model for " + String(file.getAbsolutePath()));
-			}
-			// What the requestables declare now (the inputs of a Flow, the schema of its result) is told on this
-			// description only. Without binding sources the document is the one the caches keep: a diagnostic or a
-			// proposal written on it would outlive the header it was read from.
-			if (documentRequest.includeBindings === false) {
+			var described = frontendDescribedModel(request, file, source, settings);
+			// What the requestables say now (their accessibility, the inputs of a Flow, the schema of its result) is told
+			// on this description only. Without binding sources the document is the one the caches keep: it is copied
+			// first, or a diagnostic or a proposal written on it would outlive the header it was read from, and a call
+			// would stay private after its target is opened.
+			if (request && request.includeBindings === false) {
 				described = Object.assign({}, described, {
 					tree: JSON.parse(JSON.stringify(described.tree || {})),
 					diagnostics: (described.diagnostics || []).slice(0)
 				});
 			}
-			var contractDiagnostics = [];
-			(described.tree && described.tree.children || []).forEach(function (root) {
-				flowSvelteCallContractDiagnostics(root, request).forEach(function (diagnostic) {
-					contractDiagnostics.push(diagnostic);
-				});
-			});
-			var reportedCalls = {};
-			contractDiagnostics.forEach(function (diagnostic) {
-				if (diagnostic.code === "FRONTEND_CALLSEQUENCE_PRIVATE") {
-					reportedCalls[String(diagnostic.requestable)] = true;
-				}
-			});
-			contractDiagnostics = contractDiagnostics.concat(frontendPrivateCallDiagnostics(described.model.backendCalls, request,
-				String(file.getAbsolutePath()), reportedCalls));
-			described.diagnostics = mergeFrontendDiagnostics(described.diagnostics, contractDiagnostics);
-			return normalizeTree(described);
+			return normalizeTree(Object.assign({}, described, {
+				diagnostics: mergeFrontendDiagnostics(described.diagnostics, frontendCallDiagnostics(described, request, file))
+			}));
 		}
 		return {
 			model: normalizeTree(JSON.parse(source))
@@ -2352,19 +2367,39 @@
 		};
 	}
 
-	function flowSvelteCallContractDiagnostics(root, request) {
+	// The contract of the targets of one check, each looked up once: the pages of an application call the same few.
+	function callContracts(request) {
+		var known = {};
+		return function (requestable) {
+			var key = "=" + requestable;
+			if (!Object.prototype.hasOwnProperty.call(known, key)) {
+				known[key] = null;
+				try {
+					known[key] = requestableInputContract(requestable, request || {}) || null;
+				} catch (_unavailableContract) {
+				}
+			}
+			return known[key];
+		};
+	}
+
+	// A request with privateCallsOnly asks the private calls alone, as the state of a builder does: nothing else is
+	// computed on the described tree for it.
+	function flowSvelteCallContractDiagnostics(root, request, contractOf) {
+		contractOf = contractOf || callContracts(request);
+		var privateOnly = !!request && request.privateCallsOnly === true;
 		var diagnostics = [];
 		function visit(node) {
 			var kind = String(node && node.sourceKind || node && node.props && node.props.kind || "");
 			if (kind === "callSequence" && typeof node.props.requestable === "string" && node.props.requestable.trim()) {
 				var requestable = node.props.requestable.trim();
-				var contract = null;
-				try {
-					contract = requestableInputContract(requestable, request || {});
-				} catch (_unavailableContract) {
-				}
+				var contract = contractOf(requestable);
 				if (contract && String(contract.accessibility || "").toLowerCase() === "private") {
 					diagnostics.push(flowSvelteCallPrivateDiagnostic(node, requestable, contract));
+				}
+				if (privateOnly) {
+					(node.children || []).forEach(visit);
+					return;
 				}
 				if (!contract && flowSvelteCallTargetUnknown(requestable, request)) {
 					diagnostics.push(flowSvelteCallUnknownDiagnostic(node, requestable));
@@ -2399,7 +2434,8 @@
 	// The other calls of a front document (actions, data blocks, _meta.backendCalls) reach a private Flow the same way:
 	// a browser is refused, while the MCP and an administrator run it. A warning; a CallSequence already reported keeps
 	// its error alone. URL Mapper paths (/api/...) and FullSync (fs://) are out of scope.
-	function frontendPrivateCallDiagnostics(calls, request, sourcePath, reported) {
+	function frontendPrivateCallDiagnostics(calls, request, sourcePath, reported, contractOf) {
+		contractOf = contractOf || callContracts(request);
 		var diagnostics = [];
 		var seen = {};
 		(calls || []).forEach(function (call) {
@@ -2409,11 +2445,7 @@
 				return;
 			}
 			seen[requestable] = true;
-			var contract = null;
-			try {
-				contract = requestableInputContract(requestable, request || {});
-			} catch (_unavailableContract) {
-			}
+			var contract = contractOf(requestable);
 			if (!contract || String(contract.accessibility || "").toLowerCase() !== "private") {
 				return;
 			}
@@ -2437,11 +2469,67 @@
 		return diagnostics;
 	}
 
+	// The private requestables the application of a builder calls, as the check of its model says them
+	// (FRONTEND_CALLSEQUENCE_PRIVATE, FRONTEND_CALLS_PRIVATE_FLOW): one entry per target, with the sources whose
+	// CallSequence names it. The state of the builder gives them to the Studio, whose preview answers with the session
+	// of the Studio where a browser is refused. A target the check does not resolve (an unknown name, an expression,
+	// FullSync, a URL Mapper path) is not there. null while the model cannot be read. Only these calls are asked
+	// (privateCallsOnly): the described document is neither copied nor completed, and each target is looked up once.
+	function frontendPrivateCalls(request, settings) {
+		settings = settings || {};
+		request = Object.assign({}, request || {}, { includeBindings: false, privateCallsOnly: true });
+		var file = frontendModelFile(settings.modelPath);
+		if (!isFlowSvelteModel(file)) {
+			return null;
+		}
+		var described = frontendDescribedModel(request, file, frontendModelSource(request, file), settings);
+		if (!described.tree || !(described.tree.children || []).length) {
+			// a source that does not parse leaves the model without its tree: its calls are not known
+			return null;
+		}
+		var contractOf = callContracts(request);
+		var calls = [];
+		var byTarget = {};
+		frontendCallDiagnostics(described, request, file, contractOf).forEach(function (diagnostic) {
+			if (diagnostic.code !== "FRONTEND_CALLSEQUENCE_PRIVATE" && diagnostic.code !== "FRONTEND_CALLS_PRIVATE_FLOW") {
+				return;
+			}
+			// its names, as the tree of the Studio needs them to select it
+			var contract = contractOf(String(diagnostic.requestable));
+			var target = contract && contract.target || {};
+			var qname = String(target.qname || diagnostic.requestable);
+			var call = byTarget[qname];
+			if (!call) {
+				call = byTarget[qname] = { requestable: qname };
+				["project", "connector", "name"].forEach(function (key) {
+					if (target[key]) {
+						call[key] = String(target[key]);
+					}
+				});
+				call.sources = [];
+				calls.push(call);
+			}
+			// the warning of the other calls is said for the whole application, on its model
+			if (diagnostic.code === "FRONTEND_CALLSEQUENCE_PRIVATE" && diagnostic.sourcePath) {
+				var source = String(diagnostic.sourcePath);
+				source = projectDir() && resourceRelativePath(projectDir(), new File(source)) || source;
+				if (call.sources.indexOf(source) < 0) {
+					call.sources.push(source);
+				}
+			}
+		});
+		return calls;
+	}
+
 	function mergeFrontendDiagnostics(existing, additions) {
 		var out = (existing || []).slice(0);
 		(additions || []).forEach(function (diagnostic) {
+			// a path belongs to its source: two pages hold a node at the same path; and the calls told for the whole
+			// application have no path: each names its target
 			var duplicate = out.some(function (item) {
-				return item && diagnostic && item.code === diagnostic.code && item.path === diagnostic.path;
+				return item && diagnostic && item.code === diagnostic.code && item.path === diagnostic.path
+					&& String(item.sourcePath || "") === String(diagnostic.sourcePath || "")
+					&& String(item.requestable || "") === String(diagnostic.requestable || "");
 			});
 			if (!duplicate) {
 				out.push(diagnostic);
@@ -9145,6 +9233,7 @@
 			authoringMoveFromTreeRequest: authoringMoveFromTreeRequest,
 			authoringInsertTargetFromTreeRequest: authoringInsertTargetFromTreeRequest,
 			frontendPrivateCallDiagnostics: frontendPrivateCallDiagnostics,
+			frontendPrivateCalls: frontendPrivateCalls,
 			flowSvelteCallContractDiagnostics: flowSvelteCallContractDiagnostics,
 			authoringReplaceSelectionTargetFromTreeRequest: authoringReplaceSelectionTargetFromTreeRequest,
 			authoringProposedSubtreeFromTreeRequest: authoringProposedSubtreeFromTreeRequest,
@@ -9253,6 +9342,9 @@
 		},
 		frontendPrivateCallDiagnostics: function (calls, request, sourcePath, env) {
 			return create(env).frontendPrivateCallDiagnostics(calls, request, sourcePath, {});
+		},
+		frontendPrivateCalls: function (request, settings, env) {
+			return create(env).frontendPrivateCalls(request, settings);
 		},
 		frontendCallContractDiagnostics: function (root, request, env) {
 			return create(env).flowSvelteCallContractDiagnostics(root, request);

@@ -13978,6 +13978,19 @@
 		};
 	}
 
+	// The private requestables the application of a builder calls, with the sources that call them, as the check of its
+	// model says them from its sources, before any generation: declarations are read, nothing runs. null when the check
+	// cannot run, as on a model that does not parse: the menu still answers.
+	function frontendBuilderPrivateCalls(request, info) {
+		try {
+			return withProjectDir(request.projectDir, function () {
+				return flowTreeService().frontendPrivateCalls(request, info.settings, flowTreeServiceEnv());
+			});
+		} catch (unchecked) {
+			return null;
+		}
+	}
+
 	function frontendBuildOutputBuilt(projectRoot, buildOutput) {
 		if (!projectRoot) {
 			return false;
@@ -14030,6 +14043,9 @@
 		if (!targetId) {
 			return [];
 		}
+		// the menu of a builder tells the private calls of the applications: it is asked again each time, where the one of
+		// the engine may be kept with its sources; the one of a node below, asked at each selection, does not pay the check
+		var checked = target.kind === "frontendBuilder";
 		return frontendCatalogService().frontbuilderSettings(projectEngineDefinitionForRequest(request).config || {})
 			.map(function (info) {
 				var selected = Object.assign({}, request, {
@@ -14041,19 +14057,25 @@
 				var available = !!model && sourceView(selected).isFile(model);
 				var dev = frontendDevEntry(selected, info);
 				var built = frontendBuildOutputBuilt(frontendProjectRootFile(selected), (info.settings || {}).buildOutput);
+				var state = {
+					serving: !!dev,
+					built: built,
+					// the addresses to share (the QR code of the Studio): the development server through the gateway,
+					// and the production application; the Studio rebases their path on its own origin
+					url: dev && dev.status === "running" ? String(dev.url || "") : "",
+					productionUrl: built ? String(frontendBuiltUrl(selected) || "") : ""
+				};
+				// the preview of the Studio answers with the session of the Studio: it tells which calls a browser is refused
+				var privateCalls = checked && available ? frontendBuilderPrivateCalls(selected, info) : null;
+				if (privateCalls) {
+					state.privateCalls = privateCalls;
+				}
 				return {
 					id: info.name,
 					label: info.name,
 					target: targetId,
 					available: available,
-					state: {
-						serving: !!dev,
-						built: built,
-						// the addresses to share (the QR code of the Studio): the development server through the gateway,
-						// and the production application; the Studio rebases their path on its own origin
-						url: dev && dev.status === "running" ? String(dev.url || "") : "",
-						productionUrl: built ? String(frontendBuiltUrl(selected) || "") : ""
-					},
+					state: state,
 					commands: frontendBuilderCommands(info, available, dev)
 				};
 			});
