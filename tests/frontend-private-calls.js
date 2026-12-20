@@ -23,6 +23,8 @@ const env = {
 const calls = [
   { id: 'create', requestable: '.book_create' },
   { id: 'createAgain', requestable: '.book_create' },
+  // the same target with its project written
+  { id: 'createQualified', requestable: 'Books.book_create' },
   { id: 'list', requestable: 'Books.books_list' },
   { id: 'audit', requestable: 'Books.audit' },
   { id: 'sync', requestable: 'fs://books.view' },
@@ -38,10 +40,11 @@ assert.equal(found[0].sourcePath, page, 'Kept by the check of this page only');
 assert.match(found[0].message, /Books\.book_create, which is private: a browser is refused/);
 assert.match(found[0].hint, /accessibility: "public" \(listed\) or "hidden" \(not listed\)/);
 assert.ok(!lookups.includes('fs://books.view') && !lookups.includes('/api/books'), 'FullSync and URL Mapper calls are not looked up');
+assert.equal(lookups.filter((target) => /book_create$/.test(target)).length, 1, 'A target written two ways is looked up once: ' + lookups);
 
 // The page: a CallSequence already reported (FRONTEND_CALLSEQUENCE_PRIVATE, an error) keeps its diagnostic alone.
 const tree = fs.readFileSync(path.join(flowDir, 'modules/flow-tree-service.js'), 'utf8');
-assert.ok(/reportedCalls\[String\(diagnostic\.requestable\)\] = true/.test(tree) &&
+assert.ok(/reportedCalls\[callTargetKey\(diagnostic\.requestable, request\)\] = true/.test(tree) &&
   /frontendPrivateCallDiagnostics\(described\.model\.backendCalls, request,/.test(tree),
   'The page document adds the warning next to the CallSequence contract diagnostics');
 

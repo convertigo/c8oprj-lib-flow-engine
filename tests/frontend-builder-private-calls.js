@@ -119,10 +119,11 @@ try {
 		"Pages calling the same Flow, written .Replay and Shop.Replay: one entry");
 	assertTrue(/Shop\.Audit/.test(JSON.stringify(state.privateCalls)) && /Shop\.Purge/.test(JSON.stringify(state.privateCalls)),
 		"Two private targets of the calls told for the whole application are both named");
-	// one lookup per target as it is written, in a check of 23 pages and 51 calls
+	// one lookup per target, in a check of 23 pages and 51 calls: .Replay and Shop.Replay are one target
 	var written = {};
 	lookups.forEach(function (target) { written[target] = (written[target] || 0) + 1; });
-	assertTrue(Object.keys(written).every(function (target) { return written[target] === 1; }) && lookups.length <= 11,
+	assertTrue(Object.keys(written).every(function (target) { return written[target] === 1; }) && lookups.length <= 10 &&
+		(written[".Replay"] || 0) + (written["Shop.Replay"] || 0) === 1,
 		"Each target is looked up once in a check: " + JSON.stringify(written));
 	assertTrue(!/Listed|Open|Missing|target/.test(JSON.stringify(state.privateCalls)),
 		"A hidden or public target, an unknown name and a target read from a variable are not private calls");
