@@ -314,7 +314,7 @@
 		// entity: null when it is computed, "" for the one of another project
 		function owner(keys, role, name, project) {
 			var target = project && literal(project.value || project.kids);
-			return { keys: keys, role: role, named: true, entity: !project || target === "" ? name : target === null ? null : "" };
+			return { keys: keys, role: role, named: true, entity: !project || target === "" || target && target === request.project ? name : target === null ? null : "" };
 		}
 
 		// The object or the element that names the entity a place belongs to, with the keys that lead to the place

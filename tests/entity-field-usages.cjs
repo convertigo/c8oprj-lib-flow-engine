@@ -7,7 +7,7 @@ const entities = { Task: ["title", "due", "owner"], Report: ["task", "title", "p
 
 // the kinds found, in order, and the source written with the new name
 function read(text, field, entity = "Task", file = "_flow/flows/a.flow.js", data = false) {
-	const found = usages.analyze({ text, path: file, field, entity, name: "renamed", entities, data });
+	const found = usages.analyze({ project: "App", text, path: file, field, entity, name: "renamed", entities, data });
 	return { kinds: found.map((usage) => usage.kind), text: usages.rename(text, found), found };
 }
 function changed(text, expected, field, entity, file, data) {
@@ -81,6 +81,7 @@ changed('<EntityForm entity="Task">{#snippet field_due(f, value)}{value}{/snippe
 same('<EntityForm entity="Report">{#snippet field_title(f, value)}{value}{/snippet}</EntityForm>', "title", "Task", page);
 same('<EntityForm entity="Task">{page.field_due}</EntityForm>', "due", "Task", page);
 unsure('<EntityForm entity="Task" field_due={custom} />', "due", "Task", page);
+changed('<script>const sort = "due";</script><EntityTable entity="Task" targetProject="App" orderBy={sort} searchFields={["due"]} />', '<script>const sort = "renamed";</script><EntityTable entity="Task" targetProject="App" orderBy={sort} searchFields={["renamed"]} />', "due", "Task", page);
 same('<script>const sort = "due";</script><EntityTable entity="Task" targetProject="Remote" orderBy={sort} />', "due", "Task", page);
 changed('local.t = entity.read({ entity: "Task" })\nlocal.x = math.if(x) / local.t.values.due / 2', 'local.t = entity.read({ entity: "Task" })\nlocal.x = math.if(x) / local.t.values.renamed / 2', "due");
 unsure('<EntityTable entity={page.kind} columns={[{path:"due"}]} />', "due", "Task", page);

@@ -9101,7 +9101,7 @@
 				next.saved = next.savedAfter = file.isFile() ? String(FileUtils.readFileToString(file, "UTF-8")) : null;
 			}
 			function usages(text) {
-				return reader.analyze({ text: text, path: path, entity: entityName, field: field, name: name || field, entities: entities, data: data });
+				return reader.analyze({ text: text, path: path, project: String(projectDirFile().getName()), entity: entityName, field: field, name: name || field, entities: entities, data: data });
 			}
 			var effective = usages(next.draft !== null ? next.draft : next.savedAfter);
 			effective.forEach(function (usage) { out[usage.kind].push({ file: usage.file, line: usage.line, text: usage.text }); });
