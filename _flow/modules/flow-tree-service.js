@@ -304,12 +304,17 @@
 		var file = root && new File(root, entityModelRelativePath());
 		return file && file.isFile() ? file : null;
 	}
-	function readEntityModel(file) {
+	function readEntityModelDocument(file) {
 		if (file.length() > ENTITY_MODEL_MAX_BYTES) {
 			raise("ENTITY_MODEL_TOO_LARGE", entityModelRelativePath() + " is larger than " + ENTITY_MODEL_MAX_BYTES + " bytes: it is not read here.");
 		}
-		var model = parseYamlSource(String(FileUtils.readFileToString(file, "UTF-8")), "{}");
+		return parseYamlSource(String(FileUtils.readFileToString(file, "UTF-8")), "{}");
+	}
+	function entitiesOfModel(model) {
 		return model && model.entities && typeof model.entities === "object" && !Array.isArray(model.entities) ? model.entities : {};
+	}
+	function readEntityModel(file) {
+		return entitiesOfModel(readEntityModelDocument(file));
 	}
 
 	// Entity names are the keys of entities in the entity model
@@ -5070,42 +5075,185 @@
 		});
 	}
 
-	// The entities of the data model (_flow/data/model.yaml), read only: a human sees the model, its entities and their
-	// fields, in the tree; the model is changed as a source (model.yaml). A model that cannot be read says why.
-	function addEntities(out) {
+	// The entities of the data model (_flow/data/model.yaml): its entities, their fields and the values of a list, edited in
+	// the tree and in the properties (applyEntityModelMutation writes the model). What these properties do not show stays in
+	// the source of the model. A model that cannot be read says why, and what the entity library refuses is told on the
+	// entity or the field it names.
+	var ENTITY_FIELD_TYPES = ["string", "text", "enum", "int64", "decimal", "boolean", "date", "timestamp"];
+	var ENTITY_VALUE_TONES = ["neutral", "info", "success", "warning", "danger"];
+
+	function entityDefinitions(definitions) {
+		Object.keys(definitions).forEach(function (key) { definitions[key] = resolvedPropertyDefinition(definitions[key]); });
+		return definitions;
+	}
+
+	function entityNodeInfo(path, name, writable, more) {
+		return Object.assign({ sourceRelativePath: entityModelRelativePath(), sourceMutationPath: path, sourceWritable: writable,
+			readOnly: !writable, deletable: writable, renameValue: String(name), renameMutation: { op: "renameKey", path: path }, slots: {} }, more);
+	}
+
+	function entitySlot(path, label, trait, writable, descriptor) {
+		return { slots: { entries: { label: label, accepts: [trait], sourceMutationPath: path, sourceWritable: writable } },
+			creationDescriptors: [Object.assign({ traits: [trait], category: "Data model" }, descriptor)] };
+	}
+
+	function entityFieldProperties(field, entities, entityNames) {
+		var type = String(field.type || "string"), types = ENTITY_FIELD_TYPES.slice(), target = field.relation && entities[field.relation.entity];
+		if (types.indexOf(type) < 0) types.push(type);
+		var text = { kind: "text", type: "string" }, number = { kind: "literal", type: "number" }, flag = { kind: "boolean", type: "boolean", defaultValue: false };
+		var out = {
+			label: propertyDefinition("Label", "", "Name of the field shown on the pages.", text),
+			type: propertyDefinition("Type", "", "Type of the value: string (one line), text (several lines), enum (a list of values), int64 (integer), "
+				+ "decimal, boolean, date, timestamp.", Object.assign({ "enum": types }, text)),
+			"default": propertyDefinition("Default value", "", "Value of a new record when none is given, and of the existing records when the field is added.",
+				type === "enum" ? Object.assign({ "enum": [""].concat(entityFieldValues(field).map(function (item) { return item.value; })) }, text)
+					: type === "boolean" ? { kind: "literal" } : text),
+			nullable: propertyDefinition("Optional", "", "True: a record may leave this field empty.", flag),
+			readOnly: propertyDefinition("Read only", "", "True: the forms show the field and do not change it.", flag)
+		};
+		if (type === "string" || type === "text") out.maxLength = propertyDefinition("Maximum length", "", "Number of characters accepted.", number);
+		if (type === "decimal") {
+			out.precision = propertyDefinition("Digits", "", "Total number of digits.", number);
+			out.scale = propertyDefinition("Decimals", "", "Number of digits after the decimal separator.", number);
+			out.currency = propertyDefinition("Currency", "", "ISO code of the currency of an amount, as EUR.", text);
+		}
+		if (type === "date" || type === "timestamp") out.notFuture = propertyDefinition("Not in the future", "", "True: a date in the future is refused.", flag);
+		out.unique = propertyDefinition("Unique", "", "True: two records cannot have the same value.", flag);
+		out.relationEntity = propertyDefinition("Related entity", "", "The field holds the identity of a record of this entity.",
+			Object.assign({ "enum": entityNames }, text));
+		out.relationEntity.definitionPath = "relation.entity";
+		if (field.relation) {
+			out.relationLabel = propertyDefinition("Related label", "", "Field of the related entity shown instead of its identity.",
+				Object.assign({ "enum": Object.keys(target && target.fields || {}) }, text));
+			out.relationLabel.definitionPath = "relation.labelField";
+		}
+		return entityDefinitions(out);
+	}
+
+	function entityFieldValues(field) {
+		return (Array.isArray(field.values) ? field.values : []).map(function (item) {
+			return item && typeof item === "object" ? item : { value: String(item) };
+		});
+	}
+
+	// What the entity library says of the model, with the path of each problem; nothing when the project does not reference it
+	function entityModelDiagnostics(model, previousText) {
+		if (!env.flowLibrary) return [];
+		var libraries = {};
+		try {
+			["entity-store", "entity-model", "entity-traits", "entity-format", "entity-storage-changes"].forEach(function (name) {
+				libraries[name] = env.flowLibrary("lib_flow_entity." + name);
+			});
+		} catch (e) {
+			return [];
+		}
+		var store = libraries["entity-store"], root = String(projectDirFile());
+		var context = { lib: function (name) { return env.flowLibrary(name); }, parseYaml: function (text) { return parseYamlSource(text, "{}"); } };
+		try {
+			var out = libraries["entity-format"].diagnose(model, libraries["entity-traits"],
+				function (value) { return store.imports(context, root, value).entities; }, libraries["entity-model"].resolve,
+				store.read(store.file(root, "_flow/blocks/app/entityAccess.block.js")));
+			return out.length ? out : libraries["entity-storage-changes"].changes(context, store, libraries["entity-model"], root, previousText, model);
+		} catch (e) {
+			var refusal = e && e.entity;
+			if (!refusal) throw e;
+			return [{ code: refusal.code, message: refusal.message, path: "entities" }];
+		}
+	}
+
+	function addEntities(out, request) {
 		var file = entityModelFile();
 		if (!file) return;
-		var readOnly = compact({ readOnly: true, sourceWritable: false, deletable: false, sourceRelativePath: entityModelRelativePath() });
-		var entities;
+		var writable = !request || request.sourceWritable !== false && request.readOnly !== true && request.readOnlyReference !== true;
+		var model, entities, problems;
 		try {
-			entities = readEntityModel(file);
+			model = readEntityModelDocument(file);
+			entities = entitiesOfModel(model);
+			problems = entityModelDiagnostics(model, String(FileUtils.readFileToString(file, "UTF-8")));
 		} catch (e) {
 			var message = String(e && e.message || e);
-			out.push(virtualNode("entities", "error", "entities", "entities", "Entities: " + message.split(/\r?\n/)[0],
-				compact({ error: message }), readOnly, "mdi:alert-outline"));
+			out.push(virtualNode("entities", "error", "entities", "entities", "Entities: " + message.split(/\r?\n/)[0], compact({ error: message }),
+				compact({ readOnly: true, sourceWritable: false, deletable: false, sourceRelativePath: entityModelRelativePath() }), "mdi:alert-outline"));
 			return;
 		}
+		// a list of entities or of fields (the legacy form) has no key to edit by its name
+		var listed = !!(model && Array.isArray(model.entities));
+		if (listed) return;
 		var names = Object.keys(entities);
-		if (!names.length) return;
-		var folder = virtualNode("entities", "folder", "entities", "entities", "Entities", compact({ count: names.length }), readOnly,
-			"mdi:database-search-outline");
+		// each problem on the deepest node that holds it
+		function told(info, path, below) {
+			var own = problems.filter(function (problem) {
+				var at = String(problem.path || "entities");
+				return (at === path || at.indexOf(path + ".") === 0) && !below.some(function (child) { return at === child || at.indexOf(child + ".") === 0; });
+			});
+			if (own.length) info.diagnostics = own.map(function (problem) {
+				return { severity: "error", code: problem.code, message: problem.message, hint: problem.hint };
+			});
+			return info;
+		}
+		var entityNames = [""].concat(names);
+		function editable(name) { return /^[A-Za-z_][A-Za-z0-9_]*$/.test(name); }
+		var folderInfo = entityNodeInfo("entities", "entities", writable, entitySlot("entities", "Entities", "entity", writable, { id: "entity.create",
+			label: "Add entity", name: "Entity", kind: "entity", type: "entity", icon: "mdi:table",
+			value: { label: "Entity", display: { title: "name" }, fields: { name: { type: "string", maxLength: 120, label: "Name" } } },
+			description: "Adds an entity to the data model, with a first field. Its table is created at its first use." }));
+		folderInfo.deletable = false;
+		delete folderInfo.renameMutation;
+		var folder = virtualNodeFromPlain("entities", "folder", "entities", "entities", "Entities", { count: names.length },
+			told(folderInfo, "entities", names.map(function (name) { return "entities." + name; })), "mdi:database-search-outline");
 		names.forEach(function (name) {
 			var entity = entities[name] && typeof entities[name] === "object" ? entities[name] : {};
-			var path = "entities." + name;
-			var summary = name + (entity.label ? " (" + entity.label + ")" : "") + (entity["extends"] ? " extends " + entity["extends"] : "");
-			var entityNode = virtualNode("entity_" + name, "entity", name, path, summary, compact(entity), readOnly, "mdi:table");
+			var path = "entities." + name, entityWritable = writable && editable(name);
 			var fields = entity.fields && typeof entity.fields === "object" && !Array.isArray(entity.fields) ? entity.fields : {};
+			var fieldNames = Object.keys(fields), fieldPath = function (field) { return path + ".fields." + field; };
+			var summary = name + (entity.label ? " (" + entity.label + ")" : "") + (entity["extends"] ? " extends " + entity["extends"] : "");
+			var text = { kind: "text", type: "string" }, fieldChoice = Object.assign({ "enum": [""].concat(fieldNames) }, text);
+			var definitions = {
+				label: propertyDefinition("Label", "", "Name of the entity shown on the pages.", text),
+				title: propertyDefinition("Title field", "", "Field that names a record: links, choices and page titles show it.", fieldChoice),
+				subtitle: propertyDefinition("Subtitle field", "", "Field shown under the title of a record.", fieldChoice)
+			};
+			definitions.title.definitionPath = "display.title";
+			definitions.subtitle.definitionPath = "display.subtitle";
+			var entityInfo = entityNodeInfo(path, name, entityWritable, Object.assign({ traits: ["entity"],
+				propertyDefinitions: entityDefinitions(definitions), propertyOrder: ["label", "title", "subtitle"] },
+				entity["extends"] || Array.isArray(entity.fields) ? {} : entitySlot(path + ".fields", "Fields", "entity.field", entityWritable, { id: "entity.field.create",
+					label: "Add field", name: "field", kind: "entityField", type: "string", icon: "mdi:form-textbox",
+					value: { type: "string", maxLength: 200, nullable: true },
+					description: "Adds a field to this entity. Its name, label and type are set in its properties; its column is added at the next use." })));
+			var entityNode = virtualNodeFromPlain("entity_" + name, "entity", name, path, summary, entity,
+				told(entityInfo, path, fieldNames.map(fieldPath)), "mdi:table");
 			var usedIds = {};
-			Object.keys(fields).forEach(function (fieldName) {
-				var field = fields[fieldName];
-				var type = typeof field === "string" ? field : String(field && field.type || "");
+			fieldNames.forEach(function (fieldName) {
+				// "serial: string" is the short form of { type: "string" }
+				var field = fields[fieldName] && typeof fields[fieldName] === "object" ? fields[fieldName] : { type: String(fields[fieldName] || "") };
+				var type = String(field.type || ""), fieldWritable = entityWritable && editable(fieldName);
 				// a.b, a_b and a-b are three fields: their node ids stay distinct
 				var id = safeVirtualName("entityField", "field_" + fieldName), rank = 1;
 				while (usedIds[id + (rank > 1 ? "_" + rank : "")]) rank++;
 				id += rank > 1 ? "_" + rank : "";
 				usedIds[id] = true;
-				entityNode.children.push(virtualNode(id, "entityField", type || "field", path + ".fields." + fieldName,
-					fieldName + (type ? ": " + type : ""), compact(field), readOnly, "mdi:form-textbox"));
+				var properties = entityFieldProperties(field, entities, entityNames);
+				var valuesPath = fieldPath(fieldName) + ".values";
+				var fieldNode = virtualNodeFromPlain(id, "entityField", type || "field", fieldPath(fieldName),
+					fieldName + (type ? ": " + type : ""), field, told(entityNodeInfo(fieldPath(fieldName), fieldName, fieldWritable, Object.assign({
+						traits: ["entity.field"], propertyDefinitions: properties, propertyOrder: Object.keys(properties) },
+						type !== "enum" ? {} : entitySlot(valuesPath, "Values", "entity.value", fieldWritable, { id: "entity.value.create",
+							label: "Add value", name: "value", kind: "entityValue", type: "value", icon: "mdi:format-list-bulleted-type",
+							value: { value: "VALUE", label: "Value" }, description: "Adds a value to the list of this field." }))),
+						fieldPath(fieldName), []), "mdi:form-textbox");
+				entityNode.children.push(fieldNode);
+				if (type === "enum") entityFieldValues(field).forEach(function (item, index) {
+					var valueInfo = entityNodeInfo(valuesPath + "." + index, item.value, fieldWritable, { traits: ["entity.value"],
+						propertyDefinitions: entityDefinitions({
+							value: propertyDefinition("Value", "", "What is stored and compared.", text),
+							label: propertyDefinition("Label", "", "What the pages show.", text),
+							tone: propertyDefinition("Tone", "", "Colour of the value in the lists.", Object.assign({ "enum": [""].concat(ENTITY_VALUE_TONES) }, text))
+						}), propertyOrder: ["value", "label", "tone"] });
+					valueInfo.renameMutation = { op: "replace", path: valuesPath + "." + index + ".value" };
+					fieldNode.children.push(virtualNodeFromPlain("value_" + index, "entityValue", "value", valuesPath + "." + index,
+						String(item.value) + (item.label ? ": " + item.label : ""), item, valueInfo, "mdi:format-list-bulleted-type"));
+				});
 			});
 			folder.children.push(entityNode);
 		});
@@ -5479,7 +5627,7 @@
 				children.push(configCollection[0]);
 			}
 			if (wantsProjection("frontends")) addFrontendModels(children, engine.config, "frontends", request, blocks);
-			if (wantsProjection("entities")) addEntities(children);
+			if (wantsProjection("entities")) addEntities(children, request);
 			if (wantsProjection("fragments") && request.includeFlowCatalog !== false) {
 				addFragments(children, blocks);
 			}
@@ -5797,9 +5945,10 @@
 				if (!descriptorSlotMatch(definition, summary, target)) return;
 				var path = String(target.sourceMutationPath || "");
 				if (!path) return;
-				var collection = valueAt(engine, parseMutationPath(path));
-				if (collection != null && (typeof collection !== "object" || Array.isArray(collection))) return;
-				var name = nextVirtualChildName(collection, definition.name || "item");
+				var ofModel = /^entities(\.|$)/.test(path);
+				var collection = valueAt(ofModel ? readEntityModelDocument(entityModelFile()) : engine, parseMutationPath(path));
+				if (collection != null && (typeof collection !== "object" || Array.isArray(collection) && !ofModel)) return;
+				var name = Array.isArray(collection) ? String(collection.length) : nextVirtualChildName(collection, definition.name || "item");
 				var childPath = pointerPath(parseMutationPath(path).concat([name]));
 				var descriptor = Object.assign({}, definition, {
 					id: definition.id + "@" + target.id,
@@ -8706,6 +8855,7 @@
 		var target = String(request.target || "flow");
 		var mutations = request.mutations || (request.mutation ? [request.mutation] : []);
 		if (target === "flow") request = renamedInputReads(request, mutations);
+		if (target === "engine" && entityModelMutations(mutations)) return entityModelMutationRequest(request, blocks, mutations);
 		var definition = target === "engine"
 			? parseYamlSource(request.engineSource, "version: 1\n")
 			: request.definition !== undefined && request.definition !== null
@@ -8804,7 +8954,156 @@
 		return out;
 	}
 
-	// The Entities node of the engine tree shows _flow/data/model.yaml, read only: a mutation does not write it into
+	// Mutations of the entity model (_flow/data/model.yaml), which the Entities node of the engine tree shows: each targets one
+	// entity, one of its fields, or something they hold.
+	function entityModelMutations(mutations) {
+		var all = mutations.length > 0 && !!entityModelFile() && mutations.every(function (mutation) {
+			return mutation && /^(set|replace|merge|delete|remove|renameKey)$/.test(String(mutation.op || "replace"))
+				&& typeof mutation.path === "string" && /^(entities\.|\/entities\/)./.test(mutation.path);
+		});
+		return all;
+	}
+
+	// An object with one key renamed where it stands
+	function withRenamedKey(object, from, to) {
+		var out = {};
+		Object.keys(object).forEach(function (key) { out[key === from ? to : key] = object[key]; });
+		return out;
+	}
+
+	// The keys that name an entity or a field elsewhere in the model follow its new name
+	function renameInEntityModel(entities, entityName, fieldName, name) {
+		if (!fieldName) {
+			Object.keys(entities).forEach(function (other) {
+				var fields = entities[other] && entities[other].fields || {};
+				Object.keys(fields).forEach(function (key) {
+					var relation = fields[key] && fields[key].relation;
+					if (relation && relation.entity === entityName) relation.entity = name;
+				});
+			});
+			return;
+		}
+		var entity = entities[entityName];
+		if (Array.isArray(entity.identity)) entity.identity = entity.identity.map(function (key) { return key === fieldName ? name : key; });
+		// display, gateway.aggregate and the parameters of the traits name fields by their values, storage.columns by its keys
+		function followed(value) {
+			if (value === fieldName) return name;
+			if (value && typeof value === "object") Object.keys(value).forEach(function (key) { value[key] = followed(value[key]); });
+			return value;
+		}
+		["display", "gateway"].forEach(function (key) { followed(entity[key]); });
+		(Array.isArray(entity.traits) ? entity.traits : []).forEach(function (trait) { if (typeof trait === "object") followed(trait); });
+		if (entity.storage && entity.storage.columns && Object.prototype.hasOwnProperty.call(entity.storage.columns, fieldName)) {
+			entity.storage.columns = withRenamedKey(entity.storage.columns, fieldName, name);
+		}
+		Object.keys(entities).forEach(function (other) {
+			var fields = entities[other] && entities[other].fields || {};
+			Object.keys(fields).forEach(function (key) {
+				var relation = fields[key] && fields[key].relation;
+				if (!relation || relation.entity !== entityName) return;
+				if (relation.labelField === fieldName) relation.labelField = name;
+				if (relation.where && Object.prototype.hasOwnProperty.call(relation.where, fieldName)) relation.where = withRenamedKey(relation.where, fieldName, name);
+			});
+		});
+	}
+
+	function applyEntityModelMutation(model, mutation, blocks) {
+		var parts = parseMutationPath(mutation.path), op = String(mutation.op || "replace"), entities = model.entities;
+		if (parts[0] === "") parts = parts.slice(1);
+		var entity = entities && entities[parts[1]], field = parts[2] === "fields" && parts.length > 3 && entity && entity.fields ? entity.fields[parts[3]] : undefined;
+		if (parts.length > 2 && !entity) raise("INVALID_MUTATION_TARGET", "Unknown entity: " + parts[1]);
+		if (op === "renameKey") {
+			var name = String(mutation.value || "").trim();
+			var holder = parts.length === 2 ? entities : parts.length === 4 && parts[2] === "fields" ? entity.fields : null, from = parts[parts.length - 1];
+			if (!holder || !Object.prototype.hasOwnProperty.call(holder, from)) raise("INVALID_MUTATION_TARGET", "Rename requires an entity or a field.");
+			if (!/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(name) || name === "__proto__" || name === "constructor" || name === "prototype") {
+				raise("INVALID_MUTATION_NAME", "Use a name beginning with a letter or underscore, followed by letters, digits or underscores.");
+			}
+			if (name === from) return;
+			if (Object.prototype.hasOwnProperty.call(holder, name)) raise("MUTATION_NAME_CONFLICT", "An entry named " + name + " already exists.");
+			renameInEntityModel(entities, parts[1], parts[3], name);
+			if (parts.length === 2) model.entities = withRenamedKey(entities, from, name);
+			else entity.fields = withRenamedKey(entity.fields, from, name);
+			mutation.selectionMutationPath = parts.slice(0, -1).concat([name]).join(".");
+			return;
+		}
+		if (parts.length > 4 && typeof field === "string") field = entity.fields[parts[3]] = { type: field };
+		var last = parts[parts.length - 1], value = mutation.value;
+		// a value added to a list; an emptied property is removed from the model
+		if (field && parts[4] === "values" && parts.length === 6 && Array.isArray(field.values) && Number(last) === field.values.length && op === "replace") {
+			var known = entityFieldValues(field).map(function (item) { return String(item.value); }), added = normalizeTree(value), base = String(added.value), rank = 1;
+			while (known.indexOf(added.value) >= 0) added.value = base + "_" + (++rank);
+			field.values = field.values.concat([added]);
+			return;
+		}
+		if (field && parts[4] === "values" && parts.length > 6 && field.values && typeof field.values[parts[5]] === "string") {
+			// the short form of a value has no property of its own
+			field.values[parts[5]] = { value: field.values[parts[5]], label: field.values[parts[5]] };
+		}
+		var emptied = op === "replace" && parts.length > 4 && (value === null || value === undefined || value === "");
+		if (field && parts[4] === "relation" && parts[5] === "entity" && op === "replace") {
+			if (emptied) delete field.relation;
+			else if (!field.relation || field.relation.entity !== value) field.relation = { entity: value };
+			return;
+		}
+		if (field && parts.length === 5 && last === "type" && value !== field.type) {
+			// what belongs to the former type goes with it, and a list starts with one value
+			["maxLength", "precision", "scale", "currency", "values", "notFuture", "default"].forEach(function (key) { delete field[key]; });
+			if (value === "enum") field.values = [{ value: "VALUE", label: "Value" }];
+		}
+		if (field && parts.length === 7 && parts[4] === "values" && last === "value" && field["default"] === field.values[Number(parts[5])].value) field["default"] = value;
+		if (emptied && containerAt(model, parts, false) === undefined) return;
+		applyOneMutation(model, { op: emptied ? "delete" : op, path: parts.join("."), value: value }, blocks);
+		if (parts.length === 4 && op !== "replace" && !entity.fields[parts[3]]) {
+			Object.keys(entity.display || {}).forEach(function (key) { if (entity.display[key] === parts[3]) delete entity.display[key]; });
+		}
+	}
+
+	// The model is written at once, as the Code view of the Studio writes it: it has no working copy. What the entity
+	// library refuses is not written, and engine.yaml does not change.
+	function entityModelMutationRequest(request, blocks, mutations) {
+		// one change at a time on the server: each reads what the one before wrote
+		var lock = env.sharedLock ? env.sharedLock("entityModel:" + entityModelFile().getAbsolutePath()) : null;
+		if (lock) lock.lock();
+		try { return writeEntityModel(request, blocks, mutations); }
+		finally { if (lock) lock.unlock(); }
+	}
+
+	function writeEntityModel(request, blocks, mutations) {
+		var file = entityModelFile(), oldText = String(FileUtils.readFileToString(file, "UTF-8"));
+		var model = parseYamlSource(oldText, "{}"), before = entityModelDiagnostics(model, oldText).map(function (problem) { return problem.message; });
+		var selection = "";
+		mutations.forEach(function (mutation) {
+			mutation = Object.assign({}, mutation);
+			applyEntityModelMutation(model, mutation, blocks);
+			selection = /^(delete|remove)$/.test(String(mutation.op)) ? "" : mutation.selectionMutationPath || mutation.path;
+		});
+		var refused = entityModelDiagnostics(model, oldText).filter(function (problem) { return before.indexOf(problem.message) < 0; });
+		if (refused.length) raise(refused[0].code, refused[0].message, refused[0].path, refused[0].hint);
+		var edited = engineSourceFor(oldText, model), text = edited.source;
+		if (edited.sourceEdit === "rewritten") {
+			if (/^\s*\{/.test(oldText)) text = JSON.stringify(model, null, 2) + "\n";
+			else if (/(?:^|\s)#/.test(oldText)) raise("ENTITY_MODEL_NOT_EDITABLE", "This change would write the whole model again and lose its comments.",
+				null, "Change it in the Code view of " + entityModelRelativePath() + ".");
+		}
+		if (request.dryRun !== true && text !== oldText) FileUtils.writeStringToFile(file, text, "UTF-8");
+		var described = request.includeTree === false ? {} : describeTreeRequest({ target: "engine", projectionPaths: ["entities"],
+			definition: parseYamlSource(request.engineSource, "version: 1\n") }, blocks);
+		return {
+			ok: true,
+			target: "engine",
+			path: entityModelRelativePath(),
+			sourceFile: String(file.getAbsolutePath()),
+			source: request.engineSource === undefined || request.engineSource === null ? undefined : String(request.engineSource),
+			changed: text !== oldText,
+			written: request.dryRun !== true && text !== oldText,
+			selectionMutationPath: selection,
+			selectionVirtualPath: parseMutationPath(selection).filter(Boolean).join("."),
+			children: described.children || []
+		};
+	}
+
+	// Any other mutation that touches entities is refused: it is not written into
 	// engine.yaml, whatever the form of its path (dotted, pointer, list, brackets), in a batch or at the root
 	function refuseEntityModelMutation(mutation) {
 		if (!mutation || typeof mutation !== "object") return;
@@ -8821,7 +9120,7 @@
 			return parts[0] === "entities" || mutation.op === "renameKey" && parts.length === 1 && String(mutation.value) === "entities";
 		});
 		if (touches) {
-			raise("ENTITY_MODEL_READ_ONLY", "The entities shown by the engine tree are read from _flow/data/model.yaml: they are not edited here.",
+			raise("ENTITY_MODEL_READ_ONLY", "The entities shown by the engine tree are read from _flow/data/model.yaml: change one entity or one field at a time, by its path (entities.<entity>.fields.<field>).",
 				null, "Change the entity model in _flow/data/model.yaml.");
 		}
 		if (Object.prototype.toString.call(mutation.mutations) === "[object Array]") mutation.mutations.forEach(refuseEntityModelMutation);
@@ -8870,6 +9169,8 @@
 			raise("PROJECT_RESOURCES_UNAVAILABLE", "Project Flow resources are unavailable.",
 				null, "Run through a Flow requestable or set __flowProjectDir in standalone tests.");
 		}
+		var specs = mutations.map(engineMutationSpec);
+		if (specs.every(Boolean) && entityModelMutations(specs)) return entityModelMutationRequest(request, blocks, specs);
 		var file = new File(base, env.sourcePaths.path("engine.yaml"));
 		var fallback = "version: 1\nengineQName: lib_flow_engine.Engine\nbindings: {}\nconfig: {}\n";
 		var oldSource = request.engineSource !== undefined && request.engineSource !== null && String(request.engineSource).trim()

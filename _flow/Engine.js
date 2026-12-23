@@ -6866,6 +6866,8 @@
 			debugSourceInfo: debugSourceInfo,
 			debugSourceTarget: function(info,path,node){return loadEngineModule("debug-source-identities.js").target(info.uri,info.revision,path,node,info.lines);},
 			yamlSourceEdit: function () { return loadEngineModule("yaml-source-edit.js"); },
+			flowLibrary: loadFlowLibrary,
+			sharedLock: sharedLock,
 			nativeFlowMetadata: nativeFlowMetadata,
 			// The inputs of a Flow edited from its tree: the types its header accepts, the conversion of a default value,
 			// and the header entry written alone in the FlowScript.

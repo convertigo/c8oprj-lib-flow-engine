@@ -1,5 +1,5 @@
-// The tree of a project shows its data model read only: an Entities node from _flow/data/model.yaml, an entity per
-// entry, a field per field with its type (audit 11/12, A.5). A project without model has no such node.
+// The tree of a project shows its data model: an Entities node from _flow/data/model.yaml, an entity per entry, a field per
+// field with its type, a value per value of a list. The tree and the properties edit the model, never engine.yaml.
 var engineDir = new java.io.File(arguments.length > 0 ? arguments[0] : "_flow").getAbsoluteFile();
 var __flowEngineDir = String(engineDir.getAbsolutePath());
 var __flowProjectDir = String(java.nio.file.Files.createTempDirectory("flow-tree-entities-").toAbsolutePath());
@@ -28,21 +28,85 @@ var tree = describe();
 var folder = find(tree, "entities");
 assertTrue(folder && folder.kind === "folder" && folder.children.length === 2, "the Entities node lists two entities: " + JSON.stringify(folder).substring(0, 400));
 var info = JSON.parse(folder.info || "{}");
-assertTrue(info.readOnly === true && info.sourceWritable === false && info.deletable === false, "read only: " + folder.info);
+assertTrue(info.sourceWritable === true && info.deletable === false && info.slots.entries.accepts[0] === "entity", "takes a new entity: " + folder.info);
 assertTrue(find(tree, "entities.User").summary === "User extends userManager.User", "an imported entity says what it extends");
 var equipment = find(tree, "entities.Equipment");
 assertTrue(equipment.summary === "Equipment (Equipments)" && equipment.children.length === 2, "an entity lists its fields: " + JSON.stringify(equipment).substring(0, 400));
 assertTrue(find(tree, "entities.Equipment.fields.label").summary === "label: string" && find(tree, "entities.Equipment.fields.serial").summary === "serial: string",
 	"a field says its type");
-var refused = JSON.parse(String(engine.applyMutation(JSON.stringify({ target: "engine", engineSource: "version: 1\n",
-	mutation: { op: "replace", path: "entities.Equipment.fields.serial", value: "number" } }))));
-assertTrue(refused.ok === false && refused.error && refused.error.code === "ENTITY_MODEL_READ_ONLY",
-	"an entity is not changed through engine.yaml: " + JSON.stringify(refused).substring(0, 400));
-var authored = JSON.parse(String(engine.authoringMutate(JSON.stringify({ surface: "virtual", includeTree: false, dryRun: true,
-	engineSource: "version: 1\n", mutation: { op: "replace", __engineMutationPath: "entities.Equipment.label", value: "People" } }))));
-assertTrue(authored.ok === false && authored.error && authored.error.code === "ENTITY_MODEL_READ_ONLY",
-	"nor through an authoring mutation: " + JSON.stringify(authored).substring(0, 400));
-[["entities", "Equipment"], ".entities.Equipment", "[entities].Equipment", "/entities/Equipment"].forEach(function (path) {
+function modelText() { return String(files.readFileToString(new java.io.File(__flowProjectDir, "_flow/data/model.yaml"), "UTF-8")); }
+function mutate(mutation, more) {
+	var request = { target: "engine", engineSource: "version: 1\n", projectionPaths: ["entities"], mutation: mutation };
+	Object.keys(more || {}).forEach(function (key) { request[key] = more[key]; });
+	return JSON.parse(String(engine.applyMutation(JSON.stringify(request))));
+}
+var original = modelText();
+var dry = mutate({ op: "replace", path: "entities.Equipment.label", value: "People" }, { dryRun: true });
+assertTrue(dry.ok === true && dry.changed === true && dry.written === false && modelText() === original, "a dry run writes nothing: " + JSON.stringify(dry).substring(0, 400));
+var labelled = mutate({ op: "replace", path: "entities.Equipment.label", value: "People" });
+assertTrue(labelled.ok === true && labelled.source === "version: 1\n" && modelText() === original.replace("label: Equipments", "label: \"People\""),
+	"one line of the model changes, not engine.yaml: " + JSON.stringify(labelled).substring(0, 400) + modelText());
+assertTrue(find({ children: labelled.children }, "entities.Equipment").summary === "Equipment (People)", "the answer holds the tree of the entities");
+assertTrue(mutate({ op: "replace", path: "entities.Equipment.fields.serial.label", value: "Serial number" }).ok === true, "the short form of a field takes a property");
+var field = find(describe(), "entities.Equipment.fields.serial"), fieldInfo = JSON.parse(field.info);
+assertTrue(JSON.parse(field.definition).type === "string" && JSON.parse(field.definition).label === "Serial number" && fieldInfo.propertyOrder.indexOf("maxLength") > 0,
+	"the properties of a field: " + field.info.substring(0, 400));
+mutate({ op: "replace", path: "entities.Equipment.fields.serial.type", value: "enum" });
+var added = mutate({ op: "replace", path: "/entities/Equipment/fields/serial/values/1", value: { value: "VALUE", label: "Value" } });
+assertTrue(added.ok === true && added.selectionVirtualPath === "entities.Equipment.fields.serial.values.1"
+	&& find({ children: added.children }, "entities.Equipment.fields.serial.values.1").summary === "VALUE_2: Value", "a value added: " + JSON.stringify(added).substring(0, 400));
+mutate({ op: "replace", path: "entities.Equipment.fields.serial.default", value: "VALUE" });
+mutate({ op: "replace", path: "entities.Equipment.fields.serial.values.0.value", value: "LOW" });
+assertTrue(JSON.parse(find(describe(), "entities.Equipment.fields.serial").definition)["default"] === "LOW", "the default follows its value");
+mutate({ op: "delete", path: "entities.Equipment.fields.serial.values.1" });
+assertTrue(find(describe(), "entities.Equipment.fields.serial").children.length === 1, "a value deleted");
+mutate({ op: "replace", path: "entities.Equipment.display.title", value: "serial" });
+var renamedField = mutate({ op: "renameKey", path: "entities.Equipment.fields.serial", value: "grade" });
+assertTrue(renamedField.ok === true && renamedField.selectionVirtualPath === "entities.Equipment.fields.grade" && /title: "?grade/.test(modelText()),
+	"a field renamed, with what names it: " + modelText());
+assertTrue(mutate({ op: "renameKey", path: "entities.Equipment.fields.grade", value: "label" }).error.code === "MUTATION_NAME_CONFLICT", "a taken name");
+mutate({ op: "replace", path: "entities.Equipment.fields.grade.default", value: "" });
+assertTrue(JSON.parse(find(describe(), "entities.Equipment.fields.grade").definition)["default"] === undefined, "an emptied property leaves the model");
+mutate({ op: "delete", path: "entities.Equipment.fields.grade" });
+assertTrue(!find(describe(), "entities.Equipment.fields.grade") && !/title:/.test(modelText()), "a field deleted, and the title that named it: " + modelText());
+var palette = JSON.parse(String(engine.authoringPalette(JSON.stringify({ surface: "virtual", target: "engine", engineSource: "version: 1\n", focusPath: "entities.Equipment" }))));
+var create = (palette.items || []).filter(function (item) { return String(item.authoringAction && item.authoringAction.id).indexOf("entity.field.create") === 0; })[0];
+assertTrue(!!create, "the palette offers a field: " + JSON.stringify(palette).substring(0, 600));
+var createdField = JSON.parse(String(engine.authoringMutate(JSON.stringify(Object.assign({ action: { id: create.authoringAction.id, targetPath: create.authoringAction.targetPath || "entities.Equipment", position: "inside" } },
+	{ surface: "virtual", write: false, persist: false, engineSource: "version: 1\n" })))));
+assertTrue(createdField.ok === true && !!find(describe(), "entities.Equipment.fields.field"), "a field created: " + JSON.stringify(createdField).substring(0, 400));
+files.writeStringToFile(new java.io.File(__flowProjectDir, "_flow/data/model.yaml"), JSON.stringify({ version: 2, entities: { Equipment: { fields: { serial: "string" } } } }, null, 2) + "\n", "UTF-8");
+mutate({ op: "replace", path: "entities.Equipment.fields.serial.label", value: "Serial" });
+assertTrue(modelText() === '{\n  "version": 2,\n  "entities": {\n    "Equipment": {\n      "fields": {\n        "serial": {"type":"string","label":"Serial"}\n      }\n    }\n  }\n}\n', "a model in JSON stays in JSON: " + modelText());
+// what a change does not touch keeps its text, in JSON and in YAML
+var modelFile = new java.io.File(__flowProjectDir, "_flow/data/model.yaml");
+var compactModel = ['{ "version": 2, "entities": {', '  "Item": {', '    "gateway": {"aggregate": ["state"]}, "storage": {"columns": {"state": "ST"}},',
+	'    "traits": [{"Owned": {"owner": "state"}}], "fields": {', '      "name": { "type": "string",  "maxLength": 80 },', '      "state": {"type": "enum", "values": ["OPEN", "DONE"], "default": "OPEN"}',
+	'    }', '  }', '} }'].join("\n");
+files.writeStringToFile(modelFile, compactModel, "UTF-8");
+mutate({ op: "renameKey", path: "entities.Item.fields.state", value: "step" });
+assertTrue(modelText() === compactModel.replace('["state"]', '["step"]').replace('{"state": "ST"}', '{"step": "ST"}').replace('"owner": "state"', '"owner": "step"').replace('"state": {"type"', '"step": {"type"'),
+	"a rename in a JSON model: " + modelText());
+mutate({ op: "replace", path: "entities.Item.fields.step.values.2", value: { value: "LATE", label: "Late" } });
+assertTrue(modelText().indexOf('"values": ["OPEN", "DONE", {"value":"LATE","label":"Late"}], "default"') > 0, "a value added beside short ones: " + modelText());
+mutate({ op: "delete", path: "entities.Item.fields.step.values.0" });
+mutate({ op: "replace", path: "entities.Item.fields.name.maxLength", value: 90 });
+mutate({ op: "replace", path: "entities.Item.fields.due", value: { type: "date" } });
+assertTrue(modelText().indexOf('"values": ["DONE", {"value":"LATE"') > 0 && modelText().indexOf('\n      "name": { "type": "string",  "maxLength": 90 },\n') > 0
+	&& modelText().indexOf('},\n      "due": {"type":"date"}\n    }\n  }\n} }') > 0, "values, a field and a property: " + modelText());
+mutate({ op: "delete", path: "entities.Item" });
+var none = find(describe(), "entities");
+assertTrue(none && none.children.length === 0 && JSON.parse(none.info).creationDescriptors.length === 1, "without an entity left, the node still takes one: " + JSON.stringify(none));
+var commented = ["entities:", "  Item: # stock", "    fields:", "      # the name", "      name: { type: string } # short", "      size:", "        type: int64 # grams", ""].join("\n");
+files.writeStringToFile(modelFile, commented, "UTF-8");
+mutate({ op: "renameKey", path: "entities.Item.fields.name", value: "title" });
+mutate({ op: "renameKey", path: "entities.Item.fields.size", value: "weight" });
+mutate({ op: "renameKey", path: "entities.Item", value: "Product" });
+assertTrue(modelText() === commented.replace("name: {", "title: {").replace("size:", "weight:").replace("Item:", "Product:"), "renames in a YAML model keep its comments: " + modelText());
+files.writeStringToFile(modelFile, "%YAML 1.1\n---\nentities:\n  Item:\n    fields:\n      name: string # kept\n", "UTF-8");
+var whole = mutate({ op: "replace", path: "entities.Item.label", value: "Items" });
+assertTrue(whole.ok === false && whole.error.code === "ENTITY_MODEL_NOT_EDITABLE" && /# kept/.test(modelText()), "comments are not lost: " + JSON.stringify(whole).substring(0, 300));
+[["entities", "Equipment"], ".entities.Equipment", "[entities].Equipment", "entities"].forEach(function (path) {
 	var other = JSON.parse(String(engine.applyMutation(JSON.stringify({ target: "engine", engineSource: "version: 1\n",
 		mutation: { op: "replace", path: path, value: {} } }))));
 	assertTrue(other.ok === false && other.error.code === "ENTITY_MODEL_READ_ONLY", "path " + JSON.stringify(path) + ": " + JSON.stringify(other).substring(0, 300));
