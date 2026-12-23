@@ -8,6 +8,10 @@
 	// the cookies of a Convertigo context (commons-httpclient 3, as its HTTP connectors): the class of the engine, which the
 	// field of the context has, never a copy of the libraries of a project
 	var HttpState = engineClass("org.apache.commons.httpclient.HttpState");
+	var HttpSession = engineClass("jakarta.servlet.http.HttpSession");
+	var HttpRequestWrapper = engineClass("com.twinsoft.convertigo.engine.util.HttpServletRequestTwsWrapper");
+	var checkSession = typeof HttpRequestWrapper === "function" && "throwIfSessionUnavailable" in HttpRequestWrapper
+		? HttpRequestWrapper.throwIfSessionUnavailable : null;
 
 	function create(env) {
 		env = env || {};
@@ -2491,6 +2495,12 @@
 				return notifySourceMutation(args);
 			};
 			function runChildSource(source, config, options) {
+				// the parent can have caught the failure of the session store: its request is refused, its child must not write
+				if (checkSession) {
+					var invocation = invocationContextOf(ctx);
+					var session = invocation && "httpSession" in invocation ? invocation.httpSession : null;
+					if (session instanceof HttpSession) checkSession(session);
+				}
 				return runFlowRequest(childRunRequest(ctx, {
 						project: options.project || currentProjectName(ctx.request),
 						flowSource: source,
