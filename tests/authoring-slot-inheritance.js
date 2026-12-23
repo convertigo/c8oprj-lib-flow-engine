@@ -242,4 +242,44 @@ var emptySlotResult = service.authoringMutateRequest({ target: "flow",
 }, emptySlotBlocks, pasteEnv);
 assertTrue(JSON.parse(emptySlotResult.source).nodes[0].children[0].id === "item",
 	"The declared array slot must allow inserting its first child without a pre-existing array");
+var page = node("page", { structure: explicit(["ui.block"], "frontAst.nodes"),
+	events: explicit(["ui.event"], "frontAst.events") });
+page.kind = "frontendPage";
+var structure = node("page.structure", { structure: page.info.slots.structure });
+structure.kind = "frontendStructure";
+var container = node("page.structure.frame", {
+	content: explicit(["ui.block"], "frontAst.nodes[0].slots.children"),
+	events: explicit(["ui.event"], "frontAst.nodes[0].slots.events")
+});
+container.info.traits = ["ui.block", "ui.container"];
+var leaf = node("page.structure.text", {});
+leaf.info.traits = ["ui.block"];
+page.children = [structure];
+var pageTree = { children: [page], descriptors: [
+	{ id: "select", traits: ["ui.block"], insert: { block: "select" } },
+	{ id: "mount", traits: ["ui.event"], insert: { block: "mount" } }
+] };
+function pagePalette(focus, children, studio) {
+	structure.children = children;
+	return service.authoringPaletteFromTreeRequest({ surface: "frontend", definition: {},
+		focusPath: focus.path, pagePaletteAddTarget: studio !== false }, {}, pageTree, env);
+}
+[page, structure].forEach(function (focus) {
+	var result = pagePalette(focus, [container]);
+	var select = result.items.filter(function (item) { return item.id === "select"; })[0];
+	assertTrue(result.addTargetPath === container.path && select.addTargetSlot.id === "content",
+		"The palette button must use the single container's declared content slot");
+	assertTrue(select.targetSlot.sourceMutationPath === "frontAst.nodes",
+		"The original item must keep its drop slot");
+	assertTrue(result.items.every(function (item) { return item.id === "select" || !item.addTargetSlot; }),
+		"Events must keep their usual target");
+});
+assertTrue(!pagePalette(page, []).addTargetPath && !pagePalette(page, [leaf]).addTargetPath,
+	"Without a container the palette must keep the page target");
+var secondContainer = clone(container);
+secondContainer.path += "2";
+assertTrue(!pagePalette(page, [container, secondContainer]).addTargetPath
+	&& !pagePalette(page, [container, leaf]).addTargetPath, "A sibling keeps insertion at page level");
+assertTrue(!pagePalette(container, [container]).addTargetPath, "An explicit component selection stays explicit");
+assertTrue(!pagePalette(page, [container], false).addTargetPath, "Other palette consumers keep their original response");
 print("authoring-slot-inheritance OK");

@@ -7205,6 +7205,37 @@
 		}
 	}
 
+	function setPagePaletteAddTarget(request, tree, descriptors, focusInfo, result) {
+		var focus = focusInfo.node;
+		var page = focus.kind === "frontendPage" ? focus : focusInfo.parent;
+		if (!page || page.kind !== "frontendPage") return;
+		var structures = (page.children || []).filter(function (child) { return child.kind === "frontendStructure"; });
+		if (structures.length !== 1 || focus !== page && focus !== structures[0]) return;
+		var structure = structures[0];
+		if ((structure.children || []).length !== 1) return;
+		var container = structure.children[0];
+		var summary = authoringNodeSummary(container, tree);
+		var content = authoringPaletteTargets(summary, "inside").filter(function (slot) {
+			return arrayContains(slot.accepts, "ui.block");
+		});
+		if (!summary.hasSlotContract || summary.traits.indexOf("ui.block") < 0 || content.length !== 1) return;
+		var nested = computeAuthoringPalette(request, tree, descriptors, { node: container, parent: structure });
+		var slots = Object.create(null);
+		nested.items.forEach(function (item) {
+			var slot = item.targetSlot;
+			if (slot && slot.id === content[0].id && slot.sourceMutationPath
+				&& slot.sourcePath === result.focus.sourcePath) slots[item.id] = slot;
+		});
+		result.items.forEach(function (item) {
+			if (item.insert && !item.authoringAction && !item.authoringMutation
+				&& !item.insert.__engineMutationPath && !item.insert.__frontendMutationPath
+				&& item.traits.indexOf("ui.block") >= 0 && slots[item.id]) {
+				item.addTargetSlot = slots[item.id];
+				result.addTargetPath = container.path;
+			}
+		});
+	}
+
 	function authoringPaletteFromTreeRequest(request, blocks, tree) {
 		request = request || {};
 		var engine = authoringEngineDefinition(request);
@@ -7252,6 +7283,9 @@
 			? request.definition || parseSource(sourceForFlowRequest(request, blocks)) : engine, focusInfo.node, tree));
 		request = Object.assign({}, request, {focusPath: focusInfo.node.path});
 		var result = computeAuthoringPalette(request, tree, descriptors, focusInfo);
+		if (request.pagePaletteAddTarget === true && String(request.position || "inside") === "inside") {
+			setPagePaletteAddTarget(request, tree, descriptors, focusInfo, result);
+		}
 		if (result.eligibleCount === 0 && focusInfo.parent) {
 			var cursor = focusInfo.parent;
 			var fallbackResult = null;
