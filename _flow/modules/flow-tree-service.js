@@ -869,7 +869,7 @@
 				addConfigFields(folder, value, fieldPath, writable);
 			} else {
 				parent.children.push(virtualNodeFromPlain(key, "field", "config", fieldPath,
-					key + ": " + String(value), value, configNodeInfo(key, value, fieldPath, writable), "mdi:variable"));
+					key + ": " + (Array.isArray(value) ? JSON.stringify(value) : String(value)), value, configNodeInfo(key, value, fieldPath, writable), "mdi:variable"));
 			}
 		});
 	}
@@ -8670,8 +8670,15 @@
 			return JSON.stringify(header);
 		}
 		var before = env.flowScriptHeader(code), after = env.flowScriptHeader(written);
-		return after && JSON.stringify(normalizeTree(after.inputs)) === JSON.stringify(normalizeTree(meta.inputs || {}))
-			&& others(after) === others(before) ? written : null;
+		if (!after || JSON.stringify(normalizeTree(after.inputs)) !== JSON.stringify(normalizeTree(meta.inputs || {}))
+				|| others(after) !== others(before)) return null;
+		// a renamed input is read under its new name
+		var renamed = {};
+		mutations.forEach(function (mutation) {
+			var name = mutation.op === "setInputProperty" && /^flow\.inputs\.([^.]+)\.name$/.exec(String(mutation.path));
+			if (name) renamed["input." + name[1]] = "input." + String(mutation.value).trim();
+		});
+		return Object.keys(renamed).length ? env.rewriteExpressionReferences(written, renamed) : written;
 	}
 
 	function applyMutationRequest(request, blocks) {
@@ -8735,6 +8742,8 @@
 		// of a property or of a statement ("local"), or the statement written again ("statement"); else the whole source
 		// is written from the definition ("whole").
 		var headerSource = target === "flow" && renderFlowScript ? flowInputsHeaderSource(request, definition, mutations, blocks) : null;
+		if (headerSource && mutations.some(function (mutation) { return /\.name$/.test(String(mutation.path)); }))
+			definition = canonicalFlowDefinition(parseSource(sourceForFlowRequest(Object.assign({}, request, { flowSource: headerSource }), blocks)));
 		var localEdit = !headerSource && written ? env.flowScriptLocalEdit(blocks, request.flowSource, written, definition) : null;
 		// a const or a let renamed with its reads: the local has the new name in the tree as in the text
 		if (localEdit && localEdit.definition) {
