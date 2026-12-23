@@ -6872,6 +6872,7 @@
 			flowInputTypes: function () { return nativePropertyContract().inputTypes.slice(); },
 			inputConversion: function () { return loadEngineModule("type-conversion.js"); },
 			isFlowScriptSource: isFlowScriptSource,
+			rewriteExpressionReferences: flowScriptParserService().rewriteExpressionReferences,
 			flowScriptHeader: function (code) { return parseFlowScriptTopLevelObjectFromCode(code, "flow"); },
 			flowScriptHeaderEntry: function (code, key, value) {
 				return flowScriptRendererService().flowScriptHeaderEntry(code, key, normalizeTree(value),
@@ -12163,9 +12164,12 @@
 			var pb = new Packages.java.lang.ProcessBuilder(javaStringList(args));
 			pb.redirectErrorStream(true);
 			var process = pb.start();
-			var output = frontendReadProcessOutput(process.getInputStream(), "Svelte dev state");
-			process.waitFor();
-			return String(output || "");
+			// the output is a few lines, kept in the pipe until read: lsof can hang on a machine, and the launch with it
+			if (!process.waitFor(5, Packages.java.util.concurrent.TimeUnit.SECONDS)) {
+				process.destroyForcibly();
+				return "";
+			}
+			return String(frontendReadProcessOutput(process.getInputStream(), "Svelte dev state") || "");
 		} catch (e) {
 			return "";
 		}
