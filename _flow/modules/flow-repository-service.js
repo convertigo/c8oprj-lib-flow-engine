@@ -59,12 +59,13 @@
 			}
 		}
 
-		function sourceFromFlowScript(blocks, name, code) {
+		function sourceFromFlowScript(blocks, name, code, allowMissingBlocks) {
 			code = normalizeFlowScriptFunctionSyntax(code);
-			var definition = parseFlowScript(blocks, code);
+			var definition = parseFlowScript(blocks, code, allowMissingBlocks ? {allowMissingBlocks: true} : undefined);
 			var diagnostics = validateFlowScriptDefinition(blocks, definition);
 			var errors = diagnostics.filter(function (diagnostic) {
-				return diagnostic.severity === "error";
+				return diagnostic.severity === "error" && !(allowMissingBlocks &&
+					(diagnostic.code === "UNKNOWN_BLOCK" || diagnostic.code === "BLOCK_DEPENDENCY_MISSING"));
 			});
 			if (errors.length) {
 				var error = new Error("Canonical FlowScript is invalid for Flow " + name + ".");
@@ -246,8 +247,8 @@
 	}
 
 	return {
-		sourceFromFlowScript: function (blocks, name, code, env) {
-			return create(env).sourceFromFlowScript(blocks, name, code);
+		sourceFromFlowScript: function (blocks, name, code, env, allowMissingBlocks) {
+			return create(env).sourceFromFlowScript(blocks, name, code, allowMissingBlocks);
 		},
 		getProjectFlow: function (name, blocks, request, env) {
 			if (!env) {

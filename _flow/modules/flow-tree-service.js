@@ -102,6 +102,7 @@
 		var canonicalFlowDefinition = env.canonicalFlowDefinition;
 		var parseSource = env.parseSource;
 		var sourceForFlowRequest = env.sourceForFlowRequest;
+		var sourceForFlowDescription = env.sourceForFlowDescription || sourceForFlowRequest;
 		var expandFlowDefinition = env.expandFlowDefinition;
 		var blocksWithFlowHelpers = env.blocksWithFlowHelpers;
 		var analyzeFlowDefinition = env.analyzeFlowDefinition;
@@ -4385,18 +4386,31 @@
 	}
 
 	function addNodeList(parent, nodes, path, blocks, analysisById, sourceInfo, sourceBasePath, parentSlot) {
+		var dependencyContext = { blocks: blocks };
 		(nodes || []).forEach(function (node, index) {
 			var id = String(node && (node.id || node.uid || node.name) || "node" + index);
 			var blockType = String(blockName(node) || "unknown");
 			var block = blocks && blocks[blockType];
-			var catalog = catalogWithHistory(blockDescriptor(block), blocks, blockType);
-			resolveBlockIcon(block, catalog);
+			var catalog;
+			if (block) {
+				catalog = catalogWithHistory(blockDescriptor(block), blocks, blockType);
+				resolveBlockIcon(block, catalog);
+			} else {
+				var properties = Object.create(null);
+				Object.keys(node.props || {}).forEach(function (name) { properties[name] = { label: name, readOnly: true }; });
+				catalog = { blockId: blockType, props: properties, slots: Object.keys(node).filter(function (key) {
+					return key.indexOf("__") !== 0 && Array.isArray(node[key]) && node[key].every(function (child) {
+						return child && !!blockName(child);
+					});
+				}) };
+			}
 			var nodeAnalysis = analysisById && analysisById[id];
 			var nodePath = path + "[" + index + "]";
 			var sourceNodePath = sourceBasePath ? sourceBasePath + "[" + index + "]" : "";
 			var shallow = {};
 			Object.keys(node || {}).forEach(function (key) {
-				if (key.indexOf("__") !== 0 && ["nodes", "do", "then", "else", "catch", "finally"].indexOf(key) === -1) {
+				if (key.indexOf("__") !== 0 && ["nodes", "do", "then", "else", "catch", "finally"].indexOf(key) === -1 &&
+						(block || catalog.slots.indexOf(key) === -1)) {
 					shallow[key] = node[key];
 				}
 				});
@@ -4423,8 +4437,17 @@
 					// Duplicate $$id: keep sibling QNames unique with the positional fallback.
 					nodeName = nodeName + "_" + index;
 				}
+				if (!block) nodeInformation.diagnostics = [env.unknownBlockDiagnostic(blockType)];
+				else if (catalog.requiresBlocks && env.validateBlockDependencies) {
+					try { env.validateBlockDependencies(dependencyContext, blockType, node); }
+					catch (error) {
+						if (error.code !== "BLOCK_DEPENDENCY_MISSING") throw error;
+						nodeInformation.diagnostics = [{severity: "error", code: error.code, message: error.message, hint: error.hint}];
+					}
+				}
 				var nodeObject = virtualNode(nodeName, "node", blockType, nodePath,
-					nodeSummary(block, catalog, node, id, blockType), compact(shallow), compact(nodeInformation));
+					block ? nodeSummary(block, catalog, node, id, blockType) : blockType, compact(shallow), compact(nodeInformation));
+				if (nodeInformation.diagnostics) nodeObject.diagnostics = nodeInformation.diagnostics;
 				parent.children.push(nodeObject);
 				if (node.__graphBlock && node.nodes) {
 					var graphSource = sourceDefinitionForFile(node.__graphBlock.file, "flow");
@@ -5637,7 +5660,7 @@
 			children.forEach(function (node) {
 				var told = node.kind === "node" && byPath[node.path];
 				if (told) {
-					node.diagnostics = told;
+					node.diagnostics = (node.diagnostics || []).concat(told);
 					var info = nodeJson(node, "info");
 					info.diagnostics = (info.diagnostics || []).concat(told);
 					node.info = compact(info);
@@ -5661,7 +5684,7 @@
 		if (target === "flow") {
 			var definition = request.definition !== undefined && request.definition !== null
 				? canonicalFlowDefinition(normalizeTree(request.definition))
-				: parseSource(sourceForFlowRequest(request, blocks));
+				: parseSource(sourceForFlowDescription(request, blocks));
 			var activeBlocks = blocksWithFlowHelpers ? blocksWithFlowHelpers(blocks, definition) : blocks;
 			var diagnostics = env.listPageDiagnostics ? env.listPageDiagnostics(definition, activeBlocks) : [];
 			definition = expandFlowDefinition(activeBlocks, definition);
@@ -5671,7 +5694,11 @@
 					allowRequestableSchema: false
 				});
 				analysisRequest.flowSource = sourceFromDefinition(definition);
-				analysisById = analysisByNodeId(analyzeFlowDefinition(activeBlocks, definition, analysisRequest));
+				try {
+					analysisById = analysisByNodeId(analyzeFlowDefinition(activeBlocks, definition, analysisRequest));
+				} catch (error) {
+					if (error.code !== "UNKNOWN_BLOCK" && error.code !== "BLOCK_DEPENDENCY_MISSING") throw error;
+				}
 			}
 			addContracts(children, definition.contracts, "contracts", writable);
 			addBindings(children, definition.bindings, "bindings", writable);
@@ -5698,7 +5725,7 @@
 			// Instances are edited in this Flow, not in the library defining their block.
 			// Block provenance remains available separately as blockSource/blockProvider.
 			addNodes(children, definition.nodes || [], "nodes", activeBlocks, analysisById, {
-				debugSource: env.debugSourceInfo ? env.debugSourceInfo(request, activeBlocks) : null,
+				debugSource: env.debugSourceInfo ? env.debugSourceInfo(request, activeBlocks, true) : null,
 				sourcePath: String(request.sourceFile || request.sourcePath || ""),
 				sourceWritable: writable, writable: writable,
 				readOnly: !writable, readOnlyReference: request.readOnlyReference === true

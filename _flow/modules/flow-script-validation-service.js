@@ -168,6 +168,11 @@
 		});
 	}
 
+	function unknownBlockDiagnostic(name) {
+		return { severity: "error", code: "UNKNOWN_BLOCK", message: "Unknown Flow block: " + name,
+			hint: "Check the block name or add the library that provides it." };
+	}
+
 	function validateDefinition(blocks, definition, env, target) {
 		var activeBlocks = env.blocksWithFlowHelpers ? env.blocksWithFlowHelpers(blocks, definition) : blocks;
 		var dependencyContext = {blocks: activeBlocks};
@@ -205,11 +210,8 @@
 						create.candidateTool = "flow-block-get";
 						create.candidateBlock = decision.bestBlock;
 					}
-					diagnostics.push({
-						severity: "error",
-						code: "UNKNOWN_BLOCK",
+					diagnostics.push(Object.assign(unknownBlockDiagnostic(name), {
 						line: line,
-						message: "Unknown Flow block: " + name,
 						candidates: candidates,
 						candidateDecision: decision,
 						next: preferExisting
@@ -226,7 +228,7 @@
 						hint: candidates.length
 							? "Use one candidate block only when it really matches the requested behavior; otherwise create " + name + " as a project-local mock and run flow-block-mock-list before claiming completion."
 							: "Use flow-block-mock to keep the parent Flow executable, then replace the mock with a real FlowScript implementation. Run flow-block-mock-list before claiming completion."
-					});
+					}));
 				} else {
 					var catalog = env.blockCatalog(block);
 					if (catalog.requiresBlocks && env.validateBlockDependencies) {
@@ -2009,6 +2011,7 @@
 		listPageDiagnostics: listPageDiagnostics,
 		listPageContract: listPageContract,
 		inputVariablesFromDefinition: inputVariablesFromDefinition,
+		unknownBlockDiagnostic: unknownBlockDiagnostic,
 		validateDefinition: validateDefinition,
 		analysisDiagnostics: analysisDiagnostics,
 		nullableValueDiagnostics: nullableValueDiagnostics,

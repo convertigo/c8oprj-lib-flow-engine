@@ -98,7 +98,7 @@
 	}
 
 
-	function debugSourceInfo(request, blocks) {
+	function debugSourceInfo(request, blocks, description) {
 		if (!blockDebugSignal) return null;
 		var name = String(request.flowName || request.name || String(request.flowQName || '').split('.').pop());
 		// Unnamed drafts have no persistent file target in this prototype.
@@ -109,7 +109,7 @@
 		var uri=debugSourceUrl(file), revision=sha256Hex(source);
 		var ids=loadEngineModule('debug-source-identities.js');
 		// Capture source lines before sourceFromFlowScript strips parser bookkeeping.
-		var original=ids.create(parseFlowScript(blocks || loadBlocks(),source),uri,revision), lines={};
+		var original=ids.create(parseFlowScript(blocks || loadBlocks(),source,{allowMissingBlocks:description}),uri,revision), lines={};
 		original.entries.forEach(function(entry){lines[entry.pointer]=entry.line;});
 		return {uri:uri,revision:revision,source:source,lines:lines};
 	}
@@ -3993,20 +3993,22 @@
 	}
 
 	// The Flow model of a FlowScript source, by content and catalog revision: its parse, check and YAML source
-	function sourceFromFlowScript(blocks, name, code) {
+	function sourceFromFlowScript(blocks, name, code, description) {
 		var catalog = catalogMemoRevision(blocks);
 		var text = String(code === undefined || code === null ? "" : code);
 		var compiled;
 		if (catalog === null) {
 			sourceMemoBypass("flow-source");
-			compiled = flowRepositoryService().sourceFromFlowScript(blocks, name, text, flowRepositoryEnv());
+			compiled = flowRepositoryService().sourceFromFlowScript(blocks, name, text, flowRepositoryEnv(), description);
 		} else {
-			compiled = sourceMemo("flow-source", String(projectDir() || "") + "\n" + String(name) + "\n" + sha256Hex(text) + "\n" + sha256Hex(catalog), "", function () {
-				return flowRepositoryService().sourceFromFlowScript(blocks, name, text, flowRepositoryEnv());
+			var key = String(projectDir() || "") + "\n" + String(name) + "\n" + sha256Hex(text) + "\n" + sha256Hex(catalog);
+			compiled = sourceMemo("flow-source", description ? key + "\ndescription" : key, "", function () {
+				return flowRepositoryService().sourceFromFlowScript(blocks, name, text, flowRepositoryEnv(), description);
 			});
 		}
 		// Content caches stay independent of an editor session. Apply session names to a fresh model afterwards.
-		implicitNameState(name,compiled.definition,false,true);
+		// The model recovered from a missing block names nothing for the session.
+		if (!description) implicitNameState(name,compiled.definition,false,true);
 		compiled.source = sourceFromDefinition(compiled.definition);
 		return compiled;
 	}
@@ -5895,6 +5897,26 @@
 		return flowSourceService().sourceForFlowRequest(args, blocks, flowSourceServiceEnv());
 	}
 
+	// Only read-only projections can recover a model from a missing block; a sound Flow keeps the ordinary path.
+	function sourceForFlowDescription(request, blocks) {
+		try {
+			return sourceForFlowRequest(request, blocks);
+		} catch (error) {
+			var name = request.name || request.flowName;
+			var code = String(request.flowSource || "");
+			if (name && !code.trim()) {
+				var saved = flowRepositoryService().readProjectFlowCode(name, request, flowRepositoryEnv());
+				code = saved ? saved.code : "";
+			}
+			if (!isFlowScriptSource(code)) throw error;
+			try {
+				return sourceFromFlowScript(blocks, name || "Flow", code, true).source;
+			} catch (ignored) {
+				throw error;
+			}
+		}
+	}
+
 	function outputSchemaForFlowSource(flowSource) {
 		return flowSourceService().outputSchemaForFlowSource(flowSource, flowSourceServiceEnv());
 	}
@@ -6883,6 +6905,11 @@
 
 	function flowTreeServiceEnv() {
 		return {
+			sourceForFlowDescription: sourceForFlowDescription,
+			validateBlockDependencies: validateBlockDependencies,
+			unknownBlockDiagnostic: function (name) {
+				return flowScriptValidationService().unknownBlockDiagnostic(name);
+			},
 			listPageDiagnostics: function (definition, blocks) {
 				return flowScriptValidationService().listPageDiagnostics(definition, blocks, listPageEnv());
 			},
@@ -7839,7 +7866,8 @@
 				sourceFileFingerprint,
 				sha256Hex(JSON.stringify(request.tagContext || {})),
 				sha256Hex(JSON.stringify(request.config || {})),
-				describeTreeChoicesStamp(request.target === "engine"),
+				// Without its source, a Flow is read from its file: described again when the file changes.
+				describeTreeChoicesStamp(request.target === "engine" || !request.flowSource),
 				// A page shows the schema of the result of the Flows it calls: learned since, it is described again.
 				request.target === "engine" ? String(generatedSchemaEpoch().get()) : "",
 				String(request.privateCallsOnly === true),

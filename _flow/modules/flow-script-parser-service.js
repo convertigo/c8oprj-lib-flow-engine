@@ -634,6 +634,7 @@
 	}
 
 	function create(env) {
+		var allowMissingBlocks = false;
 		function flowScriptDefaultLiteral(value) {
 			if (value === undefined) {
 				return "";
@@ -1821,7 +1822,7 @@
 		function normalizeNaturalFlowScriptProps(blocks, block, parsed, locals, lineNumber, imports) {
 			// Resolve namespace vocabulary before parsing its property expressions.
 			// Passive checks use this path too and must not run source corrections.
-			if (!blocks[block] && /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+$/.test(block) && !/^(input|local|current|result|request|config|trace)\./.test(block) && Object.keys(parsed.tokens || {}).some(function (key) { return containsNestedBlockCall(blocks, parsed.tokens[key]); })) unknownBlock(blocks, block, lineNumber, env);
+			if (!allowMissingBlocks && !blocks[block] && /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+$/.test(block) && !/^(input|local|current|result|request|config|trace)\./.test(block) && Object.keys(parsed.tokens || {}).some(function (key) { return containsNestedBlockCall(blocks, parsed.tokens[key]); })) unknownBlock(blocks, block, lineNumber, env);
 			var codec = env.sourceAttributeNameCodec();
 			var node = {};
 			var propertyTokens = Object.create(null);
@@ -1867,7 +1868,9 @@
 			var args = {};
 			Object.keys(tokens).forEach(function (key) {
 				var kind = flowScriptPropKind(blocks, block, key);
-				if (block === "list.map" && key === "select" && containsNestedBlockCall(blocks,tokens[key])) {
+				if (allowMissingBlocks && !blocks[block] && containsNestedBlockCall(blocks, tokens[key])) {
+					args[key] = tokens[key];
+				} else if (block === "list.map" && key === "select" && containsNestedBlockCall(blocks,tokens[key])) {
 					args[key] = inlineProjection(blocks,imports,tokens[key],locals,lineNumber);
 				} else if (kind === "expression") {
 					args[key] = flowScriptExpressionPropertyFromToken(tokens[key], locals, lineNumber);
@@ -2089,6 +2092,13 @@
 
 		function extractFlowScriptInlineSlots(blocks, imports, locals, block, parsed, lineNumber) {
 			var slotNames = flowScriptBlockSlotNames(blocks, block);
+			if (allowMissingBlocks && !blocks[block]) {
+				var codec = env.sourceAttributeNameCodec();
+				Object.keys(parsed.tokens || {}).forEach(function (key) {
+					var slot = codec.decode(key);
+					if (slot.namespace === "engine" && isFlowScriptFunctionLiteral(parsed.tokens[key])) slotNames.push(slot.name);
+				});
+			}
 			rejectFlowScriptFunctionProperties(block, slotNames, parsed.tokens, lineNumber);
 			rejectFlowScriptUnknownSlots(block, slotNames, parsed.tokens, lineNumber);
 			if (!slotNames.length) {
@@ -2853,7 +2863,8 @@
 			// result.x = block(...).y.z, as const x = block(...).y.z: the block runs into a local of its own, then y.z is
 			// read into the destination, in the order of the statement. A call of anything but a block stays an expression.
 			var callMember = parseNaturalFlowScriptCallMember(rhs);
-			if (callMember && blocks && blocks[resolveFlowScriptName(callMember.name, imports)]) {
+			var memberBlock = callMember && resolveFlowScriptName(callMember.name, imports);
+			if (callMember && blocks && (blocks[memberBlock] || allowMissingBlocks && memberBlock.indexOf(".") > 0 && !isFlowScriptExpressionCallName(memberBlock))) {
 				var base = env.safeIdentifier(scopePath.replace(/^(local|result|parent)\./, "").replace(/\W+/g, "_").replace(/_+$/, "") + "Source"), sourceName = base;
 				for (var n = 2; locals[sourceName] || expressionSource.indexOf(sourceName) >= 0; n++) sourceName = base + n;
 				locals[sourceName] = true;
@@ -3554,6 +3565,7 @@
 		}
 
 		function parseFlowScript(blocks, code, options) {
+			allowMissingBlocks = !!(options && options.allowMissingBlocks);
 			var submittedCode = String(code);
 			expressionSource = submittedCode; expressionSequence = 0;
 			code = env.normalizeFlowScriptFunctionSyntax(code);
@@ -3572,6 +3584,7 @@
 				}
 				// The reader asks the catalog for the kind of each property of a block and for its slots (an unknown block has none).
 				var reader = JSON.parse(String(Reader.read(submittedCode, function (name) {
+					if (allowMissingBlocks && !blocks[String(name)]) return "{}";
 					var descriptor = env.blockCatalog(blocks && blocks[String(name)]) || {};
 					var props = {};
 					Object.keys(descriptor.props || {}).forEach(function (key) {
