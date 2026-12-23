@@ -8670,26 +8670,37 @@
 			return JSON.stringify(header);
 		}
 		var before = env.flowScriptHeader(code), after = env.flowScriptHeader(written);
-		if (!after || JSON.stringify(normalizeTree(after.inputs)) !== JSON.stringify(normalizeTree(meta.inputs || {}))
-				|| others(after) !== others(before)) return null;
-		// a renamed input is read under its new name
-		var renamed = {};
+		return after && JSON.stringify(normalizeTree(after.inputs)) === JSON.stringify(normalizeTree(meta.inputs || {}))
+			&& others(after) === others(before) ? written : null;
+	}
+
+	// The code of a Flow whose inputs are renamed reads them under their new names, input.id as input["id"].
+	function renamedInputReads(request, mutations) {
+		var code = request.flowSource, renamed = {};
+		if (request.definition !== undefined && request.definition !== null || typeof code !== "string"
+				|| !env.isFlowScriptSource(code)) return request;
 		mutations.forEach(function (mutation) {
-			var name = mutation.op === "setInputProperty" && /^flow\.inputs\.([^.]+)\.name$/.exec(String(mutation.path));
+			var name = mutation && mutation.op === "setInputProperty" && /^flow\.inputs\.([^.]+)\.name$/.exec(String(mutation.path));
 			if (name) renamed["input." + name[1]] = "input." + String(mutation.value).trim();
 		});
-		return Object.keys(renamed).length ? env.rewriteExpressionReferences(written, renamed) : written;
+		if (!Object.keys(renamed).length) return request;
+		code = env.rewriteExpressionReferences(code, renamed).replace(/\binput\s*\[\s*(["'])([\w$]+)\1\s*\]/g, function (read, quote, name) {
+			var next = renamed["input." + name];
+			return next ? "input[" + quote + next.substring(6) + quote + "]" : read;
+		});
+		return Object.assign({}, request, { flowSource: code });
 	}
 
 	function applyMutationRequest(request, blocks) {
 		request = request || {};
 		var target = String(request.target || "flow");
+		var mutations = request.mutations || (request.mutation ? [request.mutation] : []);
+		if (target === "flow") request = renamedInputReads(request, mutations);
 		var definition = target === "engine"
 			? parseYamlSource(request.engineSource, "version: 1\n")
 			: request.definition !== undefined && request.definition !== null
 				? canonicalFlowDefinition(normalizeTree(request.definition))
 				: parseSource(sourceForFlowRequest(request, blocks));
-		var mutations = request.mutations || (request.mutation ? [request.mutation] : []);
 		if (mutations.length === 0) {
 			raise("MISSING_MUTATION", "Flow mutation request requires mutation or mutations.");
 		}
@@ -8742,8 +8753,6 @@
 		// of a property or of a statement ("local"), or the statement written again ("statement"); else the whole source
 		// is written from the definition ("whole").
 		var headerSource = target === "flow" && renderFlowScript ? flowInputsHeaderSource(request, definition, mutations, blocks) : null;
-		if (headerSource && mutations.some(function (mutation) { return /\.name$/.test(String(mutation.path)); }))
-			definition = canonicalFlowDefinition(parseSource(sourceForFlowRequest(Object.assign({}, request, { flowSource: headerSource }), blocks)));
 		var localEdit = !headerSource && written ? env.flowScriptLocalEdit(blocks, request.flowSource, written, definition) : null;
 		// a const or a let renamed with its reads: the local has the new name in the tree as in the text
 		if (localEdit && localEdit.definition) {

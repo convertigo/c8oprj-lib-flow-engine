@@ -123,9 +123,9 @@ same("the input renamed in the Properties stays the selection", renamed.selectio
 // the code of the Flow reads the input under its new name; a text and a member of the same name stay as they are
 var READS = 'const _flow = { sourceVersion: 3, inputs: { loanId: { type: "string" }, loan: { type: "string" } } }\n'
 	+ 'function Flow({ input, config, result }) {\n  const row = { loanId: input.loanId, loan: input.loan, text: "loanId" }\n'
-	+ '  if (!input.loanId) {\n    return { id: row.loanId }\n  }\n  return { id: input.loanId + "-" + row.loanId }\n}\n';
+	+ '  if (!input.loanId) {\n    return { id: row.loanId }\n  }\n  return { id: input["loanId"] + "-" + row.loanId }\n}\n';
 renamed = rename(READS, "loanId", "ref");
-written("an input the code reads", renamed, READS.replace("inputs: { loanId", "inputs: { ref").replace(/input\.loanId/g, "input.ref"));
+written("an input the code reads", renamed, READS.replace("inputs: { loanId", "inputs: { ref").replace(/input\.loanId/g, "input.ref").replace('input["loanId"]', 'input["ref"]'));
 check(JSON.stringify(renamed.children).indexOf("input.loanId") === -1, "the tree reads the input under its new name");
 var tagged = nodeAt('const _flow = { sourceVersion: 3, config: { roles: [{ name: "reader" }] } }\n' + BODY, "flow.config.roles");
 same("a list of the configuration is shown as it is written", tagged && tagged.summary, 'roles: [{"name":"reader"}]');
