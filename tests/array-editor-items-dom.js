@@ -375,4 +375,30 @@ const chips = editor => all(editor, '[data-add-field]').map(button => button.tex
   assert.deepEqual(JSON.parse(messages.at(-1).value).value, [{ path: 'id', label: 'Id' }, { path: 'total', label: 'Total' }]);
 }
 
+// --- the sections of a view: each holds a list of fields ----------------------------------------------------------
+{
+  const sections = { label: 'Sections', type: 'array', items: { type: 'object', properties: {
+    label: { label: 'Label' },
+    fields: { label: 'Fields', type: 'array', current: 'item', sourceProperty: 'entity', paths: [{ path: 'title' }, { path: 'state' }, { path: 'due' }] }
+  } } };
+  const { editor, last } = mount('flow-array-editor');
+  editor.setState({ value: JSON.stringify([{ label: 'Main', fields: ['title', { path: 'state', label: 'Step' }] }]), propertyDefinition: sections });
+  assert.deepEqual(chips(editor), [], 'a section is not made of one field');
+  assert.deepEqual(all(editor, '[data-remove-name]').map(button => button.textContent), ['title \u00d7', 'state \u00d7']);
+  assert.deepEqual([...one(editor, '[data-add-name]').options].map(option => option.value), ['', 'due'], 'the fields not listed yet');
+  choose(one(editor, '[data-add-name]'), 'due');
+  assert.deepEqual(last(), [{ label: 'Main', fields: ['title', { path: 'state', label: 'Step' }, 'due'] }]);
+  one(editor, '[data-remove-name="0"]').click();
+  assert.deepEqual(last(), [{ label: 'Main', fields: [{ path: 'state', label: 'Step' }, 'due'] }]);
+}
+
+// --- a field listed by two items is said, and kept ----------------------------------------------------------------
+{
+  const { editor } = mount('flow-array-editor');
+  editor.setState({ value: JSON.stringify([{ path: 'id' }, { path: 'total' }, { path: 'id' }]), propertyDefinition: columns(true) });
+  assert.match(one(editor, '[part=status]').textContent, /3 item\(s\)\. Listed twice: id\./);
+  one(editor, '[data-remove="2"]').click();
+  assert.equal(one(editor, '[part=status]').textContent, '2 item(s)');
+}
+
 console.log('array-editor-items-dom OK');

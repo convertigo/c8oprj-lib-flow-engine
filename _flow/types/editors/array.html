@@ -13,6 +13,9 @@
 		.field { display: grid; gap: 3px; }
 		.check { display: flex; gap: 6px; align-items: center; }
 		.kept { grid-column: 1 / -1; }
+		.names { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; min-width: 0; }
+		.names button { padding: 4px 6px; }
+		.names select { width: auto; max-width: 100%; }
 		input, select, textarea { box-sizing: border-box; width: 100%; border: 1px solid var(--flow-editor-border-strong); background: var(--flow-editor-input-bg); color: var(--flow-editor-text-strong); border-radius: 4px; padding: 6px; font: 12px ui-monospace, monospace; }
 		input[type=checkbox] { width: auto; }
 		input[readonly] { background: var(--flow-editor-surface); color: var(--flow-editor-readonly-text); cursor: default; }
@@ -128,11 +131,12 @@
 		// The field every item has that names a path of one item of a sibling property (kind "path", current
 		// "item", sourceProperty: the rows of a table): an item is made of each field of that source. Its
 		// host lists these paths when it knows them (paths). An optional field of this kind (the condition
-		// of a row action) only suggests them.
+		// of a row action) only suggests them. A field that holds a list of paths (the fields of a section)
+		// takes them one by one.
 		function itemPathField(fields) {
 			return Object.keys(fields).filter(function (name) {
 				var field = fields[name];
-				return field && field.optional !== true && field.current === "item" && !!field.sourceProperty;
+				return field && field.optional !== true && field.type !== "array" && field.current === "item" && !!field.sourceProperty;
 			})[0] || "";
 		}
 
@@ -211,6 +215,13 @@
 					return;
 				}
 				var index = Number(target.getAttribute("data-index"));
+				if (fields && target.matches("[data-add-name]")) {
+					if (!target.value) return;
+					var list = String(target.getAttribute("data-add-name"));
+					this._items[index][list] = (this._items[index][list] || []).concat([target.value]);
+					this.changed('[data-add-name][data-index="' + index + '"]');
+					return;
+				}
 				if (fields) {
 					this.editField(index, String(target.getAttribute("data-field")), target, fields);
 					return;
@@ -229,6 +240,13 @@
 					this._kept = null;
 					this._items.push(fields ? {} : "");
 					this.changed('[data-index="' + (this._items.length - 1) + '"]');
+					return;
+				}
+				var held = attribute("data-remove-name");
+				if (held !== null) {
+					var names = String(attribute("data-field"));
+					this._items[index][names] = this._items[index][names].filter(function (_name, at) { return at !== Number(held); });
+					this.changed('[data-add-name][data-index="' + index + '"]');
 					return;
 				}
 				var path = attribute("data-add-field");
@@ -462,7 +480,13 @@
 						+ ". It stays as it is until an item is added.", false);
 					return;
 				}
-				this.status(this.normalizedItems().length + " item(s)", false);
+				var fields = describedFields(this._state), pathName = fields ? itemPathField(fields) : "", seen = {}, twice = [];
+				this._items.forEach(function (item) {
+					var path = pathName && isRecord(item) && item[pathName] ? String(item[pathName]) : "";
+					if (path && seen[path] && twice.indexOf(path) < 0) twice.push(path);
+					seen[path] = true;
+				});
+				this.status(this.normalizedItems().length + " item(s)" + (twice.length ? ". Listed twice: " + twice.join(", ") + "." : ""), false);
 			}
 
 			// The control of one field of an item: a box for a boolean, a list for a closed choice (enum), else
@@ -488,6 +512,16 @@
 						+ choices.map(function (choice) {
 							return '<option value="' + esc(choice) + '"' + (choice === text ? " selected" : "") + '>' + esc(choice) + '</option>';
 						}).join("") + '</select>';
+				}
+				if (field.type === "array" && pathsOf(field).length && (value === undefined || Array.isArray(value))) {
+					var held = (value || []).map(function (entry) { return isRecord(entry) ? String(entry.path || entry.name || valueText(entry)) : String(entry); });
+					return '<span class="names">' + held.map(function (entry, at) {
+						return '<button type="button" class="secondary" data-remove-name="' + at + '"' + common.replace(/ aria-label="[^"]*"/, "")
+							+ ' title="Remove ' + esc(entry) + '">' + esc(entry) + ' &#215;</button>';
+					}).join("") + '<select data-add-name="' + esc(name) + '"' + common + '><option value="">Add a field&#8230;</option>'
+						+ pathsOf(field).filter(function (entry) { return held.indexOf(entry.path) < 0; }).map(function (entry) {
+							return '<option value="' + esc(entry.path) + '">' + esc(entry.path) + '</option>';
+						}).join("") + '</select></span>';
 				}
 				var listed = pathsOf(field).length || Array.isArray(field.suggestions);
 				return '<input' + common + (field.type === "number" ? ' type="number"' : "")
