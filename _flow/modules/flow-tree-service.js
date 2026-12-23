@@ -1197,6 +1197,13 @@
 		return source;
 	}
 
+	// How a project tree shows a category: under its project, with a label, an icon and whether it opens at first there.
+	// A node that holds such a category says it with "holds". Paths and parents do not change.
+	function displayed(node, display) {
+		node.info = compact(Object.assign(JSON.parse(node.info || "{}"), { display: display }));
+		return node;
+	}
+
 	function addFrontendModels(out, config, path, request, blocks) {
 		var builders = frontbuilderSettings(config);
 		var folder = virtualNode("frontends", "folder", "frontends", path,
@@ -1204,6 +1211,12 @@
 		out.push(folder);
 		builders.forEach(function (entry) {
 			addFrontendBuilder(folder, entry.name, entry.settings, path + "." + safeVirtualName("builder", entry.name), request, blocks);
+			var builder = folder.children[folder.children.length - 1];
+			builder.children.filter(function (node) { return node.kind === "frontendRoutes"; }).forEach(function (pages) {
+				displayed(pages, { under: "project", label: builders.length > 1 ? "Pages of " + entry.name : "Pages", icon: "mdi:routes", open: false });
+				displayed(builder, { holds: true });
+				displayed(folder, { holds: true });
+			});
 		});
 	}
 
@@ -5225,8 +5238,9 @@
 			problems = entityModelDiagnostics(model, String(FileUtils.readFileToString(file, "UTF-8")));
 		} catch (e) {
 			var message = String(e && e.message || e);
-			out.push(virtualNode("entities", "error", "entities", "entities", "Entities: " + message.split(/\r?\n/)[0], compact({ error: message }),
-				compact({ readOnly: true, sourceWritable: false, deletable: false, sourceRelativePath: entityModelRelativePath() }), "mdi:alert-outline"));
+			out.push(displayed(virtualNode("entities", "error", "entities", "entities", "Entities: " + message.split(/\r?\n/)[0], compact({ error: message }),
+				compact({ readOnly: true, sourceWritable: false, deletable: false, sourceRelativePath: entityModelRelativePath() }), "mdi:alert-outline"),
+				{ under: "project" }));
 			return;
 		}
 		// a list of entities or of fields (the legacy form) has no key to edit by its name
@@ -5252,6 +5266,7 @@
 			description: "Adds an entity to the data model, with a first field. Its table is created at its first use." }));
 		folderInfo.deletable = false;
 		delete folderInfo.renameMutation;
+		folderInfo.display = { under: "project", label: "Entities", icon: "mdi:database-search-outline", open: false, file: entityModelRelativePath() };
 		var folder = virtualNodeFromPlain("entities", "folder", "entities", "entities", "Entities", { count: names.length },
 			told(folderInfo, "entities", names.map(function (name) { return "entities." + name; })), "mdi:database-search-outline");
 		names.forEach(function (name) {
@@ -9079,7 +9094,7 @@
 		var all = mutations.length > 0 && !!entityModelFile() && mutations.every(function (mutation) {
 			return mutation && /^(set|replace|merge|delete|remove|renameKey)$/.test(String(mutation.op || "replace"))
 				&& typeof mutation.path === "string" && /^(entities\.|\/entities\/)./.test(mutation.path)
-				|| mutation && mutation.op === "restoreTexts" && mutation.path === "entities" && mutations.length === 1;
+				|| mutation && mutation.op === "restoreTexts" && mutations.length === 1;
 		});
 		return all;
 	}

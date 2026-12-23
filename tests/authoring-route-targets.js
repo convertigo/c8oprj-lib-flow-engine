@@ -40,6 +40,10 @@ function result(method, options) {return JSON.parse(engine[method](JSON.stringif
  var out=result('authoringMutate',args);assert(!out.ok && /^AUTHORING_/.test(out.error.code) && /items\[\]\.apply\.arguments/.test(out.error.hint),'bad command gets shape/target error: '+JSON.stringify(out));
 });
 var routes=find(tree(),function(node){return node.kind==='frontendRoutes';});
+var shown=JSON.parse(routes.info).display;
+assert(shown.under==='project' && shown.label==='Pages' && shown.icon && shown.open===false,'a project tree shows the pages under the project: '+routes.info);
+assert(JSON.parse(find(tree(),function(node){return node.path===routes.path.replace(/\.[^.]+$/,'');}).info).display.holds===true
+ && JSON.parse(find(tree(),function(node){return node.path==='frontends';}).info).display.holds===true,'the nodes above them tell they hold them');
 var palette=call('authoringPalette',{focusPath:routes.path,detail:'normal'});
 assert(!palette.items.some(function(item){return item.id==='frontbuilder.svelte.page';}),'root already has a page: never offer an impossible Page apply');
 assert(palette.items.some(function(item){return item.id==='frontbuilder.svelte.layout';}),'the unoccupied Layout remains available');

@@ -29,6 +29,8 @@ var folder = find(tree, "entities");
 assertTrue(folder && folder.kind === "folder" && folder.children.length === 2, "the Entities node lists two entities: " + JSON.stringify(folder).substring(0, 400));
 var info = JSON.parse(folder.info || "{}");
 assertTrue(info.sourceWritable === true && info.deletable === false && info.slots.entries.accepts[0] === "entity", "takes a new entity: " + folder.info);
+assertTrue(info.display.under === "project" && info.display.label === "Entities" && info.display.icon && info.display.open === false
+	&& info.display.file === "_flow/data/model.yaml", "a project tree shows the entities under the project: " + folder.info);
 assertTrue(find(tree, "entities.User").summary === "User extends userManager.User", "an imported entity says what it extends");
 var equipment = find(tree, "entities.Equipment");
 assertTrue(equipment.summary === "Equipment (Equipments)" && equipment.children.length === 2, "an entity lists its fields: " + JSON.stringify(equipment).substring(0, 400));
@@ -142,13 +144,13 @@ function former(texts) { return texts.map(function (text) { return { path: text.
 files.deleteQuietly(other);
 var saved = String(files.readFileToString(page, "UTF-8"));
 files.writeStringToFile(page, saved + "// edited\n", "UTF-8");
-assertTrue(mutate({ op: "restoreTexts", path: "entities", value: former(followed.writtenTexts) }).error.code === "ENTITY_MODEL_CHANGED"
+assertTrue(mutate({ op: "restoreTexts", value: former(followed.writtenTexts) }).error.code === "ENTITY_MODEL_CHANGED"
 	&& modelText() === followed.writtenTexts[1].after, "not over a change made elsewhere");
 files.writeStringToFile(page, saved, "UTF-8");
-var back = mutate({ op: "restoreTexts", path: "entities", value: former(followed.writtenTexts) });
+var back = mutate({ op: "restoreTexts", value: former(followed.writtenTexts) });
 assertTrue(back.ok === true && back.written === true && modelText() === commented && String(files.readFileToString(page, "UTF-8")) === listing,
 	"the former texts come back: " + JSON.stringify(back).substring(0, 300));
-assertTrue(mutate({ op: "restoreTexts", path: "entities", value: [{ path: "../x", value: "", expected: "" }] }).ok === false, "only files of the project");
+assertTrue(mutate({ op: "restoreTexts", value: [{ path: "../x", value: "", expected: "" }] }).ok === false, "only files of the project");
 files.deleteQuietly(page);
 files.writeStringToFile(modelFile, "%YAML 1.1\n---\nentities:\n  Item:\n    fields:\n      name: string # kept\n", "UTF-8");
 var whole = mutate({ op: "replace", path: "entities.Item.label", value: "Items" });
