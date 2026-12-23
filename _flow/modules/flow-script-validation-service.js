@@ -30,7 +30,7 @@
 
 	function unknownIdentifierHint(error, context) {
 		var match = /^Unknown expression identifier: ([A-Za-z_$][\w$]*)$/.exec(String(error && error.message || ""));
-		if (!match || !context) return error && error.hint;
+		if (!match || !context || match[1] === "new") return error && error.hint;
 		var name = match[1], available = [];
 		["input", "local", "config"].forEach(function (scope) {
 			if (Object.prototype.hasOwnProperty.call(context.known[scope], name)) available.push(scope + "." + name);

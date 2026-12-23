@@ -30,6 +30,9 @@ try {
 
   var unknown = failed([{ block: 'list.map', props: { items: 'title', select: 'current' }, out: 'result.titles' }]);
   assert(/quote/i.test(unknown.hint) && unknown.hint.indexOf('current.') === -1, JSON.stringify(unknown));
+  // the JavaScript way to read the current date
+  var date = failed([{ block: 'list.map', props: { items: 'new Date()', select: 'current' }, out: 'result.titles' }]);
+  assert(/local\.today = date\.today\(\{\}\)/.test(date.hint) && !/quote/i.test(date.hint), JSON.stringify(date));
   print('unknown expression runtime hint tests passed');
 } finally {
   files.deleteDirectory(project);

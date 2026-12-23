@@ -564,6 +564,10 @@
 		if (name === "index") {
 			return "No implicit index variable is available in list.map/list.filter expressions yet. Use list.take for top-N slicing, or create an explicit flow when you need counters.";
 		}
+		if (name === "new") {
+			return "An expression creates no object. For the current day, call a block on its own line before: " +
+				"local.today = date.today({}), a YYYY-MM-DD text, then read local.today here. date.now({}) gives the current time in milliseconds.";
+		}
 		if (name === "item") {
 			return "Quote literal text. Read an item through the scope available at this expression; an iteration exposes its item as current.";
 		}

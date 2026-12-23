@@ -167,6 +167,10 @@ try {
 	assert(!inCondition.ok && conditionDiagnostic && /date\.isValid is not an expression function\. A block runs as a statement/.test(conditionDiagnostic.hint) &&
 		conditionDiagnostic.hint.indexOf("local.value = date.isValid({ ... }) before the if") !== -1,
 		"A block in a condition is refused with the form to write: " + JSON.stringify(inCondition.error));
+	// The JavaScript date of a condition is refused with the block that gives the current date.
+	var newDate = api("flowCodeSet", { name: "Orders", draft: false, code: flow(['  if ("2026-10-31" > new Date().toISOString()) { return }', '  result.after = true']) });
+	var dateHints = JSON.stringify(newDate.error && newDate.error.details && newDate.error.details.diagnostics || newDate);
+	assert(!newDate.ok && dateHints.indexOf("local.today = date.today({})") !== -1, "new Date() names date.today: " + dateHints);
 	var lifted = run(flow([
 		'  local.valid = date.isValid({ $$id: "validDate", value: "2026-10-31" })',
 		'  if (!local.valid) { return }',

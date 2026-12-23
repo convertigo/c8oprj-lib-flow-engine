@@ -578,7 +578,7 @@
 		function contextualExpressionHint(error, scopes, itemExpression) {
 			if (!error || error.code !== "INVALID_EXPRESSION") return;
 			var match = /^Unknown expression identifier: ([A-Za-z_$][\w$]*)$/.exec(String(error.message || ""));
-			if (!match) return;
+			if (!match || match[1] === "new") return;
 			var name = match[1], available = [];
 			["input", "local", "config"].forEach(function (scope) {
 				try {
