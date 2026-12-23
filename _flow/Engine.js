@@ -6043,6 +6043,17 @@
 		return frontendCallResult(requestable, currentProjectName(request || {}) || projectNameForRoot(root), root);
 	}
 
+	function requestableFlowDiagnostics(target, request) {
+		var current = currentProjectName(request) || projectNameForRoot(projectDir());
+		// The tree fingerprint tracks saved Flow sources and requestable revisions of its own project.
+		if (!projectDir() || target.project !== current) return [];
+		var source = flowRepositoryService().readProjectFlowCode(target.name, {}, flowRepositoryEnv());
+		if (!source) return [];
+		var blocks = loadBlocks();
+		var definition = sourceFromFlowScript(blocks, target.name, source.code).definition;
+		return flowScriptValidationService().listPageDiagnostics(definition, blocksWithFlowHelpers(blocks, definition), listPageEnv());
+	}
+
 	function requestableOutputSchema(target) {
 		return requestableService().outputSchema(target, requestableServiceEnv());
 	}
@@ -6976,6 +6987,7 @@
 				requestableInputContract: requestableInputContract,
 				requestableTargetUnknown: requestableTargetUnknown,
 				requestableResultSchema: requestableResultSchema,
+				requestableFlowDiagnostics: requestableFlowDiagnostics,
 				frontendBlocksForSettings: frontendBlocksForSettings,
 				frontendCreateDescriptorsForSettings: frontendCreateDescriptorsForSettings,
 				frontendCreateDescriptorsForConfig: frontendCreateDescriptorsForConfig,
@@ -7830,6 +7842,7 @@
 				describeTreeChoicesStamp(request.target === "engine"),
 				// A page shows the schema of the result of the Flows it calls: learned since, it is described again.
 				request.target === "engine" ? String(generatedSchemaEpoch().get()) : "",
+				String(request.privateCallsOnly === true),
 				describeTreeSourceFingerprintInput(request)
 			].join("\n");
 	}

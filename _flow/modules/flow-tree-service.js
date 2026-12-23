@@ -2430,7 +2430,7 @@
 	// The schema of the result of a Flow (resultOf) too: it reads the whole code of the Flow.
 	function callContracts(request) {
 		var known = {};
-		var results = {};
+		var results = {}, notices = Object.create(null);
 		var project;
 		function targetKey(requestable) {
 			if (project === undefined) {
@@ -2462,6 +2462,14 @@
 				}
 			}
 			return results[key];
+		};
+		contractOf.diagnosticsOf = function (requestable, target) {
+			var key = target.qname || targetKey(requestable);
+			if (!Object.prototype.hasOwnProperty.call(notices, key)) {
+				try { notices[key] = env.requestableFlowDiagnostics ? env.requestableFlowDiagnostics(target, request || {}) : []; }
+				catch (_unreadableFlow) { notices[key] = []; }
+			}
+			return notices[key];
 		};
 		return contractOf;
 	}
@@ -2506,6 +2514,11 @@
 				}
 				if (flow) {
 					flowSvelteShowCallResultSchema(node, requestable, contractOf);
+					contractOf.diagnosticsOf(requestable, contract.target).forEach(function (item) {
+						diagnostics.push({ severity: "info", code: item.code, message: item.message,
+							hint: "In " + contract.target.name + ": " + item.hint, requestable: requestable,
+							path: node.sourceMutationPath, sourcePath: node.sourcePath, line: node.sourceLine, column: node.sourceColumn });
+					});
 				}
 			}
 			(node && node.children || []).forEach(visit);
@@ -2613,13 +2626,14 @@
 			var duplicate = out.some(function (item) {
 				return item && diagnostic && item.code === diagnostic.code && item.path === diagnostic.path
 					&& String(item.sourcePath || "") === String(diagnostic.sourcePath || "")
-					&& String(item.requestable || "") === String(diagnostic.requestable || "");
+					&& String(item.requestable || "") === String(diagnostic.requestable || "")
+					&& (diagnostic.severity !== "info" || item.message === diagnostic.message);
 			});
 			if (!duplicate) {
 				out.push(diagnostic);
 			}
 		});
-		return out;
+		return out.sort(function (a, b) { return Number(a && a.severity === "info") - Number(b && b.severity === "info"); });
 	}
 
 	function frontendNodeDiagnosticHint(diagnostic) {
@@ -2654,7 +2668,7 @@
 		(diagnostics || []).forEach(function (diagnostic) {
 			var severity = String(diagnostic && (diagnostic.severity || diagnostic.level) || "");
 			var sourcePath = String(diagnostic && diagnostic.sourcePath || "");
-			if (sourcePath && (severity === "error" || severity === "warning")) {
+			if (sourcePath && (severity === "error" || severity === "warning" || severity === "info")) {
 				var entry = { diagnostic: diagnostic, severity: severity, path: String(diagnostic.path || ""), node: null, named: 0 };
 				(bySource[sourcePath] = bySource[sourcePath] || []).push(entry);
 				entries.push(entry);
