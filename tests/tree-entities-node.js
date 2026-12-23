@@ -213,7 +213,7 @@ assertTrue(withPage.length === 3 && ofPage.length === 1 && ofPage[0].place === "
 assertTrue(mutate({ op: "addFieldLike", path: "entities.Item.fields.due", value: { like: "name", changes: [ofPage[0].id] } }).error.code === "INVALID_MUTATION"
 	&& String(files.readFileToString(formFile, "UTF-8")) === formText, "not the page without its Flow");
 var both = mutate({ op: "addFieldLike", path: "entities.Item.fields.due", value: { like: "name", changes: withPage.map(function (change) { return change.id; }) } });
-assertTrue(both.ok === true && both.writtenTexts.length === 2 && String(files.readFileToString(page, "UTF-8")) === added && /name="due" value=\{page\.due \|\| null\}/.test(String(files.readFileToString(formFile, "UTF-8"))),
+assertTrue(both.ok === true && both.writtenTexts.length === 2 && String(files.readFileToString(page, "UTF-8")) === added && /name="due" value="@page\.due"/.test(String(files.readFileToString(formFile, "UTF-8"))),
 	"the Flow and its page: " + JSON.stringify(both).substring(0, 500));
 assertTrue(mutate({ op: "restoreTexts", value: former(both.writtenTexts) }).written === true && String(files.readFileToString(formFile, "UTF-8")) === formText && String(files.readFileToString(page, "UTF-8")) === creating, "one undo gives both back");
 files.deleteQuietly(formFile);

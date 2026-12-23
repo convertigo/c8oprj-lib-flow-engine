@@ -116,8 +116,8 @@
 		}
 		function typeName(asked) {
 			if (asked === "any" || !request.type) return "any";
-			// the entities take and give exact numbers as texts
-			return request.type === "boolean" ? "boolean" : asked === "number" && request.type === "decimal" ? "number" : "string";
+			// the entities take and give exact numbers as texts; an input of type number does not say that a field was emptied
+			return request.type === "boolean" ? "boolean" : "string";
 		}
 		// an input or an output the header of the Flow declares, with its type and none of the rules of the other one
 		var declarations = Object.create(null);

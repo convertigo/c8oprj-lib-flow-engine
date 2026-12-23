@@ -51,13 +51,13 @@
 				if (node.open !== "expr") return;
 				var sign = text.charAt(node.s + 1), word = node.kids[0] && node.kids[0].v, last = open[open.length - 1], scope;
 				if (sign === "#") {
-					scope = { from: node.s, to: text.length, names: Object.create(null), part: ++count, test: word === "if" ? node.kids : [] };
+					scope = { from: node.s, to: text.length, names: Object.create(null), part: ++count, test: [word === "if" ? node.kids : []] };
 					var from = node.kids.filter(function (kid) { return kid.t === "id" && (word === "each" ? kid.v === "as" : word === "await" && /^(then|catch)$/.test(kid.v)); }).pop();
 					if (from || word === "snippet") named(scope, node.kids.slice(from ? from.index + 1 : 1));
 					scopes.push(scope);
 					open.push(scope);
 				} else if (sign === "/" && last) { last.to = node.e; open.pop(); }
-				else if (sign === ":" && last) { last.part = ++count; last.test = []; if (/^(then|catch)$/.test(word)) named(last, node.kids.slice(1)); }
+				else if (sign === ":" && last) { last.part = ++count; if (word === "else" && node.kids.length > 1) last.test = last.test.concat([node.kids]); if (/^(then|catch)$/.test(word)) named(last, node.kids.slice(1)); }
 				else if (sign === "@" && word === "const" && node.kids[1]) { scope = last || { from: node.s, to: text.length, names: Object.create(null) }; if (!last) scopes.push(scope); named(scope, [node.kids[1]]); return; }
 				else return;
 				part(node.e);
@@ -311,8 +311,6 @@
 			form.reason = form.reason || conditions(control);
 			return form;
 		}
-		// an empty field is no date nor number: nothing is sent
-		function sentCode(name) { return /^(date|timestamp|int64|decimal|enum)$/.test(request.type) ? "{" + name + " || null}" : quoted("@" + name); }
 		calls.forEach(function (call) {
 			var inputs = (flows[call.flow] || []).filter(function (known) { return known.kind === "input"; });
 			var sent = tags.filter(function (tag) { return tag.name === "Variable" && around(tag, function (item) { return item.name === "CallSequence"; }) === call.tag; });
@@ -329,7 +327,7 @@
 				var closed = !input.to ? input.reason || "The Flow does not take this field." : form.closed;
 				if (closed) { add("form", variable, [closed], null); return; }
 				add("form", variable, [form.reason, input.sure ? "" : "Its Flow is not sure either: " + input.reason],
-					form.lines.concat([after(variable, "<Variable name=\"" + input.to + "\" value=" + sentCode(form.to) + " />")]), (input.needs ? [input.needs] : []).concat(form.needs));
+					form.lines.concat([after(variable, "<Variable name=\"" + input.to + "\" value=" + quoted("@" + form.to) + " />")]), (input.needs ? [input.needs] : []).concat(form.needs));
 			});
 		});
 		Object.keys(forms).forEach(function (state) {
@@ -350,11 +348,12 @@
 				var holder = holderOf(node);
 				if (!holder || holder.open !== "attr" || !SHOWN.test(holder.name) || LOGIC.test(holder.el.name) ) return false;
 				// or only when it has a value
-				function waits(test) { return reads(test, to).length > 0; }
+				var shown = chain.slice(0, -1).concat([to]).join(".");
+				function waits(test) { return reads(test, to).some(function (read) { return chainAt(read).parts.join(".") === shown; }); }
 				var here = partOf(tag.s), there = partOf(holder.el.s), above = holder.el.el;
-				if (there.name.indexOf(here.name) !== 0 || !there.tests.slice(here.tests.length).every(waits)) return false;
-				while (above && above !== tag.el && (above.name === "Then" || above.name === "If" && waits(valueOf(attr(above, "test"))))) above = above.el;
-				return above === tag.el && chainAt(node).parts.join(".") === chain.slice(0, -1).concat([to]).join(".");
+				if (there.name.indexOf(here.name) !== 0 || !there.tests.slice(here.tests.length).every(function (tests) { return tests.every(waits); })) return false;
+				while (above && above !== tag.el && (/^(Then|Else)$/.test(above.name) || above.name === "If" && waits(valueOf(attr(above, "test"))))) above = above.el;
+				return above === tag.el && chainAt(node).parts.join(".") === shown;
 			});
 		}
 		// "Label: " + value, or the value alone, as the attribute has it: [before, after] with the new label, else null.
@@ -400,7 +399,7 @@
 			// the look of the text is kept, not a format made for the other value
 			var code = "<Text $$id=\"" + freshId(idLike(idOf(tag), "Text")) + "\"" + tag.attrs.filter(function (item) { return /^(variant|class|style|tone|align|locale)$/.test(item.name) && /^["']/.test(rawOf(item)); })
 				.map(function (item) { return " " + item.name + "=" + rawOf(item); }).join("");
-			code += " text=" + parts[0] + raw.substring(start, node.s - holder.s) + match.to + parts[1] + " />";
+			code += " text=" + parts[0] + raw.substring(start, node.s - holder.s) + match.to + parts[1] + ({ date: " format=\"date\"", timestamp: " format=\"datetime\"" }[request.type] || "") + " />";
 			add("text", tag, [match.reason, conditions(tag)], [after(tag, code)], match.needs);
 		});
 

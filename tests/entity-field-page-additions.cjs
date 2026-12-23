@@ -29,7 +29,7 @@ const made = written(form);
 assert.deepEqual(brief(made.found), ["form 13"]);
 assert.deepEqual(made.found.changes[0].needs, ["save"]);
 assert.deepEqual(lines(made.found), ['<State $$id="due" type="string" value="" />', '<Input $$id="dueIn" label="Due date" type="date" bind:value={page.due} />',
-	'<SetValue $$id="clearDue" target="page.due" value="" />', '<Variable name="due" value={page.due || null} />']);
+	'<SetValue $$id="clearDue" target="page.due" value="" />', '<Variable name="due" value="@page.due" />']);
 assert.deepEqual(made.found.rules.map((rule) => rule.line), [9, 10], "the checks and the uses are told");
 assert.ok(made.after.includes('value="@page.label" />\n        <Variable name="due"'));
 // the control follows the type of the new field, never the one of the other
@@ -46,7 +46,7 @@ const edit = page(['<State $$id="f" type="object" value={{ label: "" }} />', '<S
 	['<Input $$id="name" value="@page.f.label"><Events><OnInput $$id="i"><Actions><SetValue $$id="k" target="page.f.label" value="@event.value" /></Actions></OnInput></Events></Input>',
 		'<CallSequence $$id="c" requestable=".create"><Variables><Variable name="label" value={page.f.label.trim()} /></Variables></CallSequence>']);
 const edited = written(edit);
-assert.deepEqual(lines(edited.found), ['due: ""', '<Input $$id="dueInput" label="Due date" type="date" bind:value={page.f.due} />', '<SetValue $$id="dueSet" target="page.f.due" value="@page.one.order.due" />', '<Variable name="due" value={page.f.due || null} />']);
+assert.deepEqual(lines(edited.found), ['due: ""', '<Input $$id="dueInput" label="Due date" type="date" bind:value={page.f.due} />', '<SetValue $$id="dueSet" target="page.f.due" value="@page.one.order.due" />', '<Variable name="due" value="@page.f.due" />']);
 assert.deepEqual(edited.found.changes[0].needs, ["save", "shown"]);
 assert.ok(edited.after.includes('value={{ label: "", due: "" }}') && edited.after.includes('</Input>\n    <Input $$id="dueInput"'));
 // no control, a computed value, a Flow that does not take the field: told, nothing written
@@ -61,12 +61,12 @@ assert.deepEqual(propose(form, { given: true }).changes, [], "a value the server
 // the texts: the value alone or after its label, which becomes the one of the new field
 const texts = (...shown) => page(['<State $$id="one" type="object" value={{}} />'], [READ], shown);
 const shown = (text, more) => lines(written(texts(text), more).found)[0];
-assert.equal(shown('<Text $$id="lbl" text={"Label : " + page.one.order.label} />'), '<Text $$id="dueText" text={"Due date : " + (page.one.order.due ?? "")} />');
-assert.equal(shown('<Text $$id="labelText" variant="muted" format="decimal" text="@page.one.order.label" />'), '<Text $$id="dueText" variant="muted" text="@page.one.order.due" />');
-assert.equal(shown("<Text $$id=\"lbl\" text={page.one?.order?.label} />"), '<Text $$id="dueText" text={page.one?.order?.due} />');
-assert.equal(shown("<Text $$id=\"lbl\" text={`Label: ${page.one.order.label}`} />"), "<Text $$id=\"dueText\" text={`Due date: ${page.one.order.due ?? \"\"}`} />");
-assert.equal(shown('<Text $$id="lbl" text="Label: {page.one.order.label}" />'), "<Text $$id=\"dueText\" text=\"Due date: {page.one.order.due ?? ''}\" />");
-assert.equal(shown('<Text $$id="lbl" text="@.read.order.label" />'), '<Text $$id="dueText" text="@.read.order.due" />');
+assert.equal(shown('<Text $$id="lbl" text={"Label : " + page.one.order.label} />'), '<Text $$id="dueText" text={"Due date : " + (page.one.order.due ?? "")} format="date" />');
+assert.equal(shown('<Text $$id="labelText" variant="muted" format="decimal" text="@page.one.order.label" />'), '<Text $$id="dueText" variant="muted" text="@page.one.order.due" format="date" />');
+assert.equal(shown("<Text $$id=\"lbl\" text={page.one?.order?.label} />"), '<Text $$id="dueText" text={page.one?.order?.due} format="date" />');
+assert.equal(shown("<Text $$id=\"lbl\" text={`Label: ${page.one.order.label}`} />"), "<Text $$id=\"dueText\" text={`Due date: ${page.one.order.due ?? \"\"}`} format=\"date\" />");
+assert.equal(shown('<Text $$id="lbl" text="Label: {page.one.order.label}" />'), "<Text $$id=\"dueText\" text=\"Due date: {page.one.order.due ?? ''}\" format=\"date\" />");
+assert.equal(shown('<Text $$id="lbl" text="@.read.order.label" />'), '<Text $$id="dueText" text="@.read.order.due" format="date" />');
 // a composed text, another component, Svelte code, a value of another call: told or left out
 assert.deepEqual(brief(propose(texts('<Text $$id="a" text={page.one.order.label + " - " + page.one.order.id} />'))), ["text 9?-"]);
 assert.deepEqual(brief(propose(texts('<Badge $$id="a" text="@page.one.order.label" />'))), ["text 9?-"]);
@@ -78,7 +78,7 @@ assert.deepEqual(brief(propose(texts('<Text $$id="a" text="@page.one.order.label
 assert.deepEqual(brief(propose(texts('<Text $$id="a" text="@page.one.order.label" />', '<Text $$id="b" text="@page.one.order.due" />'))), [], "shown already");
 // the rows of a loop
 const rows = (...list) => page(['<State $$id="orders" type="object" value={{ items: [] }} />', '<Derived $$id="rows" value={(page.orders.items || []).map((o) => ({ ...o, more: page.x }))} />', '<Derived $$id="sums" value={page.orders.items.map((o) => o.label)} />'], [LIST], list);
-assert.equal(lines(written(rows('<ForEach $$id="e" source="@page.orders.items" context="o"><Children><Text $$id="t" text="@o.label" /></Children></ForEach>')).found)[0], '<Text $$id="dueText" text="@o.due" />');
+assert.equal(lines(written(rows('<ForEach $$id="e" source="@page.orders.items" context="o"><Children><Text $$id="t" text="@o.label" /></Children></ForEach>')).found)[0], '<Text $$id="dueText" text="@o.due" format="date" />');
 
 // the columns of a table, with the format of the dates beside
 const table = (columns, source = "@page.rows") => rows('<DataTable $$id="t" source="' + source + '" columns={[' + columns + "]} />");
@@ -121,7 +121,7 @@ assert.equal(additions.propose({ text: 'const _flow = { sourceVersion: 3, inputs
 
 // a name taken by another variable, a value given elsewhere, rows built by hand, a name hidden by Svelte
 const taken = written(form.replace("  </Variables>", () => '    <Derived $$id="due" value={1} />\n  </Variables>'));
-assert.ok(taken.after.includes('<State $$id="due_2"') && taken.after.includes("bind:value={page.due_2}") && taken.after.includes('name="due" value={page.due_2 || null}'), taken.after);
+assert.ok(taken.after.includes('<State $$id="due_2"') && taken.after.includes("bind:value={page.due_2}") && taken.after.includes('name="due" value="@page.due_2"'), taken.after);
 const other = (value) => page(['<State $$id="one" type="object" value={{ order: { label: "" } }} />'], [READ, '<SetValue $$id="s" target="page.one" value={' + value + "} />"], ['<Text $$id="a" text="@page.one.order.label" />']);
 assert.deepEqual(brief(propose(other('{ order: { label: "Other" } }'))), ["text 10?"]);
 assert.deepEqual(brief(propose(other("{ order: {} }"))), ["text 10"]);
@@ -136,7 +136,7 @@ assert.deepEqual(brief(propose(table('{ key: "a", path: "label" }, { key: "b", p
 assert.equal(lines(written(texts('<DataTable $$id="t" source="@page.one" columns={[{ path: "order.label" }]} />')).found)[0], '{ path: "order.due", format: "date" }');
 assert.deepEqual(brief(propose(rows('<DataTable $$id="t" source="@page.rows" columns="@page.columns" />'))), ["column 11?-"]);
 // a label on two lines, a value read by its name, a test of the new field beside, two texts of one record
-assert.equal(lines(propose(texts('<Text $$id="a" text={"Label: " + page.one.order.label} />'), { label: "Due\nday" }))[0], '<Text $$id="dueText" text={"Due day: " + (page.one.order.due ?? "")} />');
+assert.equal(lines(propose(texts('<Text $$id="a" text={"Label: " + page.one.order.label} />'), { label: "Due\nday" }))[0], '<Text $$id="dueText" text={"Due day: " + (page.one.order.due ?? "")} format="date" />');
 assert.deepEqual(brief(propose(texts('<Text $$id="a" text={page.one.order["label"]} />'))), ["text 9?-"]);
 assert.deepEqual(brief(propose(texts('<Text $$id="a" text="@page.one.order.label" />', '<If $$id="i" test="@page.one.order.due"><Then /></If>'))), ["text 9"]);
 assert.deepEqual(brief(propose(texts('<Text $$id="a" text="@page.one.order.label" />', '<Text $$id="b" text="@page.one.order.label" />'))), ["text 9"]);
@@ -150,7 +150,7 @@ assert.deepEqual(brief(propose(table('{ key: "label", path: "label" }, { key: "d
 const both = { flows: { read: [answer(["order", "label"]), answer(["backup", "label"])] } };
 assert.deepEqual(lines(written(texts('<DataTable $$id="t" source="@page.one" columns={[{ path: "order.label" }, { path: "backup.label" }]} />'), both).found), ['{ path: "order.due", format: "date" }', '{ path: "backup.due", format: "date" }']);
 // quotes in the expression of an attribute
-assert.equal(lines(written(texts('<Text $$id="a" class="{page.on ? "on" : ""}" text="@page.one.order.label" />')).found)[0], '<Text $$id="dueText" class="{page.on ? "on" : ""}" text="@page.one.order.due" />');
+assert.equal(lines(written(texts('<Text $$id="a" class="{page.on ? "on" : ""}" text="@page.one.order.label" />')).found)[0], '<Text $$id="dueText" class="{page.on ? "on" : ""}" text="@page.one.order.due" format="date" />');
 assert.equal(lines(written(texts('<Text $$id="a" class="{page.on ? "on" : ""} b {page.b ? "}" : ""}" text="@page.one.order.label" />')).found).length, 1);
 // the variable is given again: by an object with quoted names, by a value the page does not follow
 assert.deepEqual(brief(propose(other('{ "order": { "label": "Other" } }'))), ["text 10?"]);
@@ -171,12 +171,19 @@ assert.deepEqual(brief(propose(loop('<Text $$id="t" text={r.label} />', "{#each 
 assert.equal(lines(written(texts('{#if page.x}<Text $$id="a" text="@page.one.order.label" />{:else}<Text $$id="b" text="@page.one.order.label" />{/if}')).found).length, 2);
 assert.deepEqual(brief(propose(texts('<Text $$id="a" text="@page.one.order.label" />', '{#if page.one.order.due}<Text $$id="b" text="@page.one.order.due" />{/if}'))), []);
 assert.deepEqual(brief(propose(texts('<Text $$id="a" text="@page.one.order.label" />', '<If $$id="i" test="@page.one.order.due"><Then><Text $$id="b" text="@page.one.order.due" /></Then></If>'))), []);
-for (const [open, close] of [['<If $$id="i" test="@page.details"><Then>', "</Then></If>"], ["{#if page.details}", "{/if}"], ["{#if page.one.order.due}{:else}", "{/if}"]])
+for (const [open, close] of [['<If $$id="i" test="@page.details"><Then>', "</Then></If>"], ["{#if page.details}", "{/if}"], ["{#if page.other.order.due}", "{/if}"], ['<If $$id="i" test={page.other.order.due}><Then>', "</Then></If>"],
+	["{#if page.details}{:else if page.one.order.due}", "{/if}"]])
 	assert.deepEqual(brief(propose(texts('<Text $$id="a" text="@page.one.order.label" />', open + '<Text $$id="b" text="@page.one.order.due" />' + close))), ["text 9"], open);
+for (const [open, close] of [["{#if page.one.order.due == null}{:else if page.one.order.due}", "{/if}"], ["{#if !page.one.order.due}{:else}", "{/if}"], ['<If $$id="i" test={!page.one.order.due}><Then></Then><Else>', "</Else></If>"]])
+	assert.deepEqual(brief(propose(texts('<Text $$id="a" text="@page.one.order.label" />', open + '<Text $$id="b" text="@page.one.order.due" />' + close))), [], open);
 assert.deepEqual(brief(propose(texts('<Text $$id="a" text={page.one.order?.["label"]} />'))), ["text 9?-"]);
 // an answer that is a part of the result, an input read by its name
 assert.deepEqual(carried([ROW, "result.order = { label: row.values.label }", 'result.summary = { order: { label: "Other" } }', "return result.summary"]), ["answer  label due true"]);
 assert.deepEqual(carried([ROW, "result.order = { label: row.values.label }", "return result"]), ["answer order.label label due true"]);
 for (const [declared, read] of [["label: {}, due: {}", "input.other"], ["label: {}", 'input["due"]'], ["label: {}", 'input?.["due"]']]) assert.equal(additions.propose({ text: "const _flow = { sourceVersion: 3, inputs: { " + declared + " } }\nfunction demo({ input, config, result }) {\n  entity.save({ entity: \"Client\", values: { label: " + read + " } })\n  entity.save({ entity: \"Order\", values: { label: input.label } })\n}",
 	path: "_flow/flows/demo.flow.js", project: "App", entity: "Order", entities: { Order: ["label", "due"], Client: ["label"] }, field: "due", like: "label", type: "date" }, places, usages).changes[0].sure, false, declared + read);
+// the format of a text follows the type, none for a plain text
+const plain = '<Text $$id="a" text="@page.one.order.label" />';
+assert.equal(lines(propose(texts(plain), { type: "timestamp" }))[0], '<Text $$id="dueText" text="@page.one.order.due" format="datetime" />');
+assert.equal(lines(propose(texts(plain), { type: "string" }))[0], '<Text $$id="dueText" text="@page.one.order.due" />');
 console.log("ENTITY_FIELD_PAGE_ADDITIONS_OK");

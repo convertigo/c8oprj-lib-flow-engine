@@ -46,6 +46,8 @@ written(flow([SAVE("{ label: input.label }"), SAVE("{ label: input.label }")]), 
 // the outputs the Flow declares follow
 written(flow([ROW, "return { label: row.values.label }"], 'outputs: { label: { type: "string" } }'), flow([ROW, "return { label: row.values.label, due: row.values.due }"], 'outputs: { label: { type: "string" }, due: { type: "string" } }'));
 written(flow([SAVE("{ label: input.label }")], 'inputs: { label: { type: "string" } }'), flow([SAVE("{ label: input.label, due: input.due }")], 'inputs: { label: { type: "string" }, due: { type: "string" } }'), { type: "decimal" });
+// an emptied field reaches the Flow
+written(flow([SAVE("{ label: input.label }")], 'inputs: { label: { type: "number" } }'), flow([SAVE("{ label: input.label, due: input.due }")], 'inputs: { label: { type: "number" }, due: { type: "string" } }'), { type: "decimal" });
 
 // the declared outputs are followed by their path, else the user is told
 written(flow([ROW, "return { order: { label: row.values.label } }"], 'outputs: { label: "string", order: { type: "object", properties: { label: "string" } } }'),
