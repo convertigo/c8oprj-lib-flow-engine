@@ -22,6 +22,8 @@ try {
  assert(literal.ok && !(literal.diagnostics||[]).some(function(d){return d.code==='FLOWSCRIPT_INPUT_NOT_DECLARED';}) && !(literal.inputVariables||[]).length,'Literal input.csv is not a scope access: '+JSON.stringify(literal));
  var expression=api('flowCodeCheck',{name:'RealInput',code:'function RealInput({input,result}) {\n result.text = input.actual\n}'});
  assert((expression.diagnostics||[]).some(function(d){return d.code==='FLOWSCRIPT_INPUT_NOT_DECLARED';}),'A real undeclared input still warns');
+ // a Flow read without a started engine tells it in this log
+ if(Packages.com.twinsoft.convertigo.engine.Engine.logBeans==null)Packages.com.twinsoft.convertigo.engine.Engine.logBeans=Packages.org.apache.log4j.Logger.getLogger('beans');
  __nativeProbeFlow=new Packages.com.twinsoft.convertigo.beans.flow.Flow();__nativeProbeFlow.setName('Native');
  var meta={authenticatedContextRequired:true,inputs:{key:{type:'string',visibility:-1},files:{type:'array',items:{type:'string'},isFileUpload:true}}};
  function sync(m){return api('syncInputs',{name:'Native',project:'Probe',flowSource:'const _flow = '+JSON.stringify(m)+'\nfunction Native({result}) { result.ok = true }'});}

@@ -47,6 +47,8 @@ try{
  assert(api('flowCodeGet',{name:'Probe'}).code===code(raw),'Source remains exactly submitted');
  assert(set.inputDefinitions&&set.inputDefinitions.x.required===false&&set.inputDefinitions.x.type==='integer','Normalized definitions returned to Java and MCP');
  assert(set.warnings.every(function(f){return f.line>1&&f.property&&f.actual!==f.expected;}),'Every equivalent identifies its property and original line');
+ // a Flow read without a started engine tells it in this log
+ if(Packages.com.twinsoft.convertigo.engine.Engine.logBeans==null)Packages.com.twinsoft.convertigo.engine.Engine.logBeans=Packages.org.apache.log4j.Logger.getLogger('beans');
  __nativeProbeFlow=new Packages.com.twinsoft.convertigo.beans.flow.Flow();__nativeProbeFlow.setName('Probe');
  function sync(meta){return api('syncInputs',{name:'Probe',project:'Probe',flowSource:code(meta)});}
  var synced=sync(raw),x=__nativeProbeFlow.getVariable('x'),upload=__nativeProbeFlow.getVariable('files');
