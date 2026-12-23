@@ -9129,27 +9129,27 @@
 		return places.slice(0, 5).join(", ") + (places.length > 5 ? " and " + (places.length - 5) + " more" : "");
 	}
 
-	// The table and the column that keep the values of a field: a renamed field stays in them. null when nothing is stored, or when the
+	// The column that keeps the values of a field: a renamed field stays in it. "" when nothing is stored, or when the
 	// database, whose tables were written, has no such column yet.
 	function entityFieldColumn(model, entityName, field) {
-		if (!env.flowLibrary) return null;
+		if (!env.flowLibrary) return "";
 		try {
 			var store = env.flowLibrary("lib_flow_entity.entity-store"), root = String(projectDirFile());
 			var context = { lib: function (name) { return env.flowLibrary(name); }, parseYaml: function (text) { return parseYamlSource(text, "{}"); } };
 			var entity = env.flowLibrary("lib_flow_entity.entity-model").resolve(model, env.flowLibrary("lib_flow_entity.entity-traits"),
 				store.imports(context, root, model).entities).entities[entityName];
 			var stored = entity.fields[field], applied = new File(root, "_private/flow/entity-schema-applied.json");
-			if (entity.source || stored.computed) return null;
+			if (entity.source || stored.computed) return "";
 			if (applied.isFile()) {
 				var tables = JSON.parse(String(FileUtils.readFileToString(applied, "UTF-8"))).document.tables;
 				if (!tables.some(function (table) {
 					return table.name === entity.storage.table && table.columns.some(function (column) { return column.name === stored.column; });
-				})) return null;
+				})) return "";
 			}
-			return { table: entity.storage.table, name: stored.column };
+			return stored.column;
 		} catch (unresolved) {
 			// a model the library cannot read keeps the column it declares
-			return null;
+			return "";
 		}
 	}
 
@@ -9182,8 +9182,9 @@
 			}
 			renameInEntityModel(entities, parts[1], parts[3], name);
 			if (column && !(entity.storage && entity.storage.columns && entity.storage.columns[name])) {
-				entity.storage = Object.assign({ table: column.table }, entity.storage, { columns: Object.assign({}, entity.storage && entity.storage.columns) });
-				entity.storage.columns[name] = column.name;
+				// on the field: a declared storage would tell a table the application no longer manages
+				var kept = entity.fields[from];
+				entity.fields[from] = Object.assign({}, typeof kept === "string" ? { type: kept } : kept, { column: column });
 			}
 			if (parts.length === 2) model.entities = withRenamedKey(entities, from, name);
 			else entity.fields = withRenamedKey(entity.fields, from, name);
