@@ -85,7 +85,7 @@
 		return end;
 	}
 
-	// A Svelte source: its scripts, the elements with their attributes, and the expressions between braces. A tag knows the element that holds it.
+	// A Svelte source: its scripts, the elements with their attributes and the end of their closing tag, and the expressions between braces. A tag knows the element that holds it.
 	function readMarkup(text, root) {
 		var pos = 0, end = text.length, stack = [];
 		function top() { return stack[stack.length - 1] || null; }
@@ -101,7 +101,7 @@
 			if (c === "{") { pos = expression(root, pos); continue; }
 			var closing = c === "<" && /^<\/([\w.:-]*)\s*>/.exec(text.substring(pos, Math.min(end, pos + 200)));
 			if (closing) {
-				for (var i = stack.length - 1; i >= 0; i--) if (stack[i].name === closing[1]) { stack.length = i; break; }
+				for (var i = stack.length - 1; i >= 0; i--) if (stack[i].name === closing[1]) { stack[i].end = pos + closing[0].length; stack.length = i; break; }
 				pos += closing[0].length;
 				continue;
 			}
@@ -129,9 +129,14 @@
 				if (text.charAt(pos) !== "=") continue;
 				var value = attribute(tag, name[0], ++pos), quote = text.charAt(pos);
 				if (quote === "{") { pos = readScript(text, pos + 1, end, value, "}"); continue; }
-				if (quote !== "\"" && quote !== "'") { pos += (/^[^\s>]*/.exec(text.substring(pos, Math.min(end, pos + 200)))[0]).length; continue; }
+				if (quote !== "\"" && quote !== "'") { pos += (/^[^\s>]*/.exec(text.substring(pos, Math.min(end, pos + 200)))[0]).length; value.e = pos; continue; }
 				var close = text.indexOf(quote, pos + 1);
 				if (close < 0) close = end;
+				// class="{page.on ? "a" : "b"}": the quotes of an expression do not end the attribute
+				if (text.charAt(pos + 1) !== "@") for (var ahead = pos + 1; ahead <= close && ahead < end; ahead++) if (text.charAt(ahead) === "{") {
+					ahead = readScript(text, ahead + 1, end, group("${", ahead), "}") - 1;
+					if (ahead >= close) close = text.indexOf(quote, ahead + 1) < 0 ? end : text.indexOf(quote, ahead + 1);
+				}
 				// "@row.values.label" and "{row.values.label}" are expressions, any other text is a value
 				if (text.charAt(pos + 1) === "@") readScript(text, pos + 2, close, value);
 				else if (text.substring(pos, close).indexOf("{") >= 0) {
@@ -140,9 +145,9 @@
 						else at++;
 					}
 				} else push(value, { t: "str", s: pos, e: close + 1, v: text.substring(pos + 1, close) });
-				pos = close + 1;
+				pos = value.e = close + 1;
 			}
-			tag.e = pos;
+			tag.e = tag.end = pos;
 			if (/^(script|style)$/i.test(tag.name) && !selfClosed) {
 				var stopTag = text.toLowerCase().indexOf("</" + tag.name.toLowerCase(), pos);
 				if (stopTag < 0) stopTag = end;

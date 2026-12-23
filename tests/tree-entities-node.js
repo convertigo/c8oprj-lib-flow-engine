@@ -202,6 +202,21 @@ var draftIds = onDue("contextAction", { id: "entity.field.addLike" }, { frontend
 var draftAnswer = mutate({ op: "addFieldLike", path: "entities.Item.fields.due", value: { like: "name", changes: draftIds } }, { frontendSourceDrafts: unsaved });
 assertTrue(draftAnswer.ok === true && draftAnswer.changed === true && !draftAnswer.writtenTexts && draftAnswer.sourceChanges[pagePath] === "// edited\n" + added
 	&& String(files.readFileToString(page, "UTF-8")) === creating, "the working copy alone: " + JSON.stringify(draftAnswer).substring(0, 500));
+// the pages that use the Flow follow it, in the same change and the same undo
+var formFile = new java.io.File(__flowProjectDir, "_flow/frontbuilder/svelte/model/App/src/routes/+page.flow.svelte");
+var formText = ['<FlowComponent $$id="home">', '  <Variables>', '    <State $$id="name" type="string" value="" />', "  </Variables>", '  <Structure>', '    <Input $$id="nameIn" label="Name" bind:value={page.name} />',
+	'    <CallSequence $$id="add" requestable=".items"><Variables>', '      <Variable name="name" value="@page.name" />', "    </Variables></CallSequence>", "  </Structure>", "</FlowComponent>", ""].join("\n");
+files.writeStringToFile(formFile, formText, "UTF-8");
+var withPage = onDue("contextAction", { id: "entity.field.addLike" }).additions.changes.filter(function (change) { return change.sure; }), ofPage = withPage.filter(function (change) { return /svelte$/.test(change.file); });
+assertTrue(withPage.length === 3 && ofPage.length === 1 && ofPage[0].place === "form" && ofPage[0].lines.length === 3 && ofPage[0].needs.length === 1 && ofPage[0].needs[0] === withPage[0].id
+	&& ofPage[0].lines[1].text === '<Input $$id="dueIn" label="Due" type="date" bind:value={page.due} />', "the page after its Flow: " + JSON.stringify(withPage));
+assertTrue(mutate({ op: "addFieldLike", path: "entities.Item.fields.due", value: { like: "name", changes: [ofPage[0].id] } }).error.code === "INVALID_MUTATION"
+	&& String(files.readFileToString(formFile, "UTF-8")) === formText, "not the page without its Flow");
+var both = mutate({ op: "addFieldLike", path: "entities.Item.fields.due", value: { like: "name", changes: withPage.map(function (change) { return change.id; }) } });
+assertTrue(both.ok === true && both.writtenTexts.length === 2 && String(files.readFileToString(page, "UTF-8")) === added && /name="due" value=\{page\.due \|\| null\}/.test(String(files.readFileToString(formFile, "UTF-8"))),
+	"the Flow and its page: " + JSON.stringify(both).substring(0, 500));
+assertTrue(mutate({ op: "restoreTexts", value: former(both.writtenTexts) }).written === true && String(files.readFileToString(formFile, "UTF-8")) === formText && String(files.readFileToString(page, "UTF-8")) === creating, "one undo gives both back");
+files.deleteQuietly(formFile);
 files.deleteQuietly(other);
 files.deleteQuietly(page);
 files.writeStringToFile(modelFile, "%YAML 1.1\n---\nentities:\n  Item:\n    fields:\n      name: string # kept\n", "UTF-8");

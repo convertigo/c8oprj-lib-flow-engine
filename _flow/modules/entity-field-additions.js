@@ -1,10 +1,13 @@
 (function () {
-	// The lines that add a field of the entity model to a Flow, beside another field of its entity: { file, changes, whole, rules }
+	// The lines that add a field of the entity model to a Flow, beside another field of its entity: { file, changes, whole, rules, carried }
 	//  - changes: one for each value saved, with the input it comes from, and for each object of the answer that has the other
 	//    field and not this one: { id, file, place, name, sure, reason, lines: [{ line, like, text }], edits };
 	//    no line when none can be written: the reason says why;
 	//  - whole: the places where the record goes as a whole, which need nothing;
 	//  - rules: what the Flow checks or does with the other field, told and never copied.
+	//  - carried: the inputs that give the other field and the places of the answer that show it, for the pages that use
+	//    them: { kind: "input" | "answer", path (its names in the answer, null when nothing says them), name, to (the name
+	//    of the new field there, "" without one), needs (the change that adds it, null when it is there), sure, reason }.
 	// The places come from entity-field-places.js. The source is read as text, never executed.
 	var RECORD = /^(values|labels|key)$/;
 
@@ -12,7 +15,7 @@
 	// roles), given (by the server: never sent by a caller)
 	function propose(request, places, usages) {
 		var text = String(request.text), path = String(request.path), field = request.field, like = request.like;
-		var out = { file: path, changes: [], whole: [], rules: [] }, source = null, found = [], there = Object.create(null);
+		var out = { file: path, changes: [], whole: [], rules: [], carried: [] }, source = null, found = [], there = Object.create(null);
 		if (text.indexOf(like) < 0 && !/\bentity\b/.test(text)) return out;
 		function read(name, told) {
 			places.analyze({ text: text, path: path, project: request.project, entity: request.entity, entities: request.entities, field: name, told: told }, usages);
@@ -20,9 +23,16 @@
 		read(like, function (place, node, opened) { source = opened; found.push({ place: place, node: node }); });
 		if (!found.some(function (one) { return one.place.state === "present"; })) return out;
 		// where the field is already; a value of another kind that has its name is told below
+		var saved = "";
 		read(field, function (place, node) {
+			// the input told after a value saved is the one it comes from
+			if (place.place === "input" && place.state === "present" && saved) there[saved] = place.name;
+			saved = "";
 			var holder = node && place.state === "present" && !place.whole && holderOf(node);
-			if (holder && (place.sure || place.place !== "response" || recordReads(valueOf(holder), field).length)) there[place.place + " " + holder.key] = true;
+			if (holder && (place.sure || place.place !== "response" || recordReads(valueOf(holder), field).length)) {
+				saved = place.place === "save" ? "save " + holder.key : "";
+				there[place.place + " " + holder.key] = saved ? "" : place.name || field;
+			}
 		});
 
 		// what holds a place: an object, or a variable given its fields one by one
@@ -106,7 +116,8 @@
 		}
 		function typeName(asked) {
 			if (asked === "any" || !request.type) return "any";
-			return /^(string|text|date|timestamp|enum)$/.test(request.type) ? "string" : request.type === "boolean" ? "boolean" : "any";
+			// the entities take and give exact numbers as texts
+			return request.type === "boolean" ? "boolean" : asked === "number" && request.type === "decimal" ? "number" : "string";
 		}
 		// an input or an output the header of the Flow declares, with its type and none of the rules of the other one
 		var declarations = Object.create(null);
@@ -150,20 +161,42 @@
 			var same = out.changes.filter(function (other) { return other.holder === change.holder; })[0];
 			if (!same) out.changes.push(change);
 			else if (!same.sure && change.sure || !same.lines.length && change.lines.length) out.changes[out.changes.indexOf(same)] = change;
+			else change = same;
+			return change;
+		}
+		var carried = [];
+		// exact: the value is the other field itself, and not one computed from it, as a fee, told only when it is alone in its object
+		function carry(kind, names, name, to, change, exact) {
+			function beside(one) { return kind === "answer" && names && one.path && one.path.slice(0, -1).join(".") === names.slice(0, -1).join("."); }
+			if (!exact && carried.some(beside)) return;
+			if (exact) carried = carried.filter(function (one) { return one.exact || !beside(one); });
+			carried.push({ kind: kind, path: names, name: name, to: to, change: change, exact: exact });
 		}
 
 		found.forEach(function (one, index) {
 			var place = one.place;
 			if (place.state !== "present") return;
-			if (place.whole) { out.whole.push({ file: path, line: place.line, text: place.text }); return; }
+			if (place.whole) {
+				out.whole.push({ file: path, line: place.line, text: place.text });
+				var record = one.node && one.node.parent && one.node.t === "id" && source.chainEnd(one.node.parent.kids, one.node.index), shown = record && whereGoes(one.node.parent.kids, record.start, 0);
+				carry("answer", shown ? shown.concat(record.parts[record.parts.length - 1] === "values" ? [like] : ["values", like]) : null, like, field, null);
+				return;
+			}
 			if (place.place === "other") { rule(place.line, place.text); return; }
 			if (place.place === "input") return;
 			var holder = holderOf(one.node), value = valueOf(holder), reasons = [], lines = [], line;
-			if (there[place.place + " " + holder.key]) return;
+			var key = place.place + " " + holder.key, names = place.place === "response" ? namesTo(holder) : null, name = place.name || like;
+			if (names) names = names.concat([name]);
+			var exact = place.sure || name === like;
+			if (key in there) {
+				if (place.place === "response") carry("answer", names, name, there[key], null, exact);
+				else if (found[index + 1] && found[index + 1].place.place === "input") carry("input", null, found[index + 1].place.name, there[key], there[key] ? null : { lines: [], reason: "The input of '" + field + "' is not known." });
+				return;
+			}
 			// { ...row.values, label: "x" } gives this field too
 			if (holder.object && found.some(function (other) { return other.place.whole && other.node.parent === holder.object; })) return;
 			var taken = holder.object ? source.entryOf(holder.object, field) : source.assigned[holder.key + "." + field];
-			if (taken && !(place.place === "save")) { add(place, holder, ["Another value has this name here."], null); return; }
+			if (taken && !(place.place === "save")) { carry("answer", names, name, "", add(place, holder, ["Another value has this name here."], null), exact); return; }
 			if (place.place === "response") {
 				var reads = recordReads(value), through = [];
 				if (!reads.length) given(value).forEach(function (item) { through = through.concat(recordReads(item)); });
@@ -176,7 +209,7 @@
 				var outputs = line && header("outputs"), output = outputs && outputOf(outputs, holder, place.name || like);
 				if (output && !source.entryOf(output.key.parent, field)) lines.push(declared(output));
 				else if (outputs && !output) reasons.push("The Flow declares its outputs: add this one there by hand.");
-				add(place, holder, reasons, line ? lines : null);
+				carry("answer", names, name, field, add(place, holder, reasons, line ? lines : null), exact);
 				return;
 			}
 			// the inputs told after a value saved are the ones it comes from
@@ -193,6 +226,7 @@
 			if (inside) line = beside(holder, inside.to);
 			else if (inputs.length === 1 && entry) {
 				line = beside(holder, "input." + field);
+				if (source.entryOf(entry.key.parent, field) || source.nodes.some(readsInput)) reasons.push("The Flow already uses an input of this name.");
 				if (line && !source.entryOf(entry.key.parent, field)) lines.push(declared(entry));
 			} else {
 				line = null;
@@ -201,8 +235,79 @@
 			}
 			if (line) lines.push(line);
 			if (line && shared(holder)) reasons.push("These values are used elsewhere too.");
-			add(place, holder, reasons, line ? lines : null);
+			var change = add(place, holder, reasons, line ? lines : null);
+			if (inputs.length === 1 && !inside) carry("input", null, inputs[0].place.name, field, change);
 		});
+		out.carried = carried.map(function (one) {
+			// the change kept for this object, when it had several
+			var change = one.change && out.changes.filter(function (other) { return other.holder && other.holder === one.change.holder; })[0] || one.change, written = !change || change.lines.length > 0;
+			return { kind: one.kind, path: one.path, name: one.name, to: written ? one.to : "", needs: change && written ? change.id : null, sure: !change || change.sure, reason: change && change.reason || "" };
+		});
+		// The names that lead to a value in the answer of the Flow, [] when it is the answer itself; null when the source
+		// does not say it once. kids, first: the value among the nodes that hold it
+		function whereGoes(kids, first, depth) {
+			var holder = kids[first].parent, before = kids[first - 1], call = null, up;
+			if (depth > 8) return null;
+			if (before && before.t === "p" && before.v === "=") {
+				return whereUsed(source.chainEnd(kids, first - 2).parts, depth);
+			}
+			if (holder.open === "{") {
+				var entry = source.entries(holder).filter(function (item) { return item.value[0] === kids[first]; })[0];
+				if (entry) {
+					call = holder.parent && holder.parent.open === "(" && source.chainEnd(holder.parent.parent.kids, holder.parent.index);
+					if (call && source.textOf(call.parts) === "list.map()") return entry.name === "select" ? whereGoes(holder.parent.parent.kids, call.start, depth + 1) : null;
+					up = whereGoes(holder.parent.kids, holder.index, depth + 1);
+					return up && up.concat([entry.name]);
+				}
+			}
+			if (before && before.t === "id" && before.v === "return") {
+				// of the Flow, or of a function given to rows.map
+				if (ofFlow(holder)) return [];
+				up = functionOf(holder);
+				return up && up.parent.open === "(" ? mapped(up.parent, depth) : null;
+			}
+			// rows.map((row) => ({ … }))
+			if (holder.open === "(" && kids.length === 1 && holder.parent.open === "(" && holder.parent.kids[holder.index - 1] && holder.parent.kids[holder.index - 1].v === "=>") return mapped(holder.parent, depth);
+			return null;
+		}
+		// input.due or input["due"]
+		function readsInput(node) {
+			if (node.v !== field || !node.parent) return false;
+			if (node.t === "id") return source.textOf(source.chainEnd(node.parent.kids, node.index).parts) === "input." + field;
+			var before = node.t === "str" && node.parent.open === "[" && node.parent.kids.length === 1 && node.parent.parent && node.parent.parent.kids.slice(0, node.parent.index);
+			if (before && before.length && before[before.length - 1].v === "?.") before.pop();
+			return !!before && before.length > 0 && source.textOf(source.chainEnd(before, before.length - 1).parts) === "input";
+		}
+		function functionOf(body) { while (body && !isFunction(body)) body = body.parent; return body; }
+		function ofFlow(node) { var body = functionOf(node); return !!body && body.parent === source.root; }
+		function isFunction(body) {
+			var kids = body.open === "{" && body.parent && body.parent.kids, before = kids && kids[body.index - 1], word = kids && kids[body.index - 2];
+			return !!before && (before.open === "(" && !(word && /^(if|for|while|switch|catch|with)$/.test(word.v)) || before.t === "p" && before.v === "=>");
+		}
+		// what the Flow does with a variable: result.order is in the answer, local.items goes where it is read
+		function whereUsed(names, depth) {
+			// a Flow that also returns a value, or a part of its result, does not say which one it answers
+			if (names[0] === "result") return source.nodes.some(function (node) {
+				var next = node.v === "return" && node.t === "id" && node.parent && node.parent.kids[node.index + 1], more = next && node.parent.kids[node.index + 2];
+				return !!next && (next.v !== "result" || !!more && (more.open === "[" || more.t === "p" && more.v !== ";")) && ofFlow(node.parent);
+			}) ? null : names.slice(1);
+			var ways = Object.create(null);
+			source.nodes.forEach(function (node) {
+				if (node.t !== "id" || node.v !== names[names.length - 1] || !node.parent) return;
+				var next = node.parent.kids[node.index + 1], use = source.chainEnd(node.parent.kids, node.index);
+				if (source.textOf(use.parts) !== source.textOf(names) || next && next.t === "p" && /^(\.|\?\.|=|:)$/.test(next.v)) return;
+				var way = whereGoes(node.parent.kids, use.start, depth + 1);
+				if (way) ways[way.join(".")] = way;
+			});
+			return Object.keys(ways).length === 1 ? ways[Object.keys(ways)[0]] : null;
+		}
+		function mapped(group, depth) {
+			var chain = group.parent && source.chainEnd(group.parent.kids, group.index);
+			return chain && chain.parts[chain.parts.length - 2] === "map" ? whereGoes(group.parent.kids, chain.start, depth + 1) : null;
+		}
+		function namesTo(holder) {
+			return holder.object ? whereGoes(holder.object.parent.kids, holder.object.index, 0) : whereUsed(holder.key.split("."), 0);
+		}
 		// the entry of the declared outputs an entry of the answer has, by the names that lead to it; null when they do not say
 		function outputOf(outputs, holder, name) {
 			var names = holder.object ? [] : holder.key.split("."), object = holder.object, at = outputs;

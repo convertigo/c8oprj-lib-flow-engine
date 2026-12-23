@@ -6870,6 +6870,7 @@
 			entityFieldUsages: function () { return loadEngineModule("entity-field-usages.js"); },
 			entityFieldPlaces: function () { return loadEngineModule("entity-field-places.js"); },
 			entityFieldAdditions: function () { return loadEngineModule("entity-field-additions.js"); },
+			entityFieldPageAdditions: function () { return loadEngineModule("entity-field-page-additions.js"); },
 			flowLibrary: loadFlowLibrary,
 			sharedLock: sharedLock,
 			nativeFlowMetadata: nativeFlowMetadata,
@@ -14187,7 +14188,7 @@
 				{}, "", "mdi:arrow-down-bold-outline"));
 		}
 		if (entityFieldTarget(request)) {
-			items.push(contextMenuItem(ADD_FIELD_LIKE, "Add to the Flows like…", "Shows the lines that add this field to the Flows, beside another field of its entity.", "Object",
+			items.push(contextMenuItem(ADD_FIELD_LIKE, "Add to the Flows and pages like…", "Shows the lines that add this field to the Flows and the pages, beside another field of its entity.", "Object",
 				{}, "", "mdi:table-column-plus-after"));
 		}
 		if (isFlowSchemaTarget) {
@@ -14342,7 +14343,7 @@
 		if (entityField) {
 			// first the lines to add, which the Studio shows, then the ones it chose
 			if (!Array.isArray(payload.changes)) {
-				return { ok: true, message: "The web Studio shows the lines that add this field to the Flows, and writes the ones you choose.", additions: flowTreeService().entityFieldAdditions({ entity: entityField.entity, field: entityField.field, like: payload.like }, flowTreeServiceEnv()) };
+				return { ok: true, message: "The web Studio shows the lines that add this field to the Flows and the pages, and writes the ones you choose.", additions: flowTreeService().entityFieldAdditions({ entity: entityField.entity, field: entityField.field, like: payload.like }, flowTreeServiceEnv()) };
 			}
 			return { ok: true, message: "", refresh: true, mutation: { op: "addFieldLike", path: entityField.path, value: { like: payload.like, changes: payload.changes } } };
 		}

@@ -9226,13 +9226,14 @@
 		return { ok: true, entity: entity, field: field, places: [place].concat(out.sort(function (a, b) { return a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line; })) };
 	}
 
-	// The lines that would add a field to the Flows beside another field of its entity (entity-field-additions.js), told
-	// before anything is written. request: entity, field, like (else the field that goes through the most Flows)
+	// The lines that would add a field to the Flows (entity-field-additions.js), then to the pages that use them
+	// (entity-field-page-additions.js), beside another field of its entity, told before anything is written. request: entity, field, like (else the field that goes through the most Flows)
 	function entityFieldAdditions(request) {
 		var entity = String(request.entity || ""), field = String(request.field || ""), like = String(request.like || ""), model = readEntityModel(entityModelFile());
-		var fields = model[entity] && model[entity].fields || {}, sources = [], usage = {}, out = { entity: entity, field: field, changes: [], whole: [], rules: [] };
+		var fields = model[entity] && model[entity].fields || {}, sources = [], pages = [], flows = {}, usage = {}, out = { entity: entity, field: field, changes: [], whole: [], rules: [] };
 		if (!fields[field]) raise("INVALID_ENTITY_FIELD", "Unknown field: " + entity + "." + field + ".");
-		visitProjectSources(function (path, text) { if (/\.(flow|block)\.js$/.test(path) && /\bentity\b/.test(text)) sources.push({ path: path, text: text }); });
+		visitProjectSources(function (path, text) { if (/\.(flow|block)\.js$/.test(path) && /\bentity\b/.test(text)) sources.push({ path: path, text: text });
+			else if (/\.flow\.svelte$/.test(path)) pages.push({ path: path, text: text }); });
 		function typeOf(name) { return String(fields[name] && fields[name].type || fields[name] || "string"); }
 		function asText(name) { return /^(string|text|date|timestamp|enum)$/.test(typeOf(name)); }
 		Object.keys(fields).forEach(function (name) {
@@ -9247,35 +9248,54 @@
 		out.like = names.indexOf(like) >= 0 ? like : names[0] || "";
 		if (!out.like) return out;
 		sources.forEach(function (source) {
-			var found = fieldAdditions(model, entity, field, out.like, source.path, source.text);
-			["changes", "whole", "rules"].forEach(function (key) { out[key] = out[key].concat(found[key]); });
+			keep(fieldAdditions(model, entity, field, out.like, source.path, source.text, flows));
 		});
+		pages.forEach(function (page) { keep(pageFieldAdditions(model, entity, field, out.like, page.path, page.text, flows)); });
+		function keep(found) { ["changes", "whole", "rules"].forEach(function (key) { out[key] = out[key].concat(found[key]); }); }
 		// what the model asks of the other field
 		var rule = fields[out.like], told = rule && typeof rule === "object" ? Object.keys(rule).filter(function (key) { return /^(required|notFuture|unique|maxLength|precision|scale)$/.test(key); })
 			.map(function (key) { return key + ": " + JSON.stringify(rule[key]); }) : [];
 		if (told.length) out.rules.unshift({ file: entityModelRelativePath(), line: env.entityFieldPlaces().modelLine(sourceText(entityModelFile()), entity, out.like).line, text: out.like + " { " + told.join(", ") + " }" });
-		out.changes = out.changes.map(function (change) { return { id: change.id, file: change.file, line: change.line, place: change.place, name: change.name, like: change.like, sure: change.sure, reason: change.reason, lines: change.lines }; });
+		out.changes = out.changes.map(function (change) { return { id: change.id, file: change.file, line: change.line, place: change.place, name: change.name, like: change.like, sure: change.sure, reason: change.reason, lines: change.lines, needs: change.needs }; });
 		return out;
 	}
-	function fieldAdditions(entities, entity, field, like, path, text) {
-		var names = {}, known = entities[entity].fields[field];
+	// flows: takes what this Flow gives to the pages, by its name
+	function fieldAdditions(entities, entity, field, like, path, text, flows) {
+		var names = {}, known = entities[entity].fields[field], name = (/^_flow\/flows\/([^\/]+)\.flow\.js$/.exec(path) || [])[1], found;
 		Object.keys(entities).forEach(function (name) { names[name] = Object.keys(entities[name] && entities[name].fields || {}); });
-		return env.entityFieldAdditions().propose({ text: text, path: path, project: String(projectDirFile().getName()), entity: entity, entities: names, field: field, like: like,
+		found = env.entityFieldAdditions().propose({ text: text, path: path, project: String(projectDirFile().getName()), entity: entity, entities: names, field: field, like: like,
 			type: String(known.type || known), hidden: !!(known.visibleTo || known.secret), given: !!(known.computed || known.readOnly || known.auto) }, env.entityFieldPlaces(), env.entityFieldUsages());
+		if (flows && name) flows[name] = found.carried;
+		return found;
+	}
+	function pageFieldAdditions(entities, entity, field, like, path, text, flows) {
+		var known = entities[entity].fields[field], words = field.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2").replace(/[_-]+/g, " ").trim().toLowerCase();
+		return env.entityFieldPageAdditions().propose({ text: text, path: path, project: String(projectDirFile().getName()), entity: entity, field: field, like: like, flows: flows, type: String(known.type || (typeof known === "string" ? known : "string")),
+			// the label the components of the entity show
+			label: String(known.label || words.charAt(0).toUpperCase() + words.substring(1)), values: known.values, relation: known.relation, hidden: !!(known.visibleTo || known.secret), given: !!(known.computed || known.readOnly || known.auto) }, env.entityFieldUsages());
 	}
 	// The chosen lines, written in the texts of the request: an unsaved Flow keeps them unsaved. All of them, or none.
 	function addFieldLike(model, entity, field, value, texts) {
-		var asked = Array.isArray(value.changes) ? value.changes.map(String) : [], done = {}, like = String(value.like || "");
+		var asked = Array.isArray(value.changes) ? value.changes.map(String) : [], done = {}, flows = {}, sources = [], like = String(value.like || "");
 		if (!model.entities[entity].fields[like] || !asked.length) raise("INVALID_MUTATION", "Name another field of " + entity + " and the lines to add.");
+		function askedIn(path) { return asked.some(function (id) { return id.indexOf(path + "|") === 0; }); }
 		visitProjectSources(function (path, text, file) {
-			if (!asked.some(function (id) { return id.indexOf(path + "|") === 0; })) return;
-			var chosen = fieldAdditions(model.entities, entity, field, like, path, text).changes.filter(function (change) { return change.lines.length && asked.indexOf(change.id) >= 0; });
+			// a page follows the Flows it calls, those left as they are included
+			var page = /\.flow\.svelte$/.test(path);
+			if (askedIn(path) || /\.flow\.js$/.test(path) && /\bentity\b/.test(text)) sources[page ? "push" : "unshift"]({ path: path, text: text, file: file, page: page });
+		});
+		sources.forEach(function (source) {
+			var path = source.path, text = source.text, file = source.file, found = (source.page ? pageFieldAdditions : fieldAdditions)(model.entities, entity, field, like, path, text, flows);
+			var chosen = found.changes.filter(function (change) { return change.lines.length && asked.indexOf(change.id) >= 0; });
 			if (!chosen.length) return;
-			chosen.forEach(function (change) { done[change.id] = true; });
+			chosen.forEach(function (change) {
+				if ((change.needs || []).some(function (id) { return asked.indexOf(id) < 0; })) raise("INVALID_MUTATION", path + " needs lines of a Flow that are not chosen.", null, "Choose the lines of its Flow too.");
+				done[change.id] = true;
+			});
 			var draft = env.sources ? env.sources.draft(file) : null, saved = draft === null ? text : file.isFile() ? String(FileUtils.readFileToString(file, "UTF-8")) : null, after = env.entityFieldAdditions().write(text, chosen);
 			texts[String(file.getCanonicalPath())] = { file: file, path: path, saved: saved, savedAfter: draft === null || draft === saved ? after : saved, draft: draft === null ? null : after };
 		});
-		if (asked.some(function (id) { return !done[id]; })) raise("ENTITY_FIELD_PLACES_CHANGED", "A Flow changed since these lines were shown: nothing is added.", null, "Open the list again.");
+		if (asked.some(function (id) { return !done[id]; })) raise("ENTITY_FIELD_PLACES_CHANGED", "A Flow or a page changed since these lines were shown: nothing is added.", null, "Open the list again.");
 	}
 
 	function usagePlaces(usages) {
@@ -9348,7 +9368,7 @@
 			return;
 		}
 		if (op === "addFieldLike") {
-			if (parts.length !== 4 || field === undefined) raise("INVALID_MUTATION_TARGET", "Only a field is added to the Flows.");
+			if (parts.length !== 4 || field === undefined) raise("INVALID_MUTATION_TARGET", "Only a field is added to the Flows and the pages.");
 			addFieldLike(model, parts[1], parts[3], mutation.value || {}, work.texts);
 			return;
 		}

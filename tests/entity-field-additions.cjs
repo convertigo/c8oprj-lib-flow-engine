@@ -45,7 +45,7 @@ written(flow(["const label = input.label.trim()", SAVE("{ label }")]), flow(["co
 written(flow([SAVE("{ label: input.label }"), SAVE("{ label: input.label }")]), flow([SAVE("{ label: input.label, due: input.due }"), SAVE("{ label: input.label, due: input.due }")], 'inputs: { label: { type: "any" }, due: { type: "any" } }'));
 // the outputs the Flow declares follow
 written(flow([ROW, "return { label: row.values.label }"], 'outputs: { label: { type: "string" } }'), flow([ROW, "return { label: row.values.label, due: row.values.due }"], 'outputs: { label: { type: "string" }, due: { type: "string" } }'));
-written(flow([SAVE("{ label: input.label }")], 'inputs: { label: { type: "string" } }'), flow([SAVE("{ label: input.label, due: input.due }")], 'inputs: { label: { type: "string" }, due: { type: "any" } }'), { type: "decimal" });
+written(flow([SAVE("{ label: input.label }")], 'inputs: { label: { type: "string" } }'), flow([SAVE("{ label: input.label, due: input.due }")], 'inputs: { label: { type: "string" }, due: { type: "string" } }'), { type: "decimal" });
 
 // the declared outputs are followed by their path, else the user is told
 written(flow([ROW, "return { order: { label: row.values.label } }"], 'outputs: { label: "string", order: { type: "object", properties: { label: "string" } } }'),
