@@ -111,6 +111,33 @@ assertTrue(named.ok === false && named.error.code === "ENTITY_NAMED_ELSEWHERE" &
 files.writeStringToFile(page, "local.rows = entity.list({ entity: \"Items\" });", "UTF-8");
 mutate({ op: "renameKey", path: "entities.Item", value: "Product" });
 assertTrue(modelText() === commented.replace("name: {", "title: {").replace("size:", "weight:").replace("Item:", "Product:"), "renames in a YAML model keep its comments: " + modelText());
+// a renamed field is renamed where the project names it, in the working copies too; what nothing proves refuses the rename
+var listing = 'local.rows = entity.list({ entity: "Item", options: { filter: { size: 3 } } })\n', draft = listing + "local.first = local.rows.rows[0].values.size\n";
+var other = new java.io.File(__flowProjectDir, "_flow/flows/other.flow.js");
+files.writeStringToFile(modelFile, commented, "UTF-8");
+files.writeStringToFile(page, listing, "UTF-8");
+var drafts = {};
+drafts[String(page.getCanonicalPath())] = draft;
+var asked = mutate({ op: "renameKey", path: "entities.Item.fields.size", value: "weight" }, { dryRun: true, frontendSourceDrafts: drafts });
+assertTrue(asked.ok === true && asked.written === false && !asked.sourceChanges && asked.usages.change.length === 2 && asked.usages.change[1].file === "_flow/flows/items.flow.js"
+	&& asked.usages.change[1].line === 2 && modelText() === commented, "a dry run tells the usages: " + JSON.stringify(asked.usages));
+var followed = mutate({ op: "renameKey", path: "entities.Item.fields.size", value: "weight" }, { frontendSourceDrafts: drafts });
+assertTrue(followed.ok === true && followed.sourceChanges[String(page.getCanonicalPath())] === draft.replace("size: 3", "weight: 3").replace("values.size", "values.weight")
+	&& String(files.readFileToString(page, "UTF-8")) === listing && followed.writtenText.before === commented && followed.writtenText.after === modelText(),
+	"the sources are answered, the model is written: " + JSON.stringify(followed).substring(0, 600));
+var kept = mutate({ op: "delete", path: "entities.Item.fields.weight" }, { frontendSourceDrafts: followed.sourceChanges });
+assertTrue(kept.ok === false && kept.error.code === "ENTITY_FIELD_USED" && /items\.flow\.js:1, _flow\/flows\/items\.flow\.js:2/.test(kept.error.message), "a used field is not deleted: " + JSON.stringify(kept).substring(0, 300));
+assertTrue(mutate({ op: "delete", path: "entities.Item" }).error.code === "ENTITY_NAMED_ELSEWHERE", "nor a named entity");
+files.writeStringToFile(other, 'entity.save({ entity: input.entity, values: { weight: 1 } })', "UTF-8");
+var doubt = mutate({ op: "renameKey", path: "entities.Item.fields.weight", value: "mass" });
+assertTrue(doubt.ok === false && doubt.error.code === "ENTITY_FIELD_USAGE_UNSURE" && /other\.flow\.js:1/.test(doubt.error.message) && modelText() === followed.writtenText.after, "an unsure usage: " + JSON.stringify(doubt).substring(0, 300));
+assertTrue(mutate({ op: "renameKey", path: "entities.Item.fields.weight", value: "mass" }, { dryRun: true }).usages.unsure.length === 1, "told by a dry run");
+// the history of the Studio gives a former text back, unless the file was changed elsewhere
+var back = mutate({ op: "restoreText", path: "entities", value: commented, expected: followed.writtenText.after });
+assertTrue(back.ok === true && back.written === true && modelText() === commented, "a former text comes back: " + JSON.stringify(back).substring(0, 300));
+assertTrue(mutate({ op: "restoreText", path: "entities", value: "entities: {}", expected: "x" }).error.code === "ENTITY_MODEL_CHANGED" && modelText() === commented, "not over a change made elsewhere");
+files.deleteQuietly(page);
+files.deleteQuietly(other);
 files.writeStringToFile(modelFile, "%YAML 1.1\n---\nentities:\n  Item:\n    fields:\n      name: string # kept\n", "UTF-8");
 var whole = mutate({ op: "replace", path: "entities.Item.label", value: "Items" });
 assertTrue(whole.ok === false && whole.error.code === "ENTITY_MODEL_NOT_EDITABLE" && /# kept/.test(modelText()), "comments are not lost: " + JSON.stringify(whole).substring(0, 300));

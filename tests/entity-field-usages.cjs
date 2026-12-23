@@ -1,0 +1,70 @@
+"use strict";
+// The usages of a field of the data model in the sources of a project: those written again when it is renamed, those
+// nothing proves, which refuse the rename, and the same words that belong to something else.
+const assert = require("node:assert/strict"), fs = require("node:fs"), path = require("node:path");
+const usages = eval(fs.readFileSync(path.join(__dirname, "../_flow/modules/entity-field-usages.js"), "utf8"));
+const entities = { Task: ["title", "due", "owner"], Report: ["task", "title", "period"], Person: ["name"] };
+
+// the kinds found, in order, and the source written with the new name
+function read(text, field, entity = "Task", file = "_flow/flows/a.flow.js", data = false) {
+	const found = usages.analyze({ text, path: file, field, entity, name: "renamed", entities, data });
+	return { kinds: found.map((usage) => usage.kind), text: usages.rename(text, found), found };
+}
+function changed(text, expected, field, entity, file, data) {
+	const out = read(text, field, entity, file, data);
+	assert.equal(out.text, expected);
+	assert.ok(!out.kinds.includes("unsure"), text + " " + out.kinds);
+}
+const same = (text, ...more) => changed(text, text, ...more);
+const unsure = (text, ...more) => assert.ok(read(text, ...more).kinds.includes("unsure"), text);
+const page = "_flow/frontbuilder/svelte/model/P/src/routes/+page.flow.svelte";
+
+// calls of an entity
+changed('local.p = entity.list({ entity: "Task", options: { filter: { due: due }, orderBy: "due" } })', 'local.p = entity.list({ entity: "Task", options: { filter: { renamed: due }, orderBy: "renamed" } })', "due");
+changed('entity.save({ entity: "Task", values: { due, title: "due" } })', 'entity.save({ entity: "Task", values: { renamed: due, title: "due" } })', "due");
+changed('entity.list({ entity: "Task", options: { filter: { and: [{ field: "due", op: "lt", value: "due" }] } } })', 'entity.list({ entity: "Task", options: { filter: { and: [{ field: "renamed", op: "lt", value: "due" }] } } })', "due");
+same('entity.save({ entity: "Report", values: { title: "x" } })', "title");
+// a comment, a variable, a text and a regular expression are no usage
+same('// due\n/* row.values.due */ local.due = input.due; local.t = "the due date"; local.ok = /due/.test(local.due)', "due");
+assert.deepEqual(read('local.due = input.due // l\'échéance\nlocal.t = "due date"', "due").kinds, []);
+// the record a chain comes from
+changed('local.r = entity.read({ entity: "Task", key: { id: 1 } })\nlocal.t = local.r.values.title', 'local.r = entity.read({ entity: "Task", key: { id: 1 } })\nlocal.t = local.r.values.renamed', "title");
+same('local.r = entity.read({ entity: "Report", key: { id: 1 } })\nlocal.t = local.r.values.title + local.r.labels.title', "title");
+changed('const found = entity.list({ entity: "Task" })\nconst one = found.rows[0]\nreturn { title: one.values["title"] }', 'const found = entity.list({ entity: "Task" })\nconst one = found.rows[0]\nreturn { title: one.values["renamed"] }', "title");
+changed('local.p = entity.list({ entity: "Task" })\nforEach({ items: local.p.rows, $$nodes() { local.t = current.values.title } })', 'local.p = entity.list({ entity: "Task" })\nforEach({ items: local.p.rows, $$nodes() { local.t = current.values.renamed } })', "title");
+changed('const p = entity.list({ entity: "Task" })\nconst l = p.rows.map((row) => row.values.title)\nfor (const r of p.rows) use(r.values.title)', 'const p = entity.list({ entity: "Task" })\nconst l = p.rows.map((row) => row.values.renamed)\nfor (const r of p.rows) use(r.values.renamed)', "title");
+changed('const { due } = local.any.values', 'const { renamed: due } = local.any.values', "due");
+// a name two entities have, on a record nothing identifies; a single owner is enough
+unsure('local.t = input.record.values.title', "title");
+changed('local.t = input.record.values.due', 'local.t = input.record.values.renamed', "due");
+unsure('local.a = entity.read({ entity: "Task" })\nlocal.a = entity.read({ entity: "Report" })\nlocal.t = local.a.values.title', "title");
+// what is prepared before the call
+changed('local.v = { due: 1 }\nlocal.v.due = 2\nentity.save({ entity: "Task", values: local.v })', 'local.v = { renamed: 1 }\nlocal.v.renamed = 2\nentity.save({ entity: "Task", values: local.v })', "due");
+unsure('local.v = { due: 1 }\nentity.save({ entity: input.entity, values: local.v })', "due");
+unsure('entity.save({ entity: input.entity, values: { due: 1 } })', "due");
+unsure('local.code = "row.values.due"', "due");
+unsure('function block({ input }) { return { scope: { owner: input.request.user } } }', "owner", "Task", "_flow/blocks/app/entityAccess.block.js");
+// the key of a result keeps its name, and is told
+assert.deepEqual(read('return { due: 1 }', "due").kinds, ["other"]);
+
+// pages
+changed('<p>L\'échéance due</p><EntityTable entity="Task" orderBy="due" columns={[{path:"due",label:"due",format:"date"}]} searchFields={["title","due"]} />',
+	'<p>L\'échéance due</p><EntityTable entity="Task" orderBy="renamed" columns={[{path:"renamed",label:"due",format:"date"}]} searchFields={["title","renamed"]} />', "due", "Task", page);
+changed('<EntityView entity="Task" sections={[{label:"x",fields:["title",{path:"due"}]}]} related={[{entity:"Report",field:"task",columns:[{path:"title"}]}]} />',
+	'<EntityView entity="Task" sections={[{label:"x",fields:["renamed",{path:"due"}]}]} related={[{entity:"Report",field:"task",columns:[{path:"title"}]}]} />', "title", "Task", page);
+changed('<EntityTable entity="Task"><Cell2><Link label="@row.values.title" /></Cell2></EntityTable><EntityTable entity="Report"><Cell2><Link label="@row.values.title" /></Cell2></EntityTable>',
+	'<EntityTable entity="Task"><Cell2><Link label="@row.values.renamed" /></Cell2></EntityTable><EntityTable entity="Report"><Cell2><Link label="@row.values.title" /></Cell2></EntityTable>', "title", "Task", page);
+changed('<script>const cols = [{ path: "due" }];</script><EntityTable entity="Task" columns={cols} />{#each rows as r}{r.due}{/each}',
+	'<script>const cols = [{ path: "renamed" }];</script><EntityTable entity="Task" columns={cols} />{#each rows as r}{r.due}{/each}', "due", "Task", page);
+changed('<EntityForm entity="Report" defaults={{period:page.period}} fields={[{name:"period"}]} />', '<EntityForm entity="Report" defaults={{renamed:page.period}} fields={[{name:"renamed"}]} />', "period", "Report", page);
+unsure('<EntityTable entity={page.kind} columns={[{path:"due"}]} />', "due", "Task", page);
+unsure('<EntityTable entity="Report" columns={[{path:"task.due"}]} />', "due", "Task", page);
+same('<EntityStat entity="Report" period={{field:"title",days:3}} />', "period", "Report", page);
+// demonstration data
+changed('{"entities": {"Task": [{"id": 1, "title": "title"}], "Report": [{"title": "x"}]}}', '{"entities": {"Task": [{"id": 1, "renamed": "title"}], "Report": [{"title": "x"}]}}', "title", "Task", "_flow/resources/entities/demo.json", true);
+// a configuration is told, not changed
+assert.deepEqual(read('sql: "SELECT due FROM task" # due\n# due\n', "due", "Task", "_flow/engine.yaml").found.map((usage) => usage.kind + usage.line), ["other1"]);
+// a source that is not closed is read to its end
+read('<EntityTable entity="Task" columns={[{path:"due"', "due", "Task", page);
+read('local.a = { due: "x', "due");
+console.log("ENTITY_FIELD_USAGES_OK");

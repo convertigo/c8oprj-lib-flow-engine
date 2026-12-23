@@ -6867,6 +6867,7 @@
 			debugSourceInfo: debugSourceInfo,
 			debugSourceTarget: function(info,path,node){return loadEngineModule("debug-source-identities.js").target(info.uri,info.revision,path,node,info.lines);},
 			yamlSourceEdit: function () { return loadEngineModule("yaml-source-edit.js"); },
+			entityFieldUsages: function () { return loadEngineModule("entity-field-usages.js"); },
 			flowLibrary: loadFlowLibrary,
 			sharedLock: sharedLock,
 			nativeFlowMetadata: nativeFlowMetadata,

@@ -5289,7 +5289,8 @@
 				var valuesPath = fieldPath(fieldName) + ".values";
 				var fieldNode = virtualNodeFromPlain(id, "entityField", type || "field", fieldPath(fieldName),
 					fieldName + (type ? ": " + type : ""), field, told(entityNodeInfo(fieldPath(fieldName), fieldName, fieldWritable, Object.assign({
-						traits: ["entity.field"], propertyDefinitions: properties, propertyOrder: Object.keys(properties) },
+						// a dry run of its rename tells the usages of the field (entityFieldUsages)
+						renameUsages: "field", traits: ["entity.field"], propertyDefinitions: properties, propertyOrder: Object.keys(properties) },
 						type !== "enum" ? {} : entitySlot(valuesPath, "Values", "entity.value", fieldWritable, { id: "entity.value.create",
 							label: "Value", name: "value", kind: "entityValue", type: "value", icon: "mdi:format-list-bulleted-type",
 							value: { value: "VALUE", label: "Value" }, description: "Adds a value to the list of this field." }))),
@@ -9011,7 +9012,8 @@
 	function entityModelMutations(mutations) {
 		var all = mutations.length > 0 && !!entityModelFile() && mutations.every(function (mutation) {
 			return mutation && /^(set|replace|merge|delete|remove|renameKey)$/.test(String(mutation.op || "replace"))
-				&& typeof mutation.path === "string" && /^(entities\.|\/entities\/)./.test(mutation.path);
+				&& typeof mutation.path === "string" && /^(entities\.|\/entities\/)./.test(mutation.path)
+				|| mutation && mutation.op === "restoreText" && mutation.path === "entities" && mutations.length === 1;
 		});
 		return all;
 	}
@@ -9059,26 +9061,82 @@
 		});
 	}
 
-	// The sources of the project that hold this name as a word, the data model excepted: pages, Flows, configuration, access rules
-	function filesNaming(name) {
-		var root = projectDirFile(), model = String(entityModelFile().getCanonicalPath()), found = [];
-		var word = new RegExp("(^|[^A-Za-z0-9_$])" + name + "(?![A-Za-z0-9_$])");
+	// Each source of the project, with its working copy when it has one, the data model excepted: visit(path, text, file)
+	function visitProjectSources(visit) {
+		var root = projectDirFile(), sources = env.sources, model = String(entityModelFile().getCanonicalPath());
 		function read(folder) {
-			Arrays.asList(folder.listFiles() || []).toArray().forEach(function (file) {
+			(sources ? sources.files(folder) : Arrays.asList(folder.listFiles() || []).toArray()).forEach(function (file) {
 				var fileName = String(file.getName());
-				if (file.isDirectory()) {
+				if (sources ? sources.isDirectory(file) : file.isDirectory()) {
 					if (!/^(node_modules|schemas|resources|\..*)$/.test(fileName)) read(file);
-				} else if (/\.(js|ts|svelte|yaml|json)$/.test(fileName) && String(file.getCanonicalPath()) !== model
-						&& word.test(String(FileUtils.readFileToString(file, "UTF-8")))) {
-					found.push(String(root.toPath().relativize(file.toPath())).replace(/\\/g, "/"));
+				} else if (/\.(js|ts|svelte|yaml|json)$/.test(fileName) && String(file.getCanonicalPath()) !== model) {
+					visit(String(root.toPath().relativize(file.toPath())).replace(/\\/g, "/"), sourceText(file), file);
 				}
 			});
 		}
 		read(new File(root, "_flow"));
+	}
+	function sourceText(file) {
+		return env.sources ? env.sources.read(file) : String(FileUtils.readFileToString(file, "UTF-8"));
+	}
+
+	// The sources of the project that hold this name as a word: pages, Flows, configuration, access rules
+	function filesNaming(name) {
+		var word = new RegExp("(^|[^A-Za-z0-9_$])" + name + "(?![A-Za-z0-9_$])"), found = [];
+		visitProjectSources(function (path, text) { if (word.test(text)) found.push(path); });
 		return found.sort();
 	}
 
-	function applyEntityModelMutation(model, mutation, blocks) {
+	// The usages of a field in the sources of the project (entity-field-usages.js), those of the demonstration data included.
+	// name: its new name; edited: the sources an earlier mutation of the same request wrote
+	function entityFieldUsages(model, entityName, field, name, edited) {
+		var reader = env.entityFieldUsages(), entities = {}, out = { change: [], unsure: [], other: [], sources: {} };
+		Object.keys(model.entities).forEach(function (key) { entities[key] = Object.keys(model.entities[key] && model.entities[key].fields || {}); });
+		function read(path, text, file, data) {
+			var absolute = String(file.getCanonicalPath());
+			if (Object.prototype.hasOwnProperty.call(edited, absolute)) text = edited[absolute];
+			var usages = reader.analyze({ text: text, path: path, entity: entityName, field: field, name: name || field, entities: entities, data: data });
+			usages.forEach(function (usage) { out[usage.kind].push({ file: usage.file, line: usage.line, text: usage.text }); });
+			if (name && usages.some(function (usage) { return usage.kind === "change"; })) out.sources[absolute] = reader.rename(text, usages);
+		}
+		visitProjectSources(function (path, text, file) { if (!/\.json$/.test(path)) read(path, text, file, false); });
+		var dataPath = model.demo && model.demo.dataFile || "_flow/resources/entities/demo.json", demo = new File(projectDirFile(), dataPath);
+		if (env.sources ? env.sources.isFile(demo) : demo.isFile()) read(dataPath, sourceText(demo), demo, true);
+		return out;
+	}
+
+	function usagePlaces(usages) {
+		var places = [];
+		usages.forEach(function (usage) { var place = usage.file + ":" + usage.line; if (places.indexOf(place) < 0) places.push(place); });
+		return places.slice(0, 5).join(", ") + (places.length > 5 ? " and " + (places.length - 5) + " more" : "");
+	}
+
+	// The column that keeps the values of a field: a renamed field stays in it. "" when nothing is stored, or when the
+	// database, whose tables were written, has no such column yet.
+	function entityFieldColumn(model, entityName, field) {
+		if (!env.flowLibrary) return "";
+		try {
+			var store = env.flowLibrary("lib_flow_entity.entity-store"), root = String(projectDirFile());
+			var context = { lib: function (name) { return env.flowLibrary(name); }, parseYaml: function (text) { return parseYamlSource(text, "{}"); } };
+			var entity = env.flowLibrary("lib_flow_entity.entity-model").resolve(model, env.flowLibrary("lib_flow_entity.entity-traits"),
+				store.imports(context, root, model).entities).entities[entityName];
+			var stored = entity.fields[field], applied = new File(root, "_private/flow/entity-schema-applied.json");
+			if (entity.source || stored.computed) return "";
+			if (applied.isFile()) {
+				var tables = JSON.parse(String(FileUtils.readFileToString(applied, "UTF-8"))).document.tables;
+				if (!tables.some(function (table) {
+					return table.name === entity.storage.table && table.columns.some(function (column) { return column.name === stored.column; });
+				})) return "";
+			}
+			return stored.column;
+		} catch (unresolved) {
+			// a model the library cannot read keeps the column it declares
+			return "";
+		}
+	}
+
+	// work: what the mutations of a request change beside the model, { usages, sources }
+	function applyEntityModelMutation(model, mutation, blocks, work) {
 		var parts = parseMutationPath(mutation.path), op = String(mutation.op || "replace"), entities = model.entities;
 		if (parts[0] === "") parts = parts.slice(1);
 		var entity = entities && entities[parts[1]], field = parts[2] === "fields" && parts.length > 3 && entity && entity.fields ? entity.fields[parts[3]] : undefined;
@@ -9098,12 +9156,23 @@
 					+ (named.length > 5 ? "…" : "") + ". Renaming it here would leave them with the former name.", null,
 					"Search " + from + " in the files, and change its name there and in " + entityModelRelativePath() + ".");
 			}
+			if (parts.length === 4) {
+				var usages = work.usages = entityFieldUsages(model, parts[1], from, name, work.sources), column = entityFieldColumn(model, parts[1], from);
+				if (usages.unsure.length && !work.dryRun) raise("ENTITY_FIELD_USAGE_UNSURE", parts[1] + "." + from + " cannot be renamed safely: nothing says whether "
+					+ usagePlaces(usages.unsure) + " names this field.", null, "Change the name there first, then rename the field.");
+				Object.assign(work.sources, usages.sources);
+			}
 			renameInEntityModel(entities, parts[1], parts[3], name);
+			if (column && !(entity.storage && entity.storage.columns && entity.storage.columns[name])) {
+				entity.storage = Object.assign({}, entity.storage, { columns: Object.assign({}, entity.storage && entity.storage.columns) });
+				entity.storage.columns[name] = column;
+			}
 			if (parts.length === 2) model.entities = withRenamedKey(entities, from, name);
 			else entity.fields = withRenamedKey(entity.fields, from, name);
 			mutation.selectionMutationPath = parts.slice(0, -1).concat([name]).join(".");
 			return;
 		}
+		if (/^(delete|remove)$/.test(op)) refuseUsedEntityRemoval(model, parts, field, work);
 		if (parts.length > 4 && typeof field === "string") field = entity.fields[parts[3]] = { type: field };
 		var last = parts[parts.length - 1], value = mutation.value;
 		// a value added to a list; an emptied property is removed from the model
@@ -9136,6 +9205,19 @@
 		}
 	}
 
+	// An entity or a field the sources still name is not deleted: the pages and the Flows would fail when they run
+	function refuseUsedEntityRemoval(model, parts, field, work) {
+		if (parts.length === 4 && field !== undefined) {
+			var usages = work.usages = entityFieldUsages(model, parts[1], parts[3], null, work.sources), used = usages.change.concat(usages.unsure);
+			if (used.length && !work.dryRun) raise("ENTITY_FIELD_USED", parts[1] + "." + parts[3] + " is still used: " + usagePlaces(used) + ".",
+				null, "Remove it from these places first, then delete the field.");
+		} else if (parts.length === 2 && model.entities[parts[1]]) {
+			var named = filesNaming(parts[1]);
+			if (named.length) raise("ENTITY_NAMED_ELSEWHERE", parts[1] + " is still named in " + named.slice(0, 5).join(", ")
+				+ (named.length > 5 ? " and " + (named.length - 5) + " more" : "") + ".", null, "Remove it from these files first, then delete the entity.");
+		}
+	}
+
 	// The entity, the field or the value a path of the model belongs to: a property is not a node of the tree
 	function entityNodePath(path) {
 		var parts = parseMutationPath(path).filter(Boolean), field = parts[2] === "fields" && parts.length > 3;
@@ -9155,21 +9237,29 @@
 	function writeEntityModel(request, blocks, mutations) {
 		var file = entityModelFile(), oldText = String(FileUtils.readFileToString(file, "UTF-8"));
 		var model = parseYamlSource(oldText, "{}"), before = entityModelDiagnostics(model, oldText).map(function (problem) { return problem.message; });
-		var selection = "";
+		var selection = "", restored = null, work = { sources: {}, usages: null, dryRun: request.dryRun === true };
 		mutations.forEach(function (mutation) {
 			mutation = Object.assign({}, mutation);
-			applyEntityModelMutation(model, mutation, blocks);
+			if (mutation.op === "restoreText") {
+				// a former text of the model, that the history of the Studio gives back
+				if (mutation.expected !== oldText) raise("ENTITY_MODEL_CHANGED", entityModelRelativePath() + " was changed elsewhere: this change of the data model is not undone.");
+				restored = String(mutation.value);
+				model = parseYamlSource(restored, "{}");
+				return;
+			}
+			applyEntityModelMutation(model, mutation, blocks, work);
 			selection = /^(delete|remove)$/.test(String(mutation.op)) ? "" : entityNodePath(mutation.selectionMutationPath || mutation.path);
 		});
 		var refused = entityModelDiagnostics(model, oldText).filter(function (problem) { return before.indexOf(problem.message) < 0; });
 		if (refused.length) raise(refused[0].code, refused[0].message, refused[0].path, refused[0].hint);
-		var edited = engineSourceFor(oldText, model), text = edited.source;
+		var edited = restored !== null ? { source: restored } : engineSourceFor(oldText, model), text = edited.source;
 		if (edited.sourceEdit === "rewritten") {
 			if (/^\s*\{/.test(oldText)) text = JSON.stringify(model, null, 2) + "\n";
 			else if (/(?:^|\s)#/.test(oldText)) raise("ENTITY_MODEL_NOT_EDITABLE", "This change would write the whole model again and lose its comments.",
 				null, "Change it in the Code view of " + entityModelRelativePath() + ".");
 		}
-		if (request.dryRun !== true && text !== oldText) FileUtils.writeStringToFile(file, text, "UTF-8");
+		var sources = !work.dryRun && Object.keys(work.sources).length ? work.sources : undefined;
+		if (!work.dryRun && text !== oldText) FileUtils.writeStringToFile(file, text, "UTF-8");
 		var described = request.includeTree === false ? {} : describeTreeRequest({ target: "engine", projectionPaths: ["entities"],
 			definition: parseYamlSource(request.engineSource, "version: 1\n") }, blocks);
 		return {
@@ -9179,7 +9269,12 @@
 			sourceFile: String(file.getAbsolutePath()),
 			source: request.engineSource === undefined || request.engineSource === null ? undefined : String(request.engineSource),
 			changed: text !== oldText,
-			written: request.dryRun !== true && text !== oldText,
+			written: !work.dryRun && text !== oldText,
+			// the texts before and after, by which the history of the Studio undoes this change; the sources that name
+			// the renamed field, which the host keeps as working copies
+			writtenText: !work.dryRun && text !== oldText ? { before: oldText, after: text } : undefined,
+			sourceChanges: sources,
+			usages: work.usages ? { change: work.usages.change, unsure: work.usages.unsure, other: work.usages.other } : undefined,
 			selectionMutationPath: selection,
 			selectionVirtualPath: selection,
 			children: described.children || []
