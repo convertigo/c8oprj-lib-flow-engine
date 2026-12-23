@@ -3390,6 +3390,12 @@
 		var order = measureFrontendAuthoring("propertyOrder", function () {
 			return frontendAuthoringPropertyOrder(node, definitions);
 		});
+		var called = frontendDefaultCall(definitions, node.props || {});
+		if (called) {
+			definitions = Object.assign({}, definitions, { calls: propertyDefinition("Calls", "Information",
+				"The Flow this component calls for its data and its changes: its rules are there.", { readOnly: true }) });
+			order = order.concat(["calls"]);
+		}
 		var info = measureFrontendAuthoring("info", function () {
 			return insertMutationPath
 				? frontendContainerInfo(sourceFile, mutationPath, insertMutationPath, definitions, order, true)
@@ -3405,6 +3411,7 @@
 			info.readOnlyReference = !!(request && request.readOnlyReference);
 		}
 		if (node.descriptorId) info.descriptorId = String(node.descriptorId);
+		if (called) info.calls = called;
 		// the errors and warnings that name this node (tellFrontendNodeDiagnostics)
 		if (node.diagnostics && node.diagnostics.length) info.diagnostics = node.diagnostics;
 		var definition = measureFrontendAuthoring("definition", function () {
@@ -3448,6 +3455,14 @@
 		projected.children.forEach(function (child, index) {
 			addFrontendAuthoringNode(virtual, child, projected.path + "." + frontendAuthoringPathSegment(child, index), sourceFile || modelFile, request);
 		});
+	}
+
+	// The Flow a component calls while the property that would name others is empty: the definition of this property says it
+	// (calls: ".EntityGateway"). The tree goes to it, and its References list the component.
+	function frontendDefaultCall(definitions, props) {
+		if (definitions && definitions.calls) return "";
+		var named = Object.keys(definitions || {}).filter(function (key) { return definitions[key] && typeof definitions[key].calls === "string"; })[0];
+		return named && (props[named] === undefined || props[named] === null || props[named] === "") ? definitions[named].calls : "";
 	}
 
 	function applyFrontendAuthoringSourcePath(info, node) {
@@ -4165,7 +4180,7 @@
 		if (value.catalogProperty === true) {
 			definition.catalogProperty = true;
 		}
-		["mode", "targetType", "required", "editorContext", "choices", "freeText", "enumLabels"].forEach(function (key) {
+		["mode", "targetType", "required", "editorContext", "choices", "calls", "freeText", "enumLabels"].forEach(function (key) {
 			if (value[key] !== undefined) definition[key] = normalizeTree(value[key]);
 		});
 		return resolvedPlainPropertyDefinition(definition);
