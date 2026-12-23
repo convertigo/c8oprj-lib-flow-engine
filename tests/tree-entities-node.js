@@ -121,6 +121,10 @@ drafts[String(page.getCanonicalPath())] = draft;
 var asked = mutate({ op: "renameKey", path: "entities.Item.fields.size", value: "weight" }, { dryRun: true, frontendSourceDrafts: drafts });
 assertTrue(asked.ok === true && asked.written === false && !asked.sourceChanges && asked.usages.change.length === 2 && asked.usages.change[1].file === "_flow/flows/items.flow.js"
 	&& asked.usages.change[1].line === 2 && modelText() === commented, "a dry run tells the usages: " + JSON.stringify(asked.usages));
+var hidden = {};
+hidden[String(page.getCanonicalPath())] = "local.rows = 0\n";
+assertTrue(mutate({ op: "renameKey", path: "entities.Item.fields.size", value: "weight" }, { dryRun: true, frontendSourceDrafts: hidden }).usages.change.length === 1,
+	"a usage of the saved file its working copy no longer shows is told");
 var followed = mutate({ op: "renameKey", path: "entities.Item.fields.size", value: "weight" }, { frontendSourceDrafts: drafts });
 assertTrue(followed.ok === true && followed.sourceChanges[String(page.getCanonicalPath())] === draft.replace("size: 3", "weight: 3").replace("values.size", "values.weight")
 	&& String(files.readFileToString(page, "UTF-8")) === listing.replace("size: 3", "weight: 3") && followed.writtenTexts.length === 2

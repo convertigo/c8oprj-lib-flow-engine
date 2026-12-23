@@ -9105,8 +9105,15 @@
 			}
 			var effective = usages(next.draft !== null ? next.draft : next.savedAfter);
 			effective.forEach(function (usage) { out[usage.kind].push({ file: usage.file, line: usage.line, text: usage.text }); });
+			var under = next.draft !== null && next.savedAfter !== null ? usages(next.savedAfter) : null;
+			// the saved file is written too: what its working copy no longer shows is told as the rest
+			if (under) under.forEach(function (usage) {
+				if (!effective.some(function (shown) { return shown.kind === usage.kind && shown.text === usage.text; })) {
+					out[usage.kind].push({ file: usage.file, line: usage.line, text: usage.text });
+				}
+			});
 			if (!name) return;
-			if (next.savedAfter !== null) next.savedAfter = reader.rename(next.savedAfter, next.draft !== null ? usages(next.savedAfter) : effective);
+			if (next.savedAfter !== null) next.savedAfter = reader.rename(next.savedAfter, under || effective);
 			if (next.draft !== null) next.draft = reader.rename(next.draft, effective);
 			out.texts[absolute] = next;
 		}
@@ -9268,6 +9275,17 @@
 				null, "Change it in the Code view of " + entityModelRelativePath() + ".");
 		}
 		var written = [], drafts = {};
+		// a file saved since it was read is never overwritten
+		function check(target, path, before) {
+			if (String(FileUtils.readFileToString(target, "UTF-8")) !== before) raise("ENTITY_MODEL_CHANGED", path + " was saved during this change: nothing is changed.", null, "Make the change again.");
+		}
+		if (!work.dryRun) {
+			Object.keys(work.texts).forEach(function (path) {
+				var source = work.texts[path];
+				if (source.saved !== source.savedAfter) check(source.file, source.path, source.saved);
+			});
+			check(file, entityModelRelativePath(), oldText);
+		}
 		function save(target, path, before, after) {
 			if (work.dryRun || before === after) return;
 			FileUtils.writeStringToFile(target, after, "UTF-8");

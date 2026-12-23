@@ -55,7 +55,7 @@
 				template.e = ++pos;
 				continue;
 			}
-			if (c === "/" && (!last || last.open === "(" && last.index > 0 && /^(if|while|for|with)$/.test(parent.kids[last.index - 1].v) || last.t === "p" && REGEX_BEFORE.test(last.v) || last.t === "id" && REGEX_BEFORE.test(last.v))) {
+			if (c === "/" && (!last || last.open === "(" && last.index > 0 && /^(if|while|for|with)$/.test(parent.kids[last.index - 1].v) && !(last.index > 1 && /^\??\.$/.test(parent.kids[last.index - 2].v)) || last.t === "p" && REGEX_BEFORE.test(last.v) || last.t === "id" && REGEX_BEFORE.test(last.v))) {
 				var r = pos + 1, inClass = false;
 				while (r < end && text.charAt(r) !== "\n" && (inClass || text.charAt(r) !== "/")) {
 					if (text.charAt(r) === "\\") r++;
@@ -365,14 +365,18 @@
 			}
 			if (node.open === "tag") {
 				var own = attributeText(node, "entity");
-				if (own !== undefined) node.attrs.forEach(function (item) { given(item.name, item.kids, own, []); });
+				if (own !== undefined) {
+					own = owner([], "", own, node.attrs.filter(function (item) { return item.name === "targetProject"; })[0]).entity;
+					node.attrs.forEach(function (item) { given(item.name, item.kids, own, []); });
+				}
 			} else if (node.open === "{") {
 				var named = entryOf(node, "entity");
 				if (!named || isData(node)) return;
+				var target = owner([], "", literal(named.value), entryOf(node, "targetProject")).entity;
 				entries(node).forEach(function (entry) {
-					given(entry.name, entry.value, literal(named.value), []);
+					given(entry.name, entry.value, target, []);
 					var options = entry.name === "options" && entry.value.length === 1 && entry.value[0].open === "{" && entry.value[0];
-					if (options) entries(options).forEach(function (option) { given(option.name, option.value, literal(named.value), ["options"]); });
+					if (options) entries(options).forEach(function (option) { given(option.name, option.value, target, ["options"]); });
 				});
 			}
 		});
@@ -380,7 +384,7 @@
 		function ofAlias(chain, keys, role, exact) {
 			var uses = aliases[textOf(chain)] || [], kinds = uses.map(function (use) {
 				var kind = holds(use.keys.concat(keys), role, exact);
-				return !kind || use.entity && use.entity !== entity ? "other" : use.entity && kind === "field" ? "change" : "unsure";
+				return !kind || use.entity !== null && use.entity !== entity ? "other" : use.entity !== null && kind === "field" ? "change" : "unsure";
 			});
 			if (!kinds.length) return "";
 			return kinds.every(function (kind) { return kind === kinds[0]; }) ? kinds[0] : "unsure";
@@ -477,11 +481,12 @@
 			return found;
 		}
 		nodes.forEach(function (node) {
-			var custom = node.t === "id" && /^(field_|cell_)(.*)$/.exec(node.v);
+			var before = node.parent && node.parent.kids && node.parent.kids[node.index - 1];
+			var custom = /^(field_|cell_)(.*)$/.exec(node.open === "attr" ? node.name : node.t === "id" && before && before.v === "snippet" ? node.v : "");
 			if (custom && custom[2] === field) {
-				// {#snippet field_due(…)} of a form or a table of the entity
+				// {#snippet field_due(…)} or field_due={…} of a form or a table of the entity
 				var element = elementOf(node), own = element && attributeText(element, "entity");
-				if (own === undefined || own === null || own === entity) tell(node, own === entity ? "change" : "unsure", custom[1]);
+				if (own === undefined || own === null || own === entity) tell(node, own === entity && node.t === "id" ? "change" : "unsure", custom[1]);
 				return;
 			}
 			if (node.t === "id" && node.v === field) tell(node, kindOf(node, true), "");

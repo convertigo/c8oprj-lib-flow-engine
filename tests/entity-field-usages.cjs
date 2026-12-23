@@ -79,6 +79,10 @@ changed('<EntityForm entity="Report" defaults={{period:page.period}} fields={[{n
 changed('{#if ok}{/if}<EntityTable entity="Task" orderBy="due" />{#each page.l.rows as row}{:else}{@render x(row.values.due)}{/each}', '{#if ok}{/if}<EntityTable entity="Task" orderBy="renamed" />{#each page.l.rows as row}{:else}{@render x(row.values.renamed)}{/each}', "due", "Task", page);
 changed('<EntityForm entity="Task">{#snippet field_due(f, value)}{value}{/snippet}</EntityForm>', '<EntityForm entity="Task">{#snippet field_renamed(f, value)}{value}{/snippet}</EntityForm>', "due", "Task", page);
 same('<EntityForm entity="Report">{#snippet field_title(f, value)}{value}{/snippet}</EntityForm>', "title", "Task", page);
+same('<EntityForm entity="Task">{page.field_due}</EntityForm>', "due", "Task", page);
+unsure('<EntityForm entity="Task" field_due={custom} />', "due", "Task", page);
+same('<script>const sort = "due";</script><EntityTable entity="Task" targetProject="Remote" orderBy={sort} />', "due", "Task", page);
+changed('local.t = entity.read({ entity: "Task" })\nlocal.x = math.if(x) / local.t.values.due / 2', 'local.t = entity.read({ entity: "Task" })\nlocal.x = math.if(x) / local.t.values.renamed / 2', "due");
 unsure('<EntityTable entity={page.kind} columns={[{path:"due"}]} />', "due", "Task", page);
 unsure('<EntityTable entity="Report" columns={[{path:"task.due"}]} />', "due", "Task", page);
 same('<EntityStat entity="Report" period={{field:"title",days:3}} />', "period", "Report", page);
