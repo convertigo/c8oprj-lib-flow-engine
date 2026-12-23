@@ -35,6 +35,11 @@ changed('local.p = entity.list({ entity: "Task" })\nforEach({ items: local.p.row
 changed('const p = entity.list({ entity: "Task" })\nconst l = p.rows.map((row) => row.values.title)\nfor (const r of p.rows) use(r.values.title)', 'const p = entity.list({ entity: "Task" })\nconst l = p.rows.map((row) => row.values.renamed)\nfor (const r of p.rows) use(r.values.renamed)', "title");
 changed('local.r = entity.read({ entity: "Task" })\nconst { due } = local.r.values', 'local.r = entity.read({ entity: "Task" })\nconst { renamed: due } = local.r.values', "due");
 changed('local.r = entity.read({ entity: "Task" })\nlocal.t = local.r.values?.["due"] + local.r.key.due', 'local.r = entity.read({ entity: "Task" })\nlocal.t = local.r.values?.["renamed"] + local.r.key.renamed', "due");
+// two loops that name their record alike, on one line or without a block
+changed('const t = entity.list({ entity: "Task" })\nconst p = entity.list({ entity: "Person" })\nfor (const r of p.rows) {}\nfor (const r of p.rows) result.x = 1; for (const r of t.rows) result.x = r.values.due; for (const r of p.rows) result.x = r.values.due',
+	'const t = entity.list({ entity: "Task" })\nconst p = entity.list({ entity: "Person" })\nfor (const r of p.rows) {}\nfor (const r of p.rows) result.x = 1; for (const r of t.rows) result.x = r.values.renamed; for (const r of p.rows) result.x = r.values.due', "due");
+changed('const t = entity.list({ entity: "Task" })\nfor (const r of t.rows)\n  result.x = String(\n    r.values.due\n  )', 'const t = entity.list({ entity: "Task" })\nfor (const r of t.rows)\n  result.x = String(\n    r.values.renamed\n  )', "due");
+changed('const t = entity.list({ entity: "Task" })\nfor (const r of t.rows)\n  if (input.ok) { result.ok = true }\n  else { result.x = r.values.due }', 'const t = entity.list({ entity: "Task" })\nfor (const r of t.rows)\n  if (input.ok) { result.ok = true }\n  else { result.x = r.values.renamed }', "due");
 // a record nothing identifies: a Flow may read it from elsewhere, a page shows entities, and the gateway receives them
 unsure('local.t = input.record.values.title', "title");
 unsure('local.t = input.record.values.due', "due");

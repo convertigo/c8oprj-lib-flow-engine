@@ -203,13 +203,17 @@
 	function textOf(parts) { return parts.join(".").replace(/\.(\[\]|\(\))/g, "$1"); }
 	function literal(nodes) { return nodes && nodes.length === 1 && nodes[0].t === "str" ? nodes[0].v : null; }
 
-	// request: text, path, project (its name), field, entity, name (the new name), entities: { <entity>: [its fields] }, data: it holds the demonstration data
-	function analyze(request) {
-		var text = String(request.text), path = String(request.path), field = request.field, entity = request.entity;
-		var word = new RegExp("(^|[^A-Za-z0-9_$])" + field.replace(/\$/g, "\\$") + "(?![A-Za-z0-9_$])");
-		var found = [];
-		if (!word.test(text.replace(/(^|[^\w$])(?:field|cell)_/g, "$1"))) return found;
-		var owners = Object.keys(request.entities).filter(function (name) { return request.entities[name].indexOf(field) >= 0; });
+	function contains(list, node) { return list.some(function (item) { return item === node; }); }
+	function elementOf(node) { for (; node; node = node.parent) if (node.el) return node.open === "tag" ? node : node.el; return null; }
+	// undefined: the element has no such attribute; null: it is computed
+	function attributeText(tag, name) {
+		var value = tag.attrs.filter(function (item) { return item.name === name; })[0];
+		return value ? literal(value.kids) : undefined;
+	}
+
+	// A source as nodes, with what its variables are given and the entity of the record a chain holds. request: text, path
+	function open(request) {
+		var text = String(request.text), path = String(request.path);
 		var root = group("root", 0), nodes = [];
 		if (/\.svelte$/.test(path)) readMarkup(text, root);
 		else if (/\.(js|ts|json)$/.test(path)) readScript(text, 0, text.length, root);
@@ -217,7 +221,7 @@
 		if (root) (function walk(node) { nodes.push(node); (node.kids || []).forEach(walk); }(root));
 
 		// chain -> what it is given in this source: the nodes of each assignment
-		var assigned = Object.create(null), chainEntities = Object.create(null), aliases = Object.create(null);
+		var assigned = Object.create(null), chainEntities = Object.create(null);
 		nodes.forEach(function (node) {
 			if (node.t !== "p" || node.v !== "=" || !node.parent) return;
 			var kids = node.parent.kids, target = chainEnd(kids, node.index - 1);
@@ -263,11 +267,20 @@
 			}
 			return parts.length === 1 ? entityOfVariable(parts[0], from, depth) : null;
 		}
+		// two loops can name their record alike: a use belongs to the one whose block, or whose statement, holds it
+		function inLoop(node, head) {
+			var kids = head.parent.kids, first = head.index + 1, last = first;
+			if (!node || !kids[first]) return false;
+			// "if … else …" without a block is one statement
+			function goesOn(at) { return kids[at] && kids[at].t === "id" && /^(else|catch|finally)$/.test(kids[at].v); }
+			if (kids[first].open !== "{") while (kids[last + 1] && (!endsStatement(kids, last + 1, first) || goesOn(last + 1) || goesOn(last + 2))) last++;
+			return node.s >= head.s && node.s < kids[last].e;
+		}
 		// the record of a loop: current of forEach and list.map, the parameter of rows.map(row => …), {#each rows as row}, row under an entity component
 		function entityOfVariable(name, from, depth) {
 			for (var node = from; node && node.parent; node = node.parent) {
 				var holder = node.parent;
-				if (holder.open === "{" && name === "current") {
+				if (holder.open === "{" && name === "current" && holder.index === 0 && holder.parent && holder.parent.open === "(") {
 					var items = entryOf(holder, "items");
 					if (items && !contains(items.value, node)) return entityOfNodes(items.value, holder, depth);
 				}
@@ -278,15 +291,16 @@
 					if (parameter && parameter.v === name && method && method.length > 1) return entityOfChain(method.slice(0, -1), holder, depth + 1);
 				}
 			}
-			for (var i = 0; i < nodes.length; i++) {
+			for (var i = 0, around = null; i < nodes.length; i++) {
 				var each = nodes[i], kids = each.kids || [];
 				if (each.open === "expr" && kids.length > 3 && kids[0].v === "each") {
 					var as = kids.filter(function (kid) { return kid.t === "id" && kid.v === "as"; })[0];
 					if (as && kids[as.index + 1] && kids[as.index + 1].v === name) return entityOfNodes(kids.slice(1, as.index), each, depth);
 				}
 				var loop = each.t === "id" && each.v === "of" && each.parent.open === "(" && each.parent.kids[each.index - 1];
-				if (loop && loop.v === name) return entityOfNodes(each.parent.kids.slice(each.index + 1), each.parent, depth);
+				if (loop && loop.v === name && inLoop(from, each.parent)) around = each;
 			}
+			if (around) return entityOfNodes(around.parent.kids.slice(around.index + 1), around.parent, depth);
 			if (name === "row") {
 				for (var element = elementOf(from); element; element = element.el) {
 					var own = attributeText(element, "entity");
@@ -295,13 +309,19 @@
 			}
 			return null;
 		}
-		function contains(list, node) { return list.some(function (item) { return item === node; }); }
-		function elementOf(node) { for (; node; node = node.parent) if (node.el) return node.open === "tag" ? node : node.el; return null; }
-		// undefined: the element has no such attribute; null: it is computed
-		function attributeText(tag, name) {
-			var value = tag.attrs.filter(function (item) { return item.name === name; })[0];
-			return value ? literal(value.kids) : undefined;
-		}
+		return { root: root, nodes: nodes, assigned: assigned, endsStatement: endsStatement, entityOfChain: entityOfChain,
+			entries: entries, entryOf: entryOf, chainEnd: chainEnd, chainOf: chainOf, textOf: textOf, literal: literal };
+	}
+
+	// request: text, path, project (its name), field, entity, name (the new name), entities: { <entity>: [its fields] }, data: it holds the demonstration data
+	function analyze(request) {
+		var text = String(request.text), path = String(request.path), field = request.field, entity = request.entity;
+		var word = new RegExp("(^|[^A-Za-z0-9_$])" + field.replace(/\$/g, "\\$") + "(?![A-Za-z0-9_$])");
+		var found = [];
+		if (!word.test(text.replace(/(^|[^\w$])(?:field|cell)_/g, "$1"))) return found;
+		var owners = Object.keys(request.entities).filter(function (name) { return request.entities[name].indexOf(field) >= 0; });
+		var source = open(request), root = source.root, nodes = source.nodes, assigned = source.assigned, endsStatement = source.endsStatement, entityOfChain = source.entityOfChain;
+		var aliases = Object.create(null);
 
 		// what an object holds is data, not the description of an entity: values={{ entity: "…" }}
 		function isData(object) {
@@ -507,5 +527,5 @@
 		return text;
 	}
 
-	return { analyze: analyze, rename: rename };
+	return { analyze: analyze, open: open, rename: rename };
 }());

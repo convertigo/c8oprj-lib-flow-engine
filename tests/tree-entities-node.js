@@ -37,6 +37,18 @@ assertTrue(equipment.summary === "Equipment (Equipments)" && equipment.children.
 assertTrue(find(tree, "entities.Equipment.fields.label").summary === "label: string" && find(tree, "entities.Equipment.fields.serial").summary === "serial: string",
 	"a field says its type");
 function modelText() { return String(files.readFileToString(new java.io.File(__flowProjectDir, "_flow/data/model.yaml"), "UTF-8")); }
+// the places of a field, from the model to the answers of the Flows, for a field that is there and for one to add
+files.writeStringToFile(new java.io.File(__flowProjectDir, "_flow/flows/equipment_list.flow.js"), [
+	"const _flow = { sourceVersion: 3 }", "", "function equipment_list({ input, config, result }) {", '  const page = entity.list({ entity: "Equipment" })',
+	"  return { items: page.rows.map(row => ({", "    label: row.values.label,", "  })) }", "}", ""].join("\n"), "UTF-8");
+function fieldPlaces(request) { return JSON.parse(String(engine.entityFieldPlaces(JSON.stringify(request)))); }
+function brief(out) { return (out.places || []).map(function (one) { return one.place + " " + one.state + " " + one.file + ":" + one.line + " " + one.sure; }).join("|") || JSON.stringify(out); }
+var atLabel = brief(fieldPlaces({ entity: "Equipment", field: "label" })), atOwner = brief(fieldPlaces({ entity: "Equipment", field: "owner" }));
+assertTrue(atLabel === "entity present _flow/data/model.yaml:9 true|response present _flow/flows/equipment_list.flow.js:6 true", "the places of a field: " + atLabel);
+assertTrue(atOwner === "entity missing _flow/data/model.yaml:8 true|response missing _flow/flows/equipment_list.flow.js:6 true", "the places a field would go to: " + atOwner);
+assertTrue(fieldPlaces({ entity: "Nope", field: "label" }).error.code === "ENTITY_NOT_FOUND" && fieldPlaces({ entity: "User", field: "a b" }).error.code === "INVALID_ENTITY_FIELD",
+	"an unknown entity or a wrong name is refused");
+files.deleteQuietly(new java.io.File(__flowProjectDir, "_flow/flows/equipment_list.flow.js"));
 function mutate(mutation, more) {
 	var request = { target: "engine", engineSource: "version: 1\n", projectionPaths: ["entities"], mutation: mutation };
 	Object.keys(more || {}).forEach(function (key) { request[key] = more[key]; });

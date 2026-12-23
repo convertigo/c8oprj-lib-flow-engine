@@ -9204,6 +9204,28 @@
 		return out;
 	}
 
+	// The places a field of an entity goes through, from the data model to the answers of the Flows (entity-field-places.js),
+	// there or missing, each with its file, its line and whether it is sure. A field the model does not have yet is told
+	// the places it would go to. The pages are not read. request: entity, field
+	function entityFieldPlaces(request) {
+		var file = entityModelFile(), entity = String(request.entity || ""), field = String(request.field || "");
+		if (!file) raise("ENTITY_MODEL_NOT_FOUND", "This project has no data model.", null, "Add an entity first.");
+		var text = sourceText(file), entities = {}, declared = entitiesOfModel(parseYamlSource(text, "{}"));
+		Object.keys(declared).forEach(function (name) { entities[name] = Object.keys(declared[name] && declared[name].fields || {}); });
+		if (!Object.prototype.hasOwnProperty.call(entities, entity)) {
+			raise("ENTITY_NOT_FOUND", "Unknown entity: " + entity + ".", null, "Use one of: " + Object.keys(entities).sort().join(", ") + ".");
+		}
+		if (!/^[A-Za-z_$][\w$]*$/.test(field)) raise("INVALID_ENTITY_FIELD", "Not the name of a field: " + field + ".");
+		var reader = env.entityFieldPlaces(), usages = env.entityFieldUsages(), at = reader.modelLine(text, entity, field);
+		var known = entities[entity].indexOf(field) >= 0, out = [];
+		var place = { place: "entity", state: known ? "present" : "missing", sure: at.exact === known, file: entityModelRelativePath(), line: at.line, text: at.text };
+		if (!place.sure) place.reason = "The line of the field is not found in the model.";
+		visitProjectSources(function (path, source) {
+			out = out.concat(reader.analyze({ text: source, path: path, project: String(projectDirFile().getName()), entity: entity, field: field, entities: entities }, usages));
+		});
+		return { ok: true, entity: entity, field: field, places: [place].concat(out.sort(function (a, b) { return a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line; })) };
+	}
+
 	function usagePlaces(usages) {
 		var places = [];
 		usages.forEach(function (usage) { var place = usage.file + ":" + usage.line; if (places.indexOf(place) < 0) places.push(place); });
@@ -10051,6 +10073,7 @@
 			authoringActionMutationFromTreeRequest: authoringActionMutationFromTreeRequest,
 			authoringTransferMutationFromTreeRequest: authoringTransferMutationFromTreeRequest,
 			stepSiblingMutation: stepSiblingMutation,
+			entityFieldPlaces: entityFieldPlaces,
 			authoringMoveFromTreeRequest: authoringMoveFromTreeRequest,
 			authoringInsertTargetFromTreeRequest: authoringInsertTargetFromTreeRequest,
 			frontendPrivateCallDiagnostics: frontendPrivateCallDiagnostics,
@@ -10123,6 +10146,9 @@
 		},
 		authoringTransferMutationFromTreeRequest: function (request, blocks, tree, env) {
 			return create(env).authoringTransferMutationFromTreeRequest(request, blocks, tree);
+		},
+		entityFieldPlaces: function (request, env) {
+			return create(env).entityFieldPlaces(request);
 		},
 		stepSiblingMutation: function (request, blocks, from, up, env) {
 			return create(env).stepSiblingMutation(request, blocks, from, up);

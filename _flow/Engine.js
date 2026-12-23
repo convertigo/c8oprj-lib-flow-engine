@@ -6868,6 +6868,7 @@
 			debugSourceTarget: function(info,path,node){return loadEngineModule("debug-source-identities.js").target(info.uri,info.revision,path,node,info.lines);},
 			yamlSourceEdit: function () { return loadEngineModule("yaml-source-edit.js"); },
 			entityFieldUsages: function () { return loadEngineModule("entity-field-usages.js"); },
+			entityFieldPlaces: function () { return loadEngineModule("entity-field-places.js"); },
 			flowLibrary: loadFlowLibrary,
 			sharedLock: sharedLock,
 			nativeFlowMetadata: nativeFlowMetadata,
@@ -14873,6 +14874,13 @@
 		contextAction: function (requestJson) {
 			return engineCall("contextAction", requestJson, function (request) {
 				return contextActionRequest(request, loadBlocks());
+			});
+		},
+
+		// { entity, field }: the places of the Flows and of the model a field goes through, or would go to
+		entityFieldPlaces: function (requestJson) {
+			return engineCall("entityFieldPlaces", requestJson, function (request) {
+				return flowTreeService().entityFieldPlaces(request, flowTreeServiceEnv());
 			});
 		},
 
