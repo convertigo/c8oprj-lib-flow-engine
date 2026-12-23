@@ -28,9 +28,12 @@
     });
     var groups=[scope('Inputs',roots.input),scope(f.args ? 'Arguments' : 'Arguments (source)',roots.arguments),scope('Output',roots.output),scope('Local',roots.local),scope('Result',roots.result),scope('@',bindings)];if(f.error)groups.push(scope('Error',f.error));return JSON.stringify({scopes:groups});
    }
-   if(!/^(input|arguments|output|local|result)(\.[A-Za-z_$][\w$]*)*$/.test(expression)) return JSON.stringify({result:'Use a scope path: input.*, arguments.*, output.*, local.* or result.*',evaluationError:true});
-   var parts=expression.split('.'), value=roots[parts.shift()];
-   parts.forEach(function(key){var d=value && Object.getOwnPropertyDescriptor(value,key);value=d && d.value;});
+   expression=String(expression).trim();
+   var path=/^[A-Za-z_$][\w$]*(\.[A-Za-z_$][\w$]*|\[(\d+|"[^"\\]*"|'[^'\\]*')\])*$/.test(expression) && expression.match(/[\w$]+|"[^"]*"|'[^']*'/g).map(function(key){return key.replace(/^["']|["']$/g,'');});
+   if(!path) return JSON.stringify({result:'Only the path of a value is read here, as local.found.rows[0].id',evaluationError:true});
+   // the FlowScript names its constants without their scope
+   var value=Object.prototype.hasOwnProperty.call(roots,path[0]) ? roots[path.shift()] : roots.local;
+   path.forEach(function(key){var d=value && Object.getOwnPropertyDescriptor(Object(value),key);value=d && d.value;});
    return JSON.stringify({result:display(value)});
   });
   var paged=false;

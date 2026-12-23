@@ -27,3 +27,18 @@ test('resolved arguments are separate from source properties and @ scopes do not
  assert.equal(bindings.find(row=>row.name==='@config').value,'<accessor>');assert.equal(reads,0);
  activation.leave();
 });
+test('the console reads the path of a value as the FlowScript writes it',()=>{
+ let inspect,reads=0;const local={open:{rows:[{total:'0','last name':'Hugo'}]}};
+ Object.defineProperty(local,'lazy',{enumerable:true,get(){reads++;return 1;}});
+ const activation=plugin.create((_kind,callback)=>{inspect=callback;return {enter(){},at(){},leave(){}};},{get:()=>({url:'test',line:1})},'').enter({scopes:{input:{n:41},local,result:{}}},{props:{}});
+ const read=expression=>JSON.parse(inspect('1','evaluate',expression));
+ assert.equal(read('local.open.rows[0].total').result,'0');
+ assert.equal(read('open.rows[0].total').result,'0');
+ assert.equal(read(' open.rows[0]["last name"] ').result,'Hugo');
+ assert.equal(read('input.n').result,'41');
+ assert.equal(read('open.rows[0].count').result,'undefined');
+ assert.equal(read('open.rows[1].total').result,'undefined');
+ assert.equal(read('lazy').result,'undefined');assert.equal(reads,0);
+ for(const code of ['open.rows.push(1)','1 + 1','open.rows[n]','']) assert.equal(read(code).evaluationError,true,code);
+ activation.leave();
+});
