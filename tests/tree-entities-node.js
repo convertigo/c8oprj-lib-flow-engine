@@ -61,6 +61,8 @@ assertTrue(JSON.parse(find(describe(), "entities.Equipment.fields.serial").defin
 mutate({ op: "delete", path: "entities.Equipment.fields.serial.values.1" });
 assertTrue(find(describe(), "entities.Equipment.fields.serial").children.length === 1, "a value deleted");
 mutate({ op: "replace", path: "entities.Equipment.display.title", value: "serial" });
+assertTrue(mutate({ op: "replace", path: "entities.Equipment.fields.serial.values.0.value", value: "HIGH" }).selectionVirtualPath === "entities.Equipment.fields.serial.values.0"
+	&& mutate({ op: "replace", path: "entities.Equipment.display.title", value: "serial" }).selectionVirtualPath === "entities.Equipment", "an edited property selects its node");
 var renamedField = mutate({ op: "renameKey", path: "entities.Equipment.fields.serial", value: "grade" });
 assertTrue(renamedField.ok === true && renamedField.selectionVirtualPath === "entities.Equipment.fields.grade" && /title: "?grade/.test(modelText()),
 	"a field renamed, with what names it: " + modelText());

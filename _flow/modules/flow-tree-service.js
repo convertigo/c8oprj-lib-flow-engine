@@ -9108,6 +9108,12 @@
 		}
 	}
 
+	// The entity, the field or the value a path of the model belongs to: a property is not a node of the tree
+	function entityNodePath(path) {
+		var parts = parseMutationPath(path).filter(Boolean), field = parts[2] === "fields" && parts.length > 3;
+		return parts.slice(0, field && parts[4] === "values" && parts.length > 5 ? 6 : field ? 4 : 2).join(".");
+	}
+
 	// The model is written at once, as the Code view of the Studio writes it: it has no working copy. What the entity
 	// library refuses is not written, and engine.yaml does not change.
 	function entityModelMutationRequest(request, blocks, mutations) {
@@ -9125,7 +9131,7 @@
 		mutations.forEach(function (mutation) {
 			mutation = Object.assign({}, mutation);
 			applyEntityModelMutation(model, mutation, blocks);
-			selection = /^(delete|remove)$/.test(String(mutation.op)) ? "" : mutation.selectionMutationPath || mutation.path;
+			selection = /^(delete|remove)$/.test(String(mutation.op)) ? "" : entityNodePath(mutation.selectionMutationPath || mutation.path);
 		});
 		var refused = entityModelDiagnostics(model, oldText).filter(function (problem) { return before.indexOf(problem.message) < 0; });
 		if (refused.length) raise(refused[0].code, refused[0].message, refused[0].path, refused[0].hint);
@@ -9147,7 +9153,7 @@
 			changed: text !== oldText,
 			written: request.dryRun !== true && text !== oldText,
 			selectionMutationPath: selection,
-			selectionVirtualPath: parseMutationPath(selection).filter(Boolean).join("."),
+			selectionVirtualPath: selection,
 			children: described.children || []
 		};
 	}
