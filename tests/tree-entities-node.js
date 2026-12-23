@@ -103,6 +103,12 @@ var commented = ["entities:", "  Item: # stock", "    fields:", "      # the nam
 files.writeStringToFile(modelFile, commented, "UTF-8");
 mutate({ op: "renameKey", path: "entities.Item.fields.name", value: "title" });
 mutate({ op: "renameKey", path: "entities.Item.fields.size", value: "weight" });
+var page = new java.io.File(__flowProjectDir, "_flow/flows/items.flow.js");
+files.writeStringToFile(page, "local.rows = entity.list({ entity: \"Item\" });", "UTF-8");
+var named = mutate({ op: "renameKey", path: "entities.Item", value: "Product" });
+assertTrue(named.ok === false && named.error.code === "ENTITY_NAMED_ELSEWHERE" && /_flow\/flows\/items\.flow\.js/.test(named.error.message)
+	&& modelText().indexOf("Item: # stock") > 0, "an entity a Flow names is not renamed alone: " + JSON.stringify(named).substring(0, 300));
+files.writeStringToFile(page, "local.rows = entity.list({ entity: \"Items\" });", "UTF-8");
 mutate({ op: "renameKey", path: "entities.Item", value: "Product" });
 assertTrue(modelText() === commented.replace("name: {", "title: {").replace("size:", "weight:").replace("Item:", "Product:"), "renames in a YAML model keep its comments: " + modelText());
 files.writeStringToFile(modelFile, "%YAML 1.1\n---\nentities:\n  Item:\n    fields:\n      name: string # kept\n", "UTF-8");

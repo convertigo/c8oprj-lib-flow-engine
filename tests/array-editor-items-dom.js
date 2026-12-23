@@ -390,6 +390,11 @@ const chips = editor => all(editor, '[data-add-field]').map(button => button.tex
   assert.deepEqual(last(), [{ label: 'Main', fields: ['title', { path: 'state', label: 'Step' }, 'due'] }]);
   one(editor, '[data-remove-name="0"]').click();
   assert.deepEqual(last(), [{ label: 'Main', fields: [{ path: 'state', label: 'Step' }, 'due'] }]);
+  editor.setState({ value: JSON.stringify([{ label: 'Main', fields: ['values.state', { field: 'title' }] }, {}]), propertyDefinition: sections });
+  assert.deepEqual([...one(editor, '[data-index="0"][data-add-name]').options].map(option => option.value), ['', 'due'], 'a field read through the row is listed too');
+  one(editor, '[data-add]').click();
+  choose(one(editor, '[data-index="0"][data-add-name]'), 'due');
+  assert.deepEqual(last(), [{ label: 'Main', fields: ['values.state', { field: 'title' }, 'due'] }, {}], 'an empty section of the value stays, the one just added is not saved');
 }
 
 // --- a field listed by two items is said, and kept ----------------------------------------------------------------

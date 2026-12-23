@@ -239,6 +239,7 @@
 				if (attribute("data-add")) {
 					this._kept = null;
 					this._items.push(fields ? {} : "");
+					if (fields) this._blank = (this._blank || []).concat([this._items[this._items.length - 1]]);
 					this.changed('[data-index="' + (this._items.length - 1) + '"]');
 					return;
 				}
@@ -427,9 +428,10 @@
 
 			normalizedItems() {
 				if (describedFields(this._state)) {
-					// an item just added, with nothing typed yet, is not saved
+					// an item just added, with nothing typed yet, is not saved; an empty item of the value stays
+					var blank = this._blank || [];
 					return this._items.filter(function (item) {
-						return !isRecord(item) || Object.keys(item).length > 0;
+						return blank.indexOf(item) < 0 || Object.keys(item).length > 0;
 					});
 				}
 				var def = this._state && this._state.propertyDefinition || {};
@@ -514,12 +516,15 @@
 						}).join("") + '</select>';
 				}
 				if (field.type === "array" && pathsOf(field).length && (value === undefined || Array.isArray(value))) {
-					var held = (value || []).map(function (entry) { return isRecord(entry) ? String(entry.path || entry.name || valueText(entry)) : String(entry); });
+					var held = (value || []).map(function (entry) { return isRecord(entry) ? String(entry.path || entry.field || entry.name || valueText(entry)) : String(entry); });
 					return '<span class="names">' + held.map(function (entry, at) {
 						return '<button type="button" class="secondary" data-remove-name="' + at + '"' + common.replace(/ aria-label="[^"]*"/, "")
 							+ ' title="Remove ' + esc(entry) + '">' + esc(entry) + ' &#215;</button>';
 					}).join("") + '<select data-add-name="' + esc(name) + '"' + common + '><option value="">Add a field&#8230;</option>'
-						+ pathsOf(field).filter(function (entry) { return held.indexOf(entry.path) < 0; }).map(function (entry) {
+						+ pathsOf(field).filter(function (entry) {
+							// "values.state" already shows the field state
+							return !held.some(function (name) { return name === entry.path || name.slice(-entry.path.length - 1) === "." + entry.path; });
+						}).map(function (entry) {
 							return '<option value="' + esc(entry.path) + '">' + esc(entry.path) + '</option>';
 						}).join("") + '</select></span>';
 				}

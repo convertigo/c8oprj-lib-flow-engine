@@ -335,7 +335,8 @@
 		var paths = null;
 		try {
 			var file = entityModelFile(), entity = file && readEntityModel(file)[name], fields = entity && !Array.isArray(entity.fields) && entity.fields || {};
-			paths = Object.keys(fields).map(function (field) { return { path: field, type: String(fields[field] && fields[field].type || fields[field] || "") }; });
+			paths = Object.keys(fields).map(function (field) { return { path: field, type: String(fields[field] && fields[field].type || fields[field] || ""),
+				computed: !!(fields[field] && fields[field].computed) }; });
 		} catch (unreadable) {
 			paths = null;
 		}
@@ -343,7 +344,8 @@
 	}
 
 	// The items of a list may name a field of the entity a sibling property names (items.properties.<field>: current "item",
-	// sourceProperty: a property whose choices are the entities): that field lists the fields of this entity.
+	// sourceProperty: a property whose choices are the entities): that field lists the fields of this entity,
+	// without the computed ones when it says computed: false.
 	function withEntityFields(definitions, values) {
 		var out = definitions;
 		Object.keys(definitions || {}).forEach(function (key) {
@@ -353,6 +355,7 @@
 				var entity = source && source.choices === "entities" && values && values[field.sourceProperty];
 				var paths = typeof entity === "string" && entity ? entityFieldPaths(entity) : null;
 				if (!paths) return;
+				paths = paths.filter(function (entry) { return field.computed !== false || !entry.computed; }).map(function (entry) { return { path: entry.path, type: entry.type }; });
 				if (out === definitions) out = Object.assign({}, definitions);
 				if (out[key].items === items) out[key] = Object.assign({}, out[key], { items: Object.assign({}, items, { properties: Object.assign({}, fields) }) });
 				out[key].items.properties[name] = Object.assign({}, field, { paths: paths });
@@ -9056,6 +9059,25 @@
 		});
 	}
 
+	// The sources of the project that hold this name as a word, the data model excepted: pages, Flows, configuration, access rules
+	function filesNaming(name) {
+		var root = projectDirFile(), model = String(entityModelFile().getCanonicalPath()), found = [];
+		var word = new RegExp("(^|[^A-Za-z0-9_$])" + name + "(?![A-Za-z0-9_$])");
+		function read(folder) {
+			Arrays.asList(folder.listFiles() || []).toArray().forEach(function (file) {
+				var fileName = String(file.getName());
+				if (file.isDirectory()) {
+					if (!/^(node_modules|schemas|resources|\..*)$/.test(fileName)) read(file);
+				} else if (/\.(js|ts|svelte|yaml|json)$/.test(fileName) && String(file.getCanonicalPath()) !== model
+						&& word.test(String(FileUtils.readFileToString(file, "UTF-8")))) {
+					found.push(String(root.toPath().relativize(file.toPath())).replace(/\\/g, "/"));
+				}
+			});
+		}
+		read(new File(root, "_flow"));
+		return found.sort();
+	}
+
 	function applyEntityModelMutation(model, mutation, blocks) {
 		var parts = parseMutationPath(mutation.path), op = String(mutation.op || "replace"), entities = model.entities;
 		if (parts[0] === "") parts = parts.slice(1);
@@ -9070,6 +9092,12 @@
 			}
 			if (name === from) return;
 			if (Object.prototype.hasOwnProperty.call(holder, name)) raise("MUTATION_NAME_CONFLICT", "An entry named " + name + " already exists.");
+			if (parts.length === 2) {
+				var named = filesNaming(from);
+				if (named.length) raise("ENTITY_NAMED_ELSEWHERE", from + " is named in " + named.length + " other file(s): " + named.slice(0, 5).join(", ")
+					+ (named.length > 5 ? "…" : "") + ". Renaming it here would leave them with the former name.", null,
+					"Search " + from + " in the files, and change its name there and in " + entityModelRelativePath() + ".");
+			}
 			renameInEntityModel(entities, parts[1], parts[3], name);
 			if (parts.length === 2) model.entities = withRenamedKey(entities, from, name);
 			else entity.fields = withRenamedKey(entity.fields, from, name);

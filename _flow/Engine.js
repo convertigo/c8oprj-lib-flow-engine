@@ -13012,7 +13012,10 @@
 		// The application keeps its address when its server, stopped without a viewer, starts again: a tab left open on it
 		// answers after a reload.
 		var addresses = runtimeState.frontendDevAddresses;
-		var addressKey = frontendDevKey(request, info);
+		var projectFolder = Packages.java.nio.file.Files.readAttributes(frontendProjectRootFile(request).toPath(),
+			Packages.java.nio.file.attribute.BasicFileAttributes);
+		// a project created again in the place of another one has its own address
+		var addressKey = frontendDevKey(request, info) + "|" + String(projectFolder.creationTime());
 		var proxy = frontendRegisterDevProxy(request, port, reusableTicket || addresses[addressKey]);
 		if (!proxy) {
 			return failure("frontbuilder", {

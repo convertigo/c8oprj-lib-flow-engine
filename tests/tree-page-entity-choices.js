@@ -32,7 +32,7 @@ write("_flow/frontbuilder/svelte/components/Pick.flow.svelte", [
 	'<script module>',
 	'  export const _meta = {"sourceVersion": 2, "id": "pick", "kind": "widget", "runtime": "svelte", "tag": "Pick", "label": "Pick",',
 	'    "props": {"entity": {"type": "string", "choices": "entities", "default": "", "description": "Declared model entity name."},',
-	'      "columns": {"type": "array", "default": [], "items": {"type": "object", "properties": {"path": {"kind": "path", "current": "item", "sourceProperty": "entity"}}}},',
+	'      "columns": {"type": "array", "default": [], "items": {"type": "object", "properties": {"path": {"kind": "path", "current": "item", "sourceProperty": "entity"}, "sent": {"kind": "path", "current": "item", "sourceProperty": "entity", "computed": false}}}},',
 	'      "flows": {"type": "object", "default": null, "calls": ".Gateway", "description": "Flows called instead of Gateway."}},',
 	'    "defaults": {"entity": ""}};',
 	'</script>',
@@ -41,7 +41,7 @@ write("_flow/frontbuilder/svelte/components/Pick.flow.svelte", [
 	'</script>',
 	'<span>{entity}</span>'
 ]);
-write("_flow/data/model.yaml", ["version: 2", "entities:", "  Equipment:", "    fields: { label: { type: string } }", "  Site:", "    fields: { name: { type: string } }"]);
+write("_flow/data/model.yaml", ["version: 2", "entities:", "  Equipment:", "    fields: { label: { type: string }, total: { type: int64, computed: true } }", "  Site:", "    fields: { name: { type: string } }"]);
 var engineSource = ["version: 1", "config:", "  frontbuilder:", "    svelte:", "      target: svelte5", "      resourceRoot: " + resourceRoot,
 	"      modelPath: " + String(new java.io.File(root, routes + "+page.flow.svelte").getAbsolutePath()), ""].join("\n");
 
@@ -81,8 +81,9 @@ assertTrue(navigate.editorMode === "choice" && JSON.stringify(navigate["enum"]) 
 var pick = definitionOf(tree, "chooser", "entity");
 assertTrue(pick.editorMode === "choice" && JSON.stringify(pick["enum"]) === JSON.stringify(["", "Equipment", "Site"]),
 	"an entity property lists the entities of model.yaml: " + JSON.stringify(pick));
-function columnPaths(id) { return JSON.stringify(definitionOf(tree, id, "columns").items.properties.path.paths); }
-assertTrue(columnPaths("chooser") === JSON.stringify([{ path: "label", type: "string" }]), "a list of columns offers the fields of the entity: " + columnPaths("chooser"));
+function columnPaths(id, name) { return JSON.stringify(definitionOf(tree, id, "columns").items.properties[name || "path"].paths); }
+assertTrue(columnPaths("chooser", "sent") === JSON.stringify([{ path: "label", type: "string" }]), "a list of sent fields leaves the computed ones: " + columnPaths("chooser", "sent"));
+assertTrue(columnPaths("chooser") === JSON.stringify([{ path: "label", type: "string" }, { path: "total", type: "int64" }]), "a list of columns offers the fields of the entity: " + columnPaths("chooser"));
 assertTrue(columnPaths("named") === undefined, "no field for an unknown entity");
 function infoOf(id) { var node = findNode(tree, id); return typeof node.info === "string" ? JSON.parse(node.info) : node.info; }
 assertTrue(infoOf("chooser").calls === ".Gateway" && infoOf("chooser").propertyDefinitions.calls.readOnly === true, "the Flow a component calls by itself: " + JSON.stringify(definitionOf(tree, "chooser", "flows")));
