@@ -314,6 +314,7 @@
 		id: String(new Date().getTime()) + "-" + Math.floor(Math.random() * 1000000),
 		startedAt: new Date().toISOString(),
 		frontendDevServers: {},
+		frontendDevAddresses: {},
 		frontendProductionBuilds: {},
 		frontendDocumentServerStats: {
 			starts: 0,
@@ -13008,13 +13009,18 @@
 		var npm = frontendExecutable("npm");
 		frontendDeleteDevViewers(request, info);
 		var port = freePort();
-		var proxy = frontendRegisterDevProxy(request, port, reusableTicket);
+		// The application keeps its address when its server, stopped without a viewer, starts again: a tab left open on it
+		// answers after a reload.
+		var addresses = runtimeState.frontendDevAddresses;
+		var addressKey = frontendDevKey(request, info);
+		var proxy = frontendRegisterDevProxy(request, port, reusableTicket || addresses[addressKey]);
 		if (!proxy) {
 			return failure("frontbuilder", {
 				code: "FRONTBUILDER_DEV_PUBLIC_ROUTE_UNAVAILABLE",
 				message: "Unable to create a public same-origin route for Svelte dev mode."
 			});
 		}
+		addresses[addressKey] = proxy.ticket;
 		var url = proxy.publicUrl;
 		var logFile = new File(generatedRoot, "vite-dev.log");
 		var previousLogFile = frontendRotateLogFile(logFile);

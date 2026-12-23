@@ -44,6 +44,11 @@ assertTrue(registerProxy.indexOf("reusableTicket") >= 0 &&
 		registerProxy.indexOf("manager.restoreLoopbackHttp(ticket, Number(port))"),
 	"a Vite restart must reuse its managed proxy ticket when possible");
 
+var launchVite = functionSource("frontendLaunchVite", "frontendDevWaitRequested");
+assertTrue(launchVite.indexOf("frontendRegisterDevProxy(request, port, reusableTicket || addresses[addressKey])") >= 0 &&
+	launchVite.indexOf("addresses[addressKey] = proxy.ticket") > 0,
+	"a server stopped without a viewer must start again at the same public address");
+
 var restartDev = functionSource("frontendRestartDev", "frontendScheduleProductionBuild");
 assertTrue(restartDev.indexOf("entry && entry.proxyKey") >= 0 &&
 	restartDev.indexOf("frontendRestartDev(request, blocks, info, entry)") >= 0 &&
