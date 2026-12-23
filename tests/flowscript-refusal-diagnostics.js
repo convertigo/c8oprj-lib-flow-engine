@@ -42,6 +42,14 @@ try {
 	var division = run('  local.total = 10\n  local.parts = 4\n  result.share = local.total / local.parts\n  result.half = (local.total) / 2');
 	assert(division.share === 2.5 && division.half === 5, "A division stays a division: " + JSON.stringify(division));
 
+	// A line left outside the function, or a brace too many: the message says which of the two, and what to do.
+	var outside = api("flowCodeSet", { name: "Tickets", code: flow("  result.ok = true") + "local.late = 1\n", draft: false });
+	assert(!outside.ok && outside.error.message.indexOf("This is outside the function (line 9): local.late = 1. Move it between the { } of the function, or remove the extra } above it.") !== -1,
+		"A line after the function names it: " + JSON.stringify(outside.error));
+	var closing = api("flowCodeSet", { name: "Tickets", code: flow("  result.ok = true") + "}\n", draft: false });
+	assert(!closing.ok && closing.error.message.indexOf('This } closes nothing (line 9). Remove it, or add the opening one missing above.') !== -1,
+		"A brace too many says so: " + JSON.stringify(closing.error));
+
 	// A project block: the same refusal, at the line of the block file.
 	var head = 'const _meta = {\n  "sourceVersion": 2,\n  "properties": { "code": { "kind": "value", "type": "string" } },\n' +
 		'  "outputs": { "out": { "type": "object" } }\n}\n\nfunction tickets_check({ input, config }) {\n  local.code = String(input.code)\n';

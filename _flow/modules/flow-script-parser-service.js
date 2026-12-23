@@ -3088,6 +3088,8 @@
 					line: lineNumberAt(code, start),
 					code: code.substring(start, bodyEnd + 1)
 				});
+				// the lines of the function stay counted: what follows it is reported at its line of the file
+				prelude += code.substring(start, bodyEnd + 1).replace(/[^\n]+/g, "");
 				cursor = bodyEnd + 1;
 				pattern.lastIndex = cursor;
 			}
@@ -3190,8 +3192,12 @@
 					return;
 				}
 				if (text !== "") {
-					env.raise("FLOWSCRIPT_UNSUPPORTED_TOP_LEVEL", "Unsupported FlowScript top-level statement at line " + statement.line + ": " + text,
-						null, "Only imports, metadata constants and top-level function declarations are supported.");
+					var shown = text.split("\n")[0].trim();
+					if (shown.length > 80) shown = shown.slice(0, 80) + "…";
+					env.raise("FLOWSCRIPT_UNSUPPORTED_TOP_LEVEL", /^[})\]]/.test(text)
+						? "This " + shown.charAt(0) + " closes nothing (line " + statement.line + "). Remove it, or add the opening one missing above."
+						: "This is outside the function (line " + statement.line + "): " + shown + ". Move it between the { } of the function, or remove the extra } above it.",
+						null, "Only imports, metadata constants and function declarations stand outside the braces of a function.");
 				}
 			});
 		}

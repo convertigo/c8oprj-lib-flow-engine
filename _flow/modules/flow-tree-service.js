@@ -9140,7 +9140,8 @@
 				store.imports(context, root, model).entities).entities[entityName];
 			var stored = entity.fields[field], applied = new File(root, "_private/flow/entity-schema-applied.json");
 			if (entity.source || stored.computed) return "";
-			if (applied.isFile()) {
+			// a table mapped by storage is the application's: it is not among those the project wrote
+			if (entity.managed && applied.isFile()) {
 				var tables = JSON.parse(String(FileUtils.readFileToString(applied, "UTF-8"))).document.tables;
 				if (!tables.some(function (table) {
 					return table.name === entity.storage.table && table.columns.some(function (column) { return column.name === stored.column; });
