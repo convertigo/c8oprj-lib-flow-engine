@@ -8691,7 +8691,9 @@
 		return code.replace(/\binput\s*\[\s*(["'])([\w$]+)\1\s*\]|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|`(?:\\[\s\S]|[^`\\])*`|\/\*[\s\S]*?\*\/|\/\/[^\r\n]*/g,
 			function (token, quote, name, offset) {
 				if (token.charAt(0) === "`") {
-					return token.replace(/\$\{([^{}`]*)\}/g, function (part, expression) { return "${" + renamedBracketReads(expression, renamed) + "}"; });
+					return token.replace(/\\[\s\S]|\$\{((?:"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|[^{}`"'])*)\}/g, function (part, expression) {
+						return part.charAt(0) === "$" ? "${" + renamedBracketReads(expression, renamed) + "}" : part;
+					});
 				}
 				var next = quote && renamed["input." + name];
 				if (!next || /(?:[\w$]|\.\s*)$/.test(code.substring(0, offset))) return token;

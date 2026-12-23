@@ -126,10 +126,10 @@ var READS = 'const _flow = { sourceVersion: 3, inputs: { loanId: { type: "string
 	+ '  if (!input.loanId) {\n    return { id: row.loanId }\n  }\n  return { id: input["loanId"] + "-" + row.loanId }\n}\n';
 renamed = rename(READS, "loanId", "ref");
 written("an input the code reads", renamed, READS.replace("inputs: { loanId", "inputs: { ref").replace(/input\.loanId/g, "input.ref").replace('input["loanId"]', 'input["ref"]'));
-var LITERALS = READS.replace('text: "loanId"', 'text: \'input["loanId"]\', note: `input["loanId"] ${input["loanId"]}`, input: { loanId: 1 }')
+var LITERALS = READS.replace('text: "loanId"', 'text: \'input["loanId"]\', note: `input["loanId"] \\${input["loanId"]} ${input["loanId"] || "{"}`, input: { loanId: 1 }')
 	.replace('row.loanId }\n}', 'row.input["loanId"] }\n}').replace("  if (", '  // input["loanId"]\n  if (');
 written("only the reads of the input", rename(LITERALS, "loanId", "ref"), LITERALS.replace("inputs: { loanId", "inputs: { ref").replace(/input\.loanId/g, "input.ref")
-	.replace('${input["loanId"]}', '${input["ref"]}').replace('id: input["loanId"]', 'id: input["ref"]'));
+	.replace('${input["loanId"] ||', '${input["ref"] ||').replace('id: input["loanId"]', 'id: input["ref"]'));
 check(JSON.stringify(renamed.children).indexOf("input.loanId") === -1, "the tree reads the input under its new name");
 var tagged = nodeAt('const _flow = { sourceVersion: 3, config: { roles: [{ name: "reader" }] } }\n' + BODY, "flow.config.roles");
 same("a list of the configuration is shown as it is written", tagged && tagged.summary, 'roles: [{"name":"reader"}]');
