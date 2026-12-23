@@ -25,6 +25,7 @@ public final class HttpAccess {
     });
     private static final ThreadPoolExecutor DNS = new ThreadPoolExecutor(2, 4, 30, TimeUnit.SECONDS,
         new ArrayBlockingQueue<>(64), task -> { var thread = new Thread(task, "flow-http-dns"); thread.setDaemon(true); thread.setContextClassLoader(Engine.class.getClassLoader()); return thread; });
+    private static final long WATCH_MS = 50;
     static { TIMER.setRemoveOnCancelPolicy(true); TIMER.setKeepAliveTime(30, TimeUnit.SECONDS); TIMER.allowCoreThreadTimeOut(true); }
     private HttpAccess() {}
 
@@ -137,7 +138,12 @@ public final class HttpAccess {
             resolve(name, this);
         }
         public ScheduledFuture<?> watch(HttpUriRequest request) throws IOException {
-            return TIMER.schedule(request::abort, Math.max(0, remaining()), TimeUnit.NANOSECONDS);
+            check();
+            // An interruption does not wake a thread that waits for a socket: only an abort does.
+            var caller = Thread.currentThread();
+            return TIMER.scheduleWithFixedDelay(() -> {
+                if (caller.isInterrupted() || System.nanoTime() >= deadline) request.abort();
+            }, WATCH_MS, WATCH_MS, TimeUnit.MILLISECONDS);
         }
         public String read(HttpEntity entity) throws IOException {
             if (entity == null) return "";

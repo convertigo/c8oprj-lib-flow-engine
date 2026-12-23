@@ -49,6 +49,7 @@ class HttpAccessBoundaryTest {
             try(var out=e.getResponseBody()){for(int i=0;i<100;i++){out.write(1);out.flush();Thread.sleep(15);}}
             catch(Exception stopped){}finally{e.close();}
         });
+        server.createContext("/silent", e->{try{Thread.sleep(5000);}catch(InterruptedException stopped){}finally{e.close();}});
         server.start();
         try {
             var limit=new HttpAccess.Budget(3000,128);
@@ -58,7 +59,13 @@ class HttpAccessBoundaryTest {
             try(var client=HttpAccess.client(deadline)){var req=new HttpGet("http://127.0.0.1:"+server.getAddress().getPort()+"/slow");var watch=deadline.watch(req);
                 try{refuses(()->{try(var response=client.execute(req)){deadline.read(response.getEntity());}});}finally{watch.cancel(false);}}
             check(TimeUnit.NANOSECONDS.toMillis(System.nanoTime()-start)<1200);
+            // The interruption of the caller aborts its request at once, long before the deadline.
+            start=System.nanoTime();var stopped=new HttpAccess.Budget(20000,4096);var me=Thread.currentThread();
+            Thread.ofPlatform().daemon().start(()->{try{Thread.sleep(150);}catch(InterruptedException ignored){}me.interrupt();});
+            try(var client=HttpAccess.client(stopped)){var req=new HttpGet("http://127.0.0.1:"+server.getAddress().getPort()+"/silent");var watch=stopped.watch(req);
+                try{refuses(()->{try(var response=client.execute(req)){stopped.read(response.getEntity());}});}finally{watch.cancel(false);}}
+            check(Thread.interrupted());check(TimeUnit.NANOSECONDS.toMillis(System.nanoTime()-start)<1200);
         } finally {server.stop(0);workers.shutdownNow();System.clearProperty("convertigo.flow.http.allowedHosts");}
-        System.out.println("HttpAccessBoundaryTest OK (addresses, DNS sets, exceptions, decompression, shared bytes, active deadline)");
+        System.out.println("HttpAccessBoundaryTest OK (addresses, DNS sets, exceptions, decompression, shared bytes, active deadline, interruption)");
     }
 }
