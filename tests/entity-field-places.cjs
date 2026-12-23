@@ -92,6 +92,10 @@ told(flow([LIST, CLIENTS, "const items = page.rows.filter(r => r.values.amount >
 told(flow([LIST, CLIENTS, "return input.ok ? page.rows : clients.rows"]), ["response present 5*?"]);
 told(flow([LIST, "return { items: page.rows || [] }"]), ["response present 4*"]);
 told(flow([ONE, "return { order: row || input.useCache && input.cached }"]), ["response present 4*?"]);
+told(flow([ONE, "return row === input.other"]), []);
+told(flow([ONE, "return input.ok ? input.count > 0 ? row : input.cached : input.backup"]), ["response present 4*?"]);
+told(flow([ONE, "return input.cached && row"]), ["response present 4*?"]);
+told(flow([ONE, "return input.lookup?.[row]"]), []);
 told(flow([ONE, "return { found: row || input.a && input.b ? 1 : 2 }"]), []);
 told(flow([ONE, "return { found: row ? true : false }"]), []);
 told(flow([ONE, "return row ? { label: row.values.label } : null"]), ["response present 4"]);

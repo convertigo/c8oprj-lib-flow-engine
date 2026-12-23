@@ -216,7 +216,10 @@
 				if (part.sign !== "|" && part.sign !== "&") asked = part.sign === "?";
 				part.tested = asked || part.sign === "&";
 				if (part.nodes.indexOf(node) >= 0) {
-					if (part.tested) return "";
+					// a comparison or a negation gives a boolean
+					if (part.tested || part.nodes.some(function (one) { return one.t === "p" && /^([<>!]|[=!<>]=+)$/.test(one.v); })) return "";
+					// "a && b" gives a when it is empty
+					if (at > 0 && parts[at - 1].sign === "&") state = "maybe";
 				} else if (!part.tested && !part.nodes.every(function (one) { return one.t === "str" || one.t === "num" || /^(null|undefined|true|false)$/.test(one.v) || one.t === "group" && !one.kids.length; })) state = "maybe";
 			}
 			return state;
@@ -260,13 +263,13 @@
 			for (var at = node.index - 1; at >= start; at--) {
 				if (sign(kids, at, "=>")) return fromFunction(kids[at], depth);
 				if (sign(kids, at, "=")) return followed(textOf(source.chainEnd(kids, at - 1).parts), depth);
-				if (kids[at].t === "p" && /^([<>]|[=!<>]=+)$/.test(kids[at].v)) return "";
 			}
 			if (start > 0 && kids[start - 1].t === "id" && kids[start - 1].v === "return") {
 				return returned(parent.open === "{" ? parent : bodyAround(node), depth);
 			}
 			if (parent.open === "(") {
 				var holder = parent.parent.kids, opener = holder[parent.index - 1];
+				if (sign(holder, parent.index - 1, "?.")) return "";
 				if (!opener || opener.t === "p" || opener.v === "return") return goes(parent, depth + 1);
 				var method = source.chainEnd(holder, parent.index - 1).parts, name = method[method.length - 1];
 				if (/^(push|unshift)$/.test(name) && method.length > 1) return followed(textOf(method.slice(0, -1)), depth);
@@ -274,7 +277,7 @@
 				return method.length === 1 && functions[name] ? "maybe" : "";
 			}
 			// [value] is a list, list[value] reads one
-			if (parent.open === "[") return parent.index > 0 && parent.parent.kids[parent.index - 1].t !== "p" && parent.parent.kids[parent.index - 1].v !== "return" ? "" : goes(parent, depth + 1);
+			if (parent.open === "[") return parent.index > 0 && (parent.parent.kids[parent.index - 1].t !== "p" || sign(parent.parent.kids, parent.index - 1, "?.")) && parent.parent.kids[parent.index - 1].v !== "return" ? "" : goes(parent, depth + 1);
 			return "";
 		}
 		// whether an expression reads the field somewhere, in a list or in an object of its own
