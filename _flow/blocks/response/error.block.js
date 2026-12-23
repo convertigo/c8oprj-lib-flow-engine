@@ -33,7 +33,7 @@ const _meta = {
       "kind": "path",
       "mode": "write",
       "default": "result.error",
-      "description": "Scope path receiving { code, message, details }: result.error by default, local.error for a value kept out of the response.",
+      "description": "Variable that receives { code, message, details }: result.error by default, local.error for a value kept out of the response.",
     },
   },
   "runtime": "rhino",

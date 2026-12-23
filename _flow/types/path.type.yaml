@@ -1,6 +1,6 @@
 version: 1
 name: "path"
-label: "Scope path"
+label: "Variable path"
 icon: "mdi:map-marker-path"
 type: "string"
 description: "Read a value from the available scopes. Write mode selects a static named destination in a writable scope (local or result for backend flows), never an expression or an array index."

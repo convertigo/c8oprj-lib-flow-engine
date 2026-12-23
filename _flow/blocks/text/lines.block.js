@@ -24,7 +24,7 @@ const _meta = {
       "kind": "template",
       "type": "string",
       "default": "${local.text}",
-      "description": "Text to split. Scope paths such as local.execution.stdout are accepted.",
+      "description": "Text to split. A variable such as local.execution.stdout is accepted.",
     },
     "trim": {
       "label": "Trim lines",

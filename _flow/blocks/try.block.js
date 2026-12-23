@@ -32,7 +32,7 @@ const _meta = {
       "kind": "path",
       "mode": "write",
       "default": "local.error",
-      "description": "Scope path receiving { code, message, status, hint } when try fails, details when the error has some (the details of a throw, as JavaScript reads e.details), and the other fields of the thrown object (throw { code, message, field: \"amount\" } gives e.field). The error itself stays attached to that value, hidden: throw({ error: path }) raises it again unchanged.",
+      "description": "Variable that receives { code, message, status, hint } when try fails, details when the error has some (the details of a throw, as JavaScript reads e.details), and the other fields of the thrown object (throw { code, message, field: \"amount\" } gives e.field). The error itself stays attached to that value, hidden: throw({ error: path }) raises it again unchanged.",
     },
   },
   "runtime": "rhino",

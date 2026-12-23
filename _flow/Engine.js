@@ -14178,6 +14178,12 @@
 				"root"
 			));
 		}
+		if (isFlowStepTarget(request)) {
+			items.push(contextMenuItem("object.moveUp", "Move up", "Move this object before the previous one.", "Object",
+				{}, "", "mdi:arrow-up-bold-outline"));
+			items.push(contextMenuItem("object.moveDown", "Move down", "Move this object after the next one.", "Object",
+				{}, "", "mdi:arrow-down-bold-outline"));
+		}
 		if (isFlowSchemaTarget) {
 			var output = outputSchemaRequest(Object.assign({}, request, {
 				source: "effective",
@@ -14224,6 +14230,11 @@
 			icon: icon || "",
 			placement: placement || ""
 		};
+	}
+
+	function isFlowStepTarget(request) {
+		var target = request.targetObject || {};
+		return String(request.flowName || "").trim() !== "" && target.kind === "node" && /\]$/.test(String(target.path || ""));
 	}
 
 	function contextNodeToggle(target) {
@@ -14307,6 +14318,12 @@
 				mutation: mutation,
 				refresh: true
 			};
+		}
+		if ((id === "object.moveUp" || id === "object.moveDown") && isFlowStepTarget(request)) {
+			var move = flowTreeService().stepSiblingMutation(request, blocks, String(request.targetObject.path),
+				id === "object.moveUp", flowTreeServiceEnv());
+			return move ? { ok: true, message: "", mutation: move, refresh: true }
+				: { ok: true, message: "The object is already at this end.", changed: false };
 		}
 		if (id === "flow.outputSchema.inspect") {
 			var output = outputSchemaRequest(Object.assign({}, request, payload, {

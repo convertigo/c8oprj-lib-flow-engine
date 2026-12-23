@@ -105,6 +105,49 @@ try {
 		return found;
 	}
 
+	// 0. A step takes the place a host asks next to another one or in it: by default after it, and before a return.
+	var A = '  log({ message: "a" })', B = '  log({ message: "b" })', IF_ON = "  if (input.on) {", C = '    log({ message: "c" })', D = '  log({ message: "d" })';
+	var steps = ["const _flow = { sourceVersion: 3, inputs: { on: { type: \"boolean\" } } }", "", "function Steps({ input, config, result }) {",
+		A, B, IF_ON, C, "  }", D, "  return { ok: true }", "}", ""].join("\n");
+	function transferred(source, transfer) {
+		return api("authoringMutate", { target: "flow", name: "Steps", flowSource: source, surface: "virtual", transfer: Object.assign({ traits: ["flow.node"] }, transfer) });
+	}
+	function placed(label, from, target, position, removed, added, selected) {
+		var out = transferred(steps, { move: true, sourcePath: from, targetPath: target, position: position });
+		written(label, "Steps", steps, out, "local", removed, added);
+		check(out.selectionMutationPath === selected, label + " is selected: " + out.selectionMutationPath);
+	}
+	placed("a step moved after a later one", "nodes[1]", "nodes[2]", "auto", [B, IF_ON, C, "  }"], [IF_ON, C, "  }", B], "nodes[2]");
+	placed("a step moved before another", "nodes[3]", "nodes[0]", "before", [A, B, IF_ON, C, "  }", D], [D, A, B, IF_ON, C, "  }"], "nodes[0]");
+	placed("a step moved at the end of a later branch", "nodes[1]", "nodes[2].then", "auto", [B, IF_ON, C], [IF_ON, C, "  " + B], "nodes[1].then[1]");
+	placed("a step dropped on another one", "nodes[3]", "nodes[2]", "inside", ["  }", D], ["  " + D, "  }"], "nodes[2].then[1]");
+	placed("a step moved out of a branch", "nodes[2].then[0]", "nodes[2]", "after", [C, "  }"], ["  }", C.substring(2)], "nodes[3]");
+	placed("a step moved on the Flow", "nodes[1]", "nodes", "inside", [B, IF_ON, C, "  }", D], [IF_ON, C, "  }", D, B], "nodes[3]");
+	placed("a step moved on a return", "nodes[1]", "nodes[5]", "after", [B, IF_ON, C, "  }", D], [IF_ON, C, "  }", D, B], "nodes[3]");
+	var itself = transferred(steps, { move: true, sourcePath: "nodes[2]", targetPath: "nodes[2].then", position: "inside" });
+	check(!itself.ok && /into itself/.test(brief(itself.error)), "a step does not move into itself: " + brief(itself));
+	check(!transferred(steps, { move: true, sourcePath: "nodes[1]", targetPath: "nodes[0]", position: "after" }).ok, "a step already at its place does not move");
+	// a branch that has no step yet takes one
+	var otherwise = transferred(steps, { move: true, sourcePath: "nodes[1]", targetPath: "nodes[2].else", position: "inside" });
+	check(!otherwise.ok || otherwise.selectionMutationPath === "nodes[1].else[0]", "a step moved in an empty branch: " + brief(otherwise));
+	// a step pasted from its source keeps the steps of its branches, which its definition in the tree leaves out
+	var condition = node("Steps", steps, "nodes[2]");
+	written("a step pasted with its branches", "Steps", steps, transferred(steps, { sourcePath: "nodes[2]", targetPath: "nodes[3]", position: "auto", name: condition.name,
+		value: JSON.parse(condition.definition), flowSource: steps }), "local", [], [IF_ON, C, "  }"]);
+	var typed = steps.replace(B, '  local.b = { __typename: "Order" }'), typedStep = node("Steps", typed, "nodes[1]");
+	check(transferred(typed, { sourcePath: "nodes[1]", targetPath: "nodes[2]", position: "auto", name: typedStep.name, value: JSON.parse(typedStep.definition),
+		flowSource: typed }).source.split("__typename").length === 3, "a pasted step keeps the names of its data that start with two underscores");
+	// Move up and Move down of the menu: the statement return is an end
+	function sibling(path, id) {
+		return api("contextAction", { flowName: "Steps", flowSource: steps, targetObject: { kind: "node", path: path }, action: { id: id } });
+	}
+	check(brief(sibling("nodes[1]", "object.moveUp").mutation) === '{"op":"move","from":"nodes[1]","path":"nodes","index":0,"selectionMutationPath":"nodes[0]"}',
+		"Move up: " + brief(sibling("nodes[1]", "object.moveUp")));
+	[["nodes[0]", "object.moveUp"], ["nodes[3]", "object.moveDown"], ["nodes[5]", "object.moveUp"], ["nodes[2].then[0]", "object.moveDown"]].forEach(function (end) {
+		var kept = sibling(end[0], end[1]);
+		check(kept.ok && !kept.mutation && /already at this end/.test(kept.message), end.join(" ") + " is an end: " + brief(kept));
+	});
+
 	// 1. The value of result.count changed in the Properties panel.
 	var replay = 'const _flow = { sourceVersion: 3, inputs: { minTotal: { type: "number", default: 0 }, limit: { type: "integer", default: 10 } } }\n\n' +
 		'function Replay({ input, config, result }) {\n' +

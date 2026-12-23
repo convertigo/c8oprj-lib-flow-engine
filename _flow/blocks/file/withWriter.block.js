@@ -43,7 +43,7 @@ const _meta = {
       "mode": "write",
       "default": "local.writer",
       "type": "handle<file.writer>",
-      "description": "Scope path receiving the writer handle while child nodes run.",
+      "description": "Variable that receives the writer handle while child nodes run.",
     },
   },
   "runtime": "rhino",

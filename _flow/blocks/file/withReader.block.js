@@ -36,7 +36,7 @@ const _meta = {
       "mode": "write",
       "default": "local.reader",
       "type": "handle<file.reader>",
-      "description": "Scope path receiving the reader handle while child nodes run.",
+      "description": "Variable that receives the reader handle while child nodes run.",
     },
   },
   "runtime": "rhino",

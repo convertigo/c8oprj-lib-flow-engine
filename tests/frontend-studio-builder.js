@@ -9,7 +9,7 @@ function extract(name, next) {
 	assert(start >= 0 && end > start, name + " must remain extractable");
 	return eval("(" + source.substring(start, end).trim() + ")");
 }
-var contextMenuItem = extract("contextMenuItem", "contextNodeToggle");
+var contextMenuItem = extract("contextMenuItem", "isFlowStepTarget");
 var frontendBuilderCommands = extract("frontendBuilderCommands", "frontendStudioBuilders");
 var frontendStudioBuilders = extract("frontendStudioBuilders", "contextMenuRequest");
 function projectEngineDefinitionForRequest(request) { return request.engineDefinition; }

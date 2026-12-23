@@ -7,7 +7,7 @@
 		// Every host displays the same declared property; no native-row fallback.
 		comment: { label: "Comment", category: "Base properties", description: "Free comment about this node.", kind: "text", type: "string", "default": "", definitionPath: "comment" },
 		disabled: { label: "Is active", category: "Base properties", description: "Uncheck to skip this node and its children at runtime.", kind: "boolean", type: "boolean", "default": false, invert: true, definitionPath: "disabled" },
-		out: { label: "Output", category: "Base properties", description: "Scope path receiving the block result, for example local.result.", kind: "path", type: "string", mode: "write", definitionPath: "out" }
+		out: { label: "Output", category: "Base properties", description: "Variable that receives the result of the block, for example local.result.", kind: "path", type: "string", mode: "write", definitionPath: "out" }
 	};
 	Object.keys(engineProperties).forEach(function (key) { Object.freeze(engineProperties[key]); });
 	Object.freeze(engineProperties);

@@ -562,7 +562,7 @@ var coreSetBlock = JSON.parse(engine.blockGet(JSON.stringify({
 })));
 assertTrue(coreSetBlock.format === "blockjs" &&
 	String(coreSetBlock.codeFile).indexOf("set.block.js") !== -1 &&
-	coreSetBlock.code.indexOf("Writes a value to a scope path.") !== -1 &&
+	coreSetBlock.code.indexOf("Gives a value to a variable of the Flow") !== -1 &&
 	coreSetBlock.implementationSource.indexOf("catalog: function") === -1,
 	"core set block is not exposed as canonical Flow block code");
 var expressionType = catalog.types.filter(function (type) {

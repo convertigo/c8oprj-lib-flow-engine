@@ -12,7 +12,7 @@ const _meta = {
     "append",
     "add",
   ],
-  "description": "Pushes a value into an array stored in a scope path.",
+  "description": "Adds a value at the end of a list held by a variable.",
   "summary": "push {{value}} into {{path}}",
   "longDescription": "Use path for the target array and value for the pushed content. A value made of one expression keeps the type of its result.",
   "slots": [

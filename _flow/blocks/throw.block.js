@@ -11,14 +11,14 @@ const _meta = {
       "kind": "text",
       "type": "string",
       "default": "FLOW_THROW",
-      "description": "Structured error code.",
+      "description": "Code by which the caller recognizes this error, e.g. VALIDATION_FAILED: error.code of the answer, unless a try catches the error. FLOW_THROW is the one of an error that has no code of its own.",
     },
     "message": {
       "label": "Message",
       "kind": "template",
       "type": "string",
       "default": "Flow error",
-      "description": "Error message template.",
+      "description": "Message of the error: error.message of the answer, unless a try catches the error. A text holding values such as `Unknown order ${input.id}` is accepted.",
     },
     "status": {
       "label": "Status code",

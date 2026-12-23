@@ -4383,6 +4383,7 @@
 						selectionMutationPath: sourceNodePath || nodePath };
 				}
 				if (parentSlot) nodeInformation.parentSlot = parentSlot;
+				if (!sourceNodePath || sourceNodePath === nodePath) nodeInformation.positions = stepPositions(node);
 				if (catalog && catalog.traits) nodeInformation.traits = normalizeTree(catalog.traits);
 				var slots = projectedBackendSlots(node, catalog, sourceNodePath || nodePath);
 				if (Object.keys(slots).length || catalog && Array.isArray(catalog.slots) && !catalog.slots.length) {
@@ -7556,6 +7557,60 @@
 		return out;
 	}
 
+	// Where another step goes next to this one, the default place first: nothing runs after a return.
+	function stepPositions(node) {
+		return blockName(node) === "return" ? ["before"] : ["after", "before"];
+	}
+
+	// The place a host asks next to a step or inside an object: "auto" is the default one, which a step moved after a
+	// return takes as well.
+	function transferPosition(transfer, target) {
+		var position = String(transfer.position || "inside"), positions = frontendArray(target && nodeValue(target.node, "positions"));
+		if (position === "auto") return positions[0] || "inside";
+		return transfer.move === true && position === "after" && positions.length && positions.indexOf(position) < 0 ? positions[0] : position;
+	}
+
+	// A move is read once the step has left its place: what follows it in its list has shifted. Without an index, the
+	// step goes at the end of the list, before a return.
+	function stepMoveMutation(engine, from, path, index, returned) {
+		var source = indexedMutationPath(from), step = source && valueAt(engine, parseMutationPath(from));
+		if (!step) raise("INVALID_AUTHORING_TRANSFER", "The step to move is no longer there. Refresh the tree.");
+		if (path.indexOf(from + ".") === 0) raise("INVALID_AUTHORING_TRANSFER_TARGET", "A step does not move into itself.");
+		if (index === undefined) {
+			var parts = parseMutationPath(path), list = valueAt(engine, parts) || [];
+			index = appendIndex(parts, list.filter(function (item) { return item !== step; }), step, returned);
+		} else if (path === source.path && source.index < index) {
+			index--;
+		}
+		if (path === source.path && index === source.index) raise("STEP_ALREADY_THERE", "The object is already at this place.");
+		if (path.indexOf(source.path + "[") === 0) {
+			var end = path.indexOf("]", source.path.length), at = Number(path.substring(source.path.length + 1, end));
+			if (at > source.index) path = source.path + "[" + (at - 1) + path.substring(end);
+		}
+		return { op: "move", from: from, path: path, index: index, selectionMutationPath: path + "[" + index + "]" };
+	}
+
+	// One place up or down in its list, as the menu of a tree asks: null at an end, a return staying the last one.
+	function stepSiblingMutation(request, blocks, from, up) {
+		var engine = parseSource(sourceForFlowRequest(request, blocks)), at = indexedMutationPath(from);
+		var list = at && valueAt(engine, parseMutationPath(at.path));
+		if (!Array.isArray(list)) raise("INVALID_AUTHORING_TRANSFER", "This object cannot move.");
+		var step = list[at.index], to = at.index + (up ? -1 : 1);
+		var end = up && blockName(step) !== "return" ? list.length : up ? 0
+			: appendIndex(parseMutationPath(at.path), list, step, returnStatementIndex(request, blocks));
+		if (to < 0 || to >= end) return null;
+		return { op: "move", from: from, path: at.path, index: to, selectionMutationPath: at.path + "[" + to + "]" };
+	}
+
+	// The step a clipboard names, in the source it was copied from: the tree gives its branches apart.
+	function copiedStep(transfer, blocks) {
+		var step = valueAt(parseSource(sourceForFlowRequest({ flowSource: transfer.flowSource }, blocks)),
+			parseMutationPath(String(transfer.sourcePath)));
+		return step && JSON.parse(JSON.stringify(step, function (key, value) {
+			return String(key).indexOf("__flow") === 0 && key !== "__flowImplicitId" ? undefined : value;
+		}));
+	}
+
 	function authoringTransferMutationFromTreeRequest(request, blocks, tree) {
 		var engine = request.target === "flow" ? (request.definition || parseSource(sourceForFlowRequest(request, blocks)))
 			: authoringEngineDefinition(request);
@@ -7576,32 +7631,42 @@
 			if (roots.length !== 1) raise("AMBIGUOUS_AUTHORING_TRANSFER_TARGET", "Select a destination slot in the tree.");
 			targetNode = findTreeNode(tree, roots[0].path);
 		}
-		var targetSlot = null;
+		var targetSlot = null, position = transferPosition(transfer, targetNode);
 		while (targetNode) {
 			var summary = targetNode && authoringNodeSummary(targetNode.node, tree);
-			var position = String(transfer.position || "inside");
 			var slots = summary ? authoringPaletteTargets(summary, position).filter(function (slot) {
 				return descriptorSlotMatch({ traits: traits, targetSlotId: transfer.targetSlotId }, summary, slot)
 					&& !descriptorMutationTargetIssue({}, summary, position, slot);
 			}) : [];
-			if (slots.length > 1) {
+			// a step dropped on an if goes in its first branch
+			if (slots.length > 1 && transfer.move !== true) {
 				raise("AMBIGUOUS_AUTHORING_TRANSFER_TARGET", "Several slots accept this object. Select the destination slot.");
 			}
-			if (slots.length === 1) {
+			if (slots.length) {
 				targetSlot = slots[0];
 				break;
 			}
 			if (transfer.targetSlotId) break;
+			// next to the target or inside one of its parents, never next to a parent
+			position = "inside";
 			targetNode = targetNode.parent ? findTreeNode(tree, targetNode.parent.path) : null;
 		}
 		if (!targetSlot) {
 			raise("INVALID_AUTHORING_TRANSFER_TARGET", "Neither this object nor its parents accept the copied object's traits.");
 		}
+		// the return of a FlowScript is one statement with its fields: before it is the end of the steps
+		var ending = valueAt(engine, parseMutationPath(targetSlot.sourceMutationPath));
+		if (targetSlot.index !== undefined && Array.isArray(ending) && targetSlot.index === ending.length - 1
+				&& blockName(ending[targetSlot.index]) === "return") delete targetSlot.index;
+		if (transfer.move === true) {
+			return stepMoveMutation(engine, String(transfer.sourcePath), targetSlot.sourceMutationPath, targetSlot.index,
+				returnStatementIndex(request, blocks));
+		}
 		var targetParts = parseMutationPath(targetSlot.sourceMutationPath);
 		var targetValue = valueAt(engine, targetParts);
 		if (targetValue == null && targetSlot.collection === "array") targetValue = [];
 		if (Array.isArray(targetValue)) {
-			var copied = normalizeTree(transfer.value);
+			var copied = transfer.flowSource && copiedStep(transfer, blocks) || normalizeTree(transfer.value);
 			if (request.target === "flow") {
 				var allocated = {}, v3 = !!engine.flow && engine.flow.sourceVersion === 3;
 				// An implicit name stays one: written as a label, the v3 reader would read it back implicit. A palette
@@ -7621,7 +7686,8 @@
 						});
 					});
 				}
-				renewIds(copied, transfer.sourcePath ? valueAt(engine, parseMutationPath(String(transfer.sourcePath))) : null);
+				renewIds(copied, transfer.sourcePath && !transfer.flowSource
+					? valueAt(engine, parseMutationPath(String(transfer.sourcePath))) : null);
 			}
 			var index = targetSlot.index !== undefined ? targetSlot.index
 				: request.target === "flow" ? appendIndex(targetParts, targetValue, copied, returnStatementIndex(request, blocks))
@@ -8684,7 +8750,7 @@
 			if (op === "move") {
 				applyOneMutation(root, { op: "delete", path: fromPath }, blocks);
 			}
-			var moveArray = valueAt(root, parts);
+			var moveArray = op === "move" ? arrayAt(root, parts, true) : valueAt(root, parts);
 			if (Object.prototype.toString.call(moveArray) !== "[object Array]") {
 				raise("INVALID_MUTATION_TARGET", "Move target is not an array: " + pointerPath(parts));
 			}
@@ -9969,6 +10035,7 @@
 			authoringPaletteRequest: authoringPaletteRequest,
 			authoringActionMutationFromTreeRequest: authoringActionMutationFromTreeRequest,
 			authoringTransferMutationFromTreeRequest: authoringTransferMutationFromTreeRequest,
+			stepSiblingMutation: stepSiblingMutation,
 			authoringMoveFromTreeRequest: authoringMoveFromTreeRequest,
 			authoringInsertTargetFromTreeRequest: authoringInsertTargetFromTreeRequest,
 			frontendPrivateCallDiagnostics: frontendPrivateCallDiagnostics,
@@ -10041,6 +10108,9 @@
 		},
 		authoringTransferMutationFromTreeRequest: function (request, blocks, tree, env) {
 			return create(env).authoringTransferMutationFromTreeRequest(request, blocks, tree);
+		},
+		stepSiblingMutation: function (request, blocks, from, up, env) {
+			return create(env).stepSiblingMutation(request, blocks, from, up);
 		},
 		authoringMoveFromTreeRequest: function (request, tree, env) {
 			return create(env).authoringMoveFromTreeRequest(request, tree);

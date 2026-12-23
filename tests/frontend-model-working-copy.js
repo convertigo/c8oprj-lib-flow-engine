@@ -20,6 +20,7 @@ function sourceView(request) {
 }
 function frontendDevEntry() { return null; }
 function contextNodeToggle() { return null; }
+function isFlowStepTarget() { return false; }
 function isFrontendTarget() { return true; }
 function frontbuilderSettingsForRequest() { return { settings: {} }; }
 function frontendModelPath(request) { return new File(request.sourcePath); }
@@ -31,7 +32,7 @@ function frontendEffectiveModelPath(request, info, modelPath) {
 	// Stop before external tools: this exercises the real Dev/build admission guard.
 	throw admitted;
 }
-var contextMenuItem = extract("contextMenuItem", "contextNodeToggle");
+var contextMenuItem = extract("contextMenuItem", "isFlowStepTarget");
 var frontendBuilderCommands = extract("frontendBuilderCommands", "frontendStudioBuilders");
 var frontendStudioBuilders = extract("frontendStudioBuilders", "contextMenuRequest");
 var contextMenuRequest = extract("contextMenuRequest", "contextMenuItem");
