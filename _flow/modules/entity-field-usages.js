@@ -203,7 +203,7 @@
 	function textOf(parts) { return parts.join(".").replace(/\.(\[\]|\(\))/g, "$1"); }
 	function literal(nodes) { return nodes && nodes.length === 1 && nodes[0].t === "str" ? nodes[0].v : null; }
 
-	// request: text, path, field, entity, name (the new name), entities: { <entity>: [its fields] }, data: it holds the demonstration data
+	// request: text, path, project (its name), field, entity, name (the new name), entities: { <entity>: [its fields] }, data: it holds the demonstration data
 	function analyze(request) {
 		var text = String(request.text), path = String(request.path), field = request.field, entity = request.entity;
 		var word = new RegExp("(^|[^A-Za-z0-9_$])" + field.replace(/\$/g, "\\$") + "(?![A-Za-z0-9_$])");
