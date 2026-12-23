@@ -966,7 +966,7 @@
 				}
 				// every name of the path is written: a path cut at a dot (local.) would read nothing, without a word
 				var path = text.substring(identStart, i);
-				if (path.charAt(path.length - 1) === "." || /^[^"'\[]*\.\./.test(path)) {
+				if (/\.(\.|\[|$)/.test(path.replace(/\[(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\]"'])*\]/g, "[]"))) {
 					env.raise("INVALID_EXPRESSION", "Unfinished path in the expression: " + path, null,
 						"Write the name to read after the dot, or remove the dot.");
 				}

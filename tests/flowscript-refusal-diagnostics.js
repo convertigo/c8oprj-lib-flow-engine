@@ -93,13 +93,14 @@ try {
 
 	// A path left unfinished (Number(local.) after a cut or an interrupted typing) was accepted and gave null.
 	[["  result.amount = Number(local.)", "local."], ["  local.a = 1\n  result.amount = local..a + 1", "local..a"],
-			["  result.amount = input.type. + 1", "input.type."], ["  local.rows = [1]\n  result.amount = local.rows[0]. + 1", "local.rows[0]."]].forEach(function (unfinished) {
+			["  result.amount = input.type. + 1", "input.type."], ["  local.rows = [1]\n  result.amount = local.rows[0]. + 1", "local.rows[0]."],
+			["  local.rows = [{ id: 1 }]\n  result.amount = local.rows[0]..id", "local.rows[0]..id"]].forEach(function (unfinished) {
 		var path = refusedSet(unfinished[0]).details.diagnostics[0];
 		assert(path.message.indexOf(unfinished[1]) !== -1 && path.line === 7 + unfinished[0].split("\n").length - 1,
 			"The unfinished path is named with its line: " + JSON.stringify(path));
 	});
-	var names = run('  local.row = { "a.": 1, list: [{ id: 3 }] }\n  result.key = local.row["a."]\n  result.id = local.row.list[0].id\n  result.text = "local." + 1.5');
-	assert(names.id === 3 && names.text === "local.1.5", "A finished path and a text keep their value: " + JSON.stringify(names));
+	var names = run('  local.row = { "a..b": 1, list: [{ id: 3 }] }\n  result.key = local.row["a..b"] ?? "read"\n  result.id = local.row.list[0].id\n  result.text = "local." + 1.5');
+	assert(names.key && names.id === 3 && names.text === "local.1.5", "A finished path and a text keep their value: " + JSON.stringify(names));
 
 	print("flowscript-refusal-diagnostics OK (" + checks + " checks)");
 } finally {
