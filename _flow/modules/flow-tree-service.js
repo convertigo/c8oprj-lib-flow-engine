@@ -5246,7 +5246,7 @@
 		var entityNames = [""].concat(names);
 		function editable(name) { return /^[A-Za-z_][A-Za-z0-9_]*$/.test(name); }
 		var folderInfo = entityNodeInfo("entities", "entities", writable, entitySlot("entities", "Entities", "entity", writable, { id: "entity.create",
-			label: "Add entity", name: "Entity", kind: "entity", type: "entity", icon: "mdi:table",
+			label: "Entity", name: "Entity", kind: "entity", type: "entity", icon: "mdi:table",
 			value: { label: "Entity", display: { title: "name" }, fields: { name: { type: "string", maxLength: 120, label: "Name" } } },
 			description: "Adds an entity to the data model, with a first field. Its table is created at its first use." }));
 		folderInfo.deletable = false;
@@ -5270,7 +5270,7 @@
 			var entityInfo = entityNodeInfo(path, name, entityWritable, Object.assign({ traits: ["entity"],
 				propertyDefinitions: entityDefinitions(definitions), propertyOrder: ["label", "title", "subtitle"] },
 				entity["extends"] || Array.isArray(entity.fields) ? {} : entitySlot(path + ".fields", "Fields", "entity.field", entityWritable, { id: "entity.field.create",
-					label: "Add field", name: "field", kind: "entityField", type: "string", icon: "mdi:form-textbox",
+					label: "Field", name: "field", kind: "entityField", type: "string", icon: "mdi:form-textbox",
 					value: { type: "string", maxLength: 200, nullable: true },
 					description: "Adds a field to this entity. Its name, label and type are set in its properties; its column is added at the next use." })));
 			var entityNode = virtualNodeFromPlain("entity_" + name, "entity", name, path, summary, entity,
@@ -5291,7 +5291,7 @@
 					fieldName + (type ? ": " + type : ""), field, told(entityNodeInfo(fieldPath(fieldName), fieldName, fieldWritable, Object.assign({
 						traits: ["entity.field"], propertyDefinitions: properties, propertyOrder: Object.keys(properties) },
 						type !== "enum" ? {} : entitySlot(valuesPath, "Values", "entity.value", fieldWritable, { id: "entity.value.create",
-							label: "Add value", name: "value", kind: "entityValue", type: "value", icon: "mdi:format-list-bulleted-type",
+							label: "Value", name: "value", kind: "entityValue", type: "value", icon: "mdi:format-list-bulleted-type",
 							value: { value: "VALUE", label: "Value" }, description: "Adds a value to the list of this field." }))),
 						fieldPath(fieldName), []), "mdi:form-textbox");
 				entityNode.children.push(fieldNode);
