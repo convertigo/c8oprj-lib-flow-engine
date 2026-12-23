@@ -9013,7 +9013,7 @@
 		var all = mutations.length > 0 && !!entityModelFile() && mutations.every(function (mutation) {
 			return mutation && /^(set|replace|merge|delete|remove|renameKey)$/.test(String(mutation.op || "replace"))
 				&& typeof mutation.path === "string" && /^(entities\.|\/entities\/)./.test(mutation.path)
-				|| mutation && mutation.op === "restoreText" && mutation.path === "entities" && mutations.length === 1;
+				|| mutation && mutation.op === "restoreTexts" && mutation.path === "entities" && mutations.length === 1;
 		});
 		return all;
 	}
@@ -9087,21 +9087,32 @@
 		return found.sort();
 	}
 
-	// The usages of a field in the sources of the project (entity-field-usages.js), those of the demonstration data included.
-	// name: its new name; edited: the sources an earlier mutation of the same request wrote
-	function entityFieldUsages(model, entityName, field, name, edited) {
-		var reader = env.entityFieldUsages(), entities = {}, out = { change: [], unsure: [], other: [], sources: {} };
+	// The usages of a field in the sources of the project (entity-field-usages.js), those of the demonstration data included,
+	// and with a new name the sources written with it: the working copies, which are what is read, and the saved files
+	// under them, so that a project loaded again without its working copies agrees with its model.
+	// texts: the sources an earlier mutation of the same request changed, { <path>: { file, path, saved, savedAfter, draft } }
+	function entityFieldUsages(model, entityName, field, name, texts) {
+		var reader = env.entityFieldUsages(), entities = {}, out = { change: [], unsure: [], other: [], texts: {} };
 		Object.keys(model.entities).forEach(function (key) { entities[key] = Object.keys(model.entities[key] && model.entities[key].fields || {}); });
-		function read(path, text, file, data) {
-			var absolute = String(file.getCanonicalPath());
-			if (Object.prototype.hasOwnProperty.call(edited, absolute)) text = edited[absolute];
-			var usages = reader.analyze({ text: text, path: path, entity: entityName, field: field, name: name || field, entities: entities, data: data });
-			usages.forEach(function (usage) { out[usage.kind].push({ file: usage.file, line: usage.line, text: usage.text }); });
-			if (name && usages.some(function (usage) { return usage.kind === "change"; })) out.sources[absolute] = reader.rename(text, usages);
+		function read(path, file, data) {
+			var absolute = String(file.getCanonicalPath()), known = texts[absolute], next = known ? Object.assign({}, known) : { file: file, path: path };
+			if (!known) {
+				next.draft = env.sources ? env.sources.draft(file) : null;
+				next.saved = next.savedAfter = file.isFile() ? String(FileUtils.readFileToString(file, "UTF-8")) : null;
+			}
+			function usages(text) {
+				return reader.analyze({ text: text, path: path, entity: entityName, field: field, name: name || field, entities: entities, data: data });
+			}
+			var effective = usages(next.draft !== null ? next.draft : next.savedAfter);
+			effective.forEach(function (usage) { out[usage.kind].push({ file: usage.file, line: usage.line, text: usage.text }); });
+			if (!name) return;
+			if (next.savedAfter !== null) next.savedAfter = reader.rename(next.savedAfter, next.draft !== null ? usages(next.savedAfter) : effective);
+			if (next.draft !== null) next.draft = reader.rename(next.draft, effective);
+			out.texts[absolute] = next;
 		}
-		visitProjectSources(function (path, text, file) { if (!/\.json$/.test(path)) read(path, text, file, false); });
+		visitProjectSources(function (path, text, file) { if (!/\.json$/.test(path)) read(path, file, false); });
 		var dataPath = model.demo && model.demo.dataFile || "_flow/resources/entities/demo.json", demo = new File(projectDirFile(), dataPath);
-		if (env.sources ? env.sources.isFile(demo) : demo.isFile()) read(dataPath, sourceText(demo), demo, true);
+		if (env.sources ? env.sources.isFile(demo) : demo.isFile()) read(dataPath, demo, true);
 		return out;
 	}
 
@@ -9135,7 +9146,7 @@
 		}
 	}
 
-	// work: what the mutations of a request change beside the model, { usages, sources }
+	// work: what the mutations of a request change beside the model, { usages, texts }
 	function applyEntityModelMutation(model, mutation, blocks, work) {
 		var parts = parseMutationPath(mutation.path), op = String(mutation.op || "replace"), entities = model.entities;
 		if (parts[0] === "") parts = parts.slice(1);
@@ -9157,10 +9168,10 @@
 					"Search " + from + " in the files, and change its name there and in " + entityModelRelativePath() + ".");
 			}
 			if (parts.length === 4) {
-				var usages = work.usages = entityFieldUsages(model, parts[1], from, name, work.sources), column = entityFieldColumn(model, parts[1], from);
+				var usages = work.usages = entityFieldUsages(model, parts[1], from, name, work.texts), column = entityFieldColumn(model, parts[1], from);
 				if (usages.unsure.length && !work.dryRun) raise("ENTITY_FIELD_USAGE_UNSURE", parts[1] + "." + from + " cannot be renamed safely: nothing says whether "
 					+ usagePlaces(usages.unsure) + " names this field.", null, "Change the name there first, then rename the field.");
-				Object.assign(work.sources, usages.sources);
+				Object.assign(work.texts, usages.texts);
 			}
 			renameInEntityModel(entities, parts[1], parts[3], name);
 			if (column && !(entity.storage && entity.storage.columns && entity.storage.columns[name])) {
@@ -9208,7 +9219,7 @@
 	// An entity or a field the sources still name is not deleted: the pages and the Flows would fail when they run
 	function refuseUsedEntityRemoval(model, parts, field, work) {
 		if (parts.length === 4 && field !== undefined) {
-			var usages = work.usages = entityFieldUsages(model, parts[1], parts[3], null, work.sources), used = usages.change.concat(usages.unsure);
+			var usages = work.usages = entityFieldUsages(model, parts[1], parts[3], null, work.texts), used = usages.change.concat(usages.unsure);
 			if (used.length && !work.dryRun) raise("ENTITY_FIELD_USED", parts[1] + "." + parts[3] + " is still used: " + usagePlaces(used) + ".",
 				null, "Remove it from these places first, then delete the field.");
 		} else if (parts.length === 2 && model.entities[parts[1]]) {
@@ -9237,13 +9248,11 @@
 	function writeEntityModel(request, blocks, mutations) {
 		var file = entityModelFile(), oldText = String(FileUtils.readFileToString(file, "UTF-8"));
 		var model = parseYamlSource(oldText, "{}"), before = entityModelDiagnostics(model, oldText).map(function (problem) { return problem.message; });
-		var selection = "", restored = null, work = { sources: {}, usages: null, dryRun: request.dryRun === true };
+		var selection = "", restored = null, work = { texts: {}, usages: null, dryRun: request.dryRun === true };
 		mutations.forEach(function (mutation) {
 			mutation = Object.assign({}, mutation);
-			if (mutation.op === "restoreText") {
-				// a former text of the model, that the history of the Studio gives back
-				if (mutation.expected !== oldText) raise("ENTITY_MODEL_CHANGED", entityModelRelativePath() + " was changed elsewhere: this change of the data model is not undone.");
-				restored = String(mutation.value);
+			if (mutation.op === "restoreTexts") {
+				restored = restoredText(mutation.value, oldText, work);
 				model = parseYamlSource(restored, "{}");
 				return;
 			}
@@ -9258,8 +9267,18 @@
 			else if (/(?:^|\s)#/.test(oldText)) raise("ENTITY_MODEL_NOT_EDITABLE", "This change would write the whole model again and lose its comments.",
 				null, "Change it in the Code view of " + entityModelRelativePath() + ".");
 		}
-		var sources = !work.dryRun && Object.keys(work.sources).length ? work.sources : undefined;
-		if (!work.dryRun && text !== oldText) FileUtils.writeStringToFile(file, text, "UTF-8");
+		var written = [], drafts = {};
+		function save(target, path, before, after) {
+			if (work.dryRun || before === after) return;
+			FileUtils.writeStringToFile(target, after, "UTF-8");
+			written.push({ path: path, before: before, after: after });
+		}
+		Object.keys(work.texts).forEach(function (path) {
+			var source = work.texts[path];
+			if (source.saved !== null) save(source.file, source.path, source.saved, source.savedAfter);
+			if (source.draft !== null && source.draft !== env.sources.draft(source.file)) drafts[path] = source.draft;
+		});
+		save(file, entityModelRelativePath(), oldText, text);
 		var described = request.includeTree === false ? {} : describeTreeRequest({ target: "engine", projectionPaths: ["entities"],
 			definition: parseYamlSource(request.engineSource, "version: 1\n") }, blocks);
 		return {
@@ -9270,15 +9289,30 @@
 			source: request.engineSource === undefined || request.engineSource === null ? undefined : String(request.engineSource),
 			changed: text !== oldText,
 			written: !work.dryRun && text !== oldText,
-			// the texts before and after, by which the history of the Studio undoes this change; the sources that name
-			// the renamed field, which the host keeps as working copies
-			writtenText: !work.dryRun && text !== oldText ? { before: oldText, after: text } : undefined,
-			sourceChanges: sources,
+			// the files as they were and as they are, by which the history of the Studio undoes this change, and the
+			// working copies that name the renamed field, which are the host's
+			writtenTexts: written.length ? written : undefined,
+			sourceChanges: !work.dryRun && Object.keys(drafts).length ? drafts : undefined,
 			usages: work.usages ? { change: work.usages.change, unsure: work.usages.unsure, other: work.usages.other } : undefined,
 			selectionMutationPath: selection,
 			selectionVirtualPath: selection,
 			children: described.children || []
 		};
+	}
+
+	// Former texts of the model and of the sources changed with it, that the history of the Studio gives back: all of
+	// them, or none when a file is no more the one the change left. Answers the text of the model.
+	function restoredText(files, modelText, work) {
+		var root = projectDirFile(), model = modelText;
+		(files || []).forEach(function (entry) {
+			var file = new File(root, String(entry.path)), inside = String(file.getCanonicalPath()).indexOf(String(new File(root, "_flow").getCanonicalPath()) + File.separator) === 0;
+			var saved = inside && file.isFile() ? String(FileUtils.readFileToString(file, "UTF-8")) : null;
+			if (saved === null || saved !== entry.expected) raise("ENTITY_MODEL_CHANGED", entry.path + " changed after this change of the data model, which is not undone nor redone.",
+				null, "Make the opposite change in the data model.");
+			if (entry.path === entityModelRelativePath()) model = String(entry.value);
+			else work.texts[String(file.getCanonicalPath())] = { file: file, path: entry.path, draft: null, saved: saved, savedAfter: String(entry.value) };
+		});
+		return model;
 	}
 
 	// Any other mutation that touches entities is refused: it is not written into

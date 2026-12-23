@@ -9,7 +9,7 @@
 	// The source is read as text (tokens and brackets), never executed.
 	var REGEX_BEFORE = /^(?:[(,=:\[!&|?{};+\-*%<>~^]|=>|return|typeof|case|in|of|new|delete|void|throw)$/;
 	// the properties whose value names a field, those whose keys are fields, those whose content is data
-	var FIELD_KEYS = keySet("path field fields name via sum avg sums groupBy orderBy titleField subtitleFields badgeField amountField searchFields filters columns counts sections secondary sort labelField");
+	var FIELD_KEYS = keySet("path field fields name via sum avg sums groupBy orderBy titleField subtitleFields badgeField amountField searchField searchFields sourceField filters columns counts sections secondary sort labelField");
 	var KEYED = keySet("filter where defaults values key recordKey enumLabels visibleWhen scope and or");
 	var DATA = keySet("defaults values key recordKey enumLabels");
 	var CONDITIONS = keySet("filter where visibleWhen scope and or");
@@ -55,7 +55,7 @@
 				template.e = ++pos;
 				continue;
 			}
-			if (c === "/" && (!last || last.t === "p" && REGEX_BEFORE.test(last.v) || last.t === "id" && REGEX_BEFORE.test(last.v))) {
+			if (c === "/" && (!last || last.open === "(" && last.index > 0 && /^(if|while|for|with)$/.test(parent.kids[last.index - 1].v) || last.t === "p" && REGEX_BEFORE.test(last.v) || last.t === "id" && REGEX_BEFORE.test(last.v))) {
 				var r = pos + 1, inClass = false;
 				while (r < end && text.charAt(r) !== "\n" && (inClass || text.charAt(r) !== "/")) {
 					if (text.charAt(r) === "\\") r++;
@@ -92,7 +92,8 @@
 		function expression(parent, start) {
 			var node = push(parent, group("expr", start));
 			node.el = top();
-			return readScript(text, start + 1, end, node, "}");
+			// {#if …}, {:else}, {@render …} and {/if}: the sign of a block is no JavaScript
+			return readScript(text, start + (/[#:@\/]/.test(text.charAt(start + 1)) ? 2 : 1), end, node, "}");
 		}
 		while (pos < end) {
 			var c = text.charAt(pos);
@@ -180,9 +181,10 @@
 		var parts = [], i = index;
 		while (i >= 0) {
 			var node = kids[i];
-			if (node.t === "group" && (node.open === "[" || node.open === "(") && i > 0 && (kids[i - 1].t === "id" || kids[i - 1].t === "group")) {
+			if (node.t === "group" && (node.open === "[" || node.open === "(") && i > 0 && (kids[i - 1].t === "id" || kids[i - 1].t === "group" || kids[i - 1].v === "?.")) {
 				parts.unshift(node.open === "(" ? "()" : "[]");
 				i--;
+				if (i > 0 && kids[i].t === "p" && kids[i].v === "?.") i--;
 				continue;
 			}
 			if (node.t !== "id") break;
@@ -206,7 +208,7 @@
 		var text = String(request.text), path = String(request.path), field = request.field, entity = request.entity;
 		var word = new RegExp("(^|[^A-Za-z0-9_$])" + field.replace(/\$/g, "\\$") + "(?![A-Za-z0-9_$])");
 		var found = [];
-		if (!word.test(text)) return found;
+		if (!word.test(text.replace(/(^|[^\w$])(?:field|cell)_/g, "$1"))) return found;
 		var owners = Object.keys(request.entities).filter(function (name) { return request.entities[name].indexOf(field) >= 0; });
 		var root = group("root", 0), nodes = [];
 		if (/\.svelte$/.test(path)) readMarkup(text, root);
@@ -278,9 +280,9 @@
 			}
 			for (var i = 0; i < nodes.length; i++) {
 				var each = nodes[i], kids = each.kids || [];
-				if (each.open === "expr" && kids.length > 3 && kids[1].v === "each") {
+				if (each.open === "expr" && kids.length > 3 && kids[0].v === "each") {
 					var as = kids.filter(function (kid) { return kid.t === "id" && kid.v === "as"; })[0];
-					if (as && kids[as.index + 1] && kids[as.index + 1].v === name) return entityOfNodes(kids.slice(2, as.index), each, depth);
+					if (as && kids[as.index + 1] && kids[as.index + 1].v === name) return entityOfNodes(kids.slice(1, as.index), each, depth);
 				}
 				var loop = each.t === "id" && each.v === "of" && each.parent.open === "(" && each.parent.kids[each.index - 1];
 				if (loop && loop.v === name) return entityOfNodes(each.parent.kids.slice(each.index + 1), each.parent, depth);
@@ -309,6 +311,12 @@
 			return !!(entry && KEYED[entry.name]);
 		}
 
+		// entity: null when it is computed, "" for the one of another project
+		function owner(keys, role, name, project) {
+			var target = project && literal(project.value || project.kids);
+			return { keys: keys, role: role, named: true, entity: !project || target === "" ? name : target === null ? null : "" };
+		}
+
 		// The object or the element that names the entity a place belongs to, with the keys that lead to the place
 		function place(node) {
 			var keys = [], role = "value";
@@ -320,14 +328,16 @@
 					if (entry.key === at) role = "key";
 					else keys.unshift(entry.name);
 					var named = entryOf(parent, "entity");
-					if (named && !isData(parent)) return { keys: keys, role: role, entity: literal(named.value), named: true, holder: parent };
+					// sourceField names a field of the entity around the related one
+					if (named && !isData(parent) && !(keys.length === 1 && keys[0] === "sourceField")) return owner(keys, role, literal(named.value), entryOf(parent, "targetProject"));
 				} else if (parent.open === "attr") {
 					keys.unshift(parent.name);
 					var own = attributeText(parent.el, "entity");
-					return { keys: keys, role: role, entity: own, named: own !== undefined, holder: parent.el };
+					if (own === undefined) return { keys: keys, role: role, top: parent, at: at };
+					return owner(keys, role, own, parent.el.attrs.filter(function (item) { return item.name === "targetProject"; })[0]);
 				} else if (parent.open !== "[") return { keys: keys, role: role, top: parent, at: at };
 			}
-			return { keys: keys, role: role, top: at, at: node };
+			return { keys: keys, role: role, top: at, at: at };
 		}
 
 		// "field", "maybe" or "" for a place of an entity
@@ -340,6 +350,8 @@
 				return inData >= 0 && DATA[keys[inData]] && inData < keys.length - 1 ? "" : "field";
 			}
 			if (inData >= 0) return CONDITIONS[keys[inData]] && last === "field" ? exact ? "field" : "maybe" : "";
+			// orderBy of a grouped entity also takes count, key and value
+			if (last === "orderBy" && /^(count|key|value)$/.test(field)) return "maybe";
 			if (FIELD_KEYS[last]) return exact ? "field" : "maybe";
 			return !last || TEXTS[last] || !exact ? "" : "maybe";
 		}
@@ -373,23 +385,35 @@
 			if (!kinds.length) return "";
 			return kinds.every(function (kind) { return kind === kinds[0]; }) ? kinds[0] : "unsure";
 		}
-		function ofRecord(chain, from) {
-			var known = entityOfChain(chain, from, 0);
+		// record: the chain that ends with .values, .labels or .key
+		function ofRecord(record, from) {
+			var known = entityOfChain(record.slice(0, -1), from, 0);
 			if (known) return known === entity ? "change" : "";
-			return owners.length === 1 && owners[0] === entity ? "change" : "unsure";
+			// a page shows the records of the entities; a Flow also reads what comes from elsewhere
+			return owners.length === 1 && owners[0] === entity && record[record.length - 1] !== "key"
+				&& (/\.svelte$/.test(path) || /(^|\/)EntityGateway\.flow\.js$/.test(path) && ofPayload(record)) ? "change" : "unsure";
 		}
+		// input.payload.values, the values the entity components send to EntityGateway
+		function ofPayload(record) {
+			function sent(text) { return /^input\.payload(\.|$)/.test(text); }
+			var key = textOf(record);
+			return sent(key) || !!assigned[key] && assigned[key].every(function (value) {
+				return value.length > 2 && sent(value[0].v + value[1].v + value[2].v);
+			});
+		}
+		function isRecord(chain) { return /^(values|labels|key)$/.test(chain[chain.length - 1]); }
 
 		function kindOf(node, exact) {
 			var kids = node.parent.kids, before = kids[node.index - 1];
 			if (node.t === "id" && before && before.t === "p" && /^\??\.$/.test(before.v)) {
-				var chain = chainEnd(kids, node.index - 2).parts, last = chain[chain.length - 1];
-				if (last === "values" || last === "labels") return ofRecord(chain.slice(0, -1), node);
+				var chain = chainEnd(kids, node.index - 2).parts;
+				if (isRecord(chain)) return ofRecord(chain, node);
 				var given = ofAlias(chain, [], "key", true);
 				return given === "other" ? "" : given;
 			}
 			if (exact && node.t === "str" && node.parent.open === "[" && kids.length === 1 && node.parent.index > 0) {
-				var indexed = chainEnd(node.parent.parent.kids, node.parent.index - 1).parts, member = indexed[indexed.length - 1];
-				if (member === "values" || member === "labels") return ofRecord(indexed.slice(0, -1), node);
+				var around = node.parent.parent.kids, end = node.parent.index - 1, indexed = chainEnd(around, around[end].v === "?." ? end - 1 : end).parts;
+				if (isRecord(indexed)) return ofRecord(indexed, node);
 			}
 			var at = place(node);
 			if (request.data) {
@@ -404,12 +428,11 @@
 				var kind = holds(at.keys, at.role, exact);
 				if (!kind) return "";
 				// a field of another entity, or one read through a relation
-				if (at.entity && at.entity !== entity) return exact ? "" : "unsure";
-				if (at.keys[at.keys.length - 1] === "sourceField") return "unsure";
+				if (at.entity !== null && at.entity !== entity) return exact || !at.entity ? "" : "unsure";
 				return at.entity && kind === "field" ? "change" : "unsure";
 			}
 			var object = at.at, list = at.top && at.top.kids || [], index = object && object.index;
-			if (object && object.open === "{" && at.top.open !== "{" || object && object.open === "[" || object && object.open === "{") {
+			if (object) {
 				var sign = list[index - 1], next = list[index + 1];
 				if (sign && sign.v === "=") {
 					var given = ofAlias(chainEnd(list, index - 2).parts, at.keys, at.role, exact);
@@ -420,15 +443,18 @@
 					var value = [];
 					for (var i = index + 2; i < list.length && !endsStatement(list, i, index + 2); i++) value.push(list[i]);
 					var source = chainOf(value);
-					if (source && /^(values|labels)$/.test(source[source.length - 1])) return ofRecord(source.slice(0, -1), node);
+					if (source && isRecord(source)) return ofRecord(source, node);
 				}
 			}
+			// values: { due: … } or { field: "due", op: … } prepared for an entity nothing names here
+			if (at.role === "key" && /^(filter|where|defaults|values)$/.test(at.keys[at.keys.length - 1])) return "unsure";
+			if (at.role === "value" && at.keys[at.keys.length - 1] === "field" && node.t === "str" && node.parent.open === "{" && entryOf(node.parent, "op")) return "unsure";
 			// the access rules of the project: a scope that names a former field would hide or show the wrong records
 			if (exact && /(^|\/)entityAccess\.block\.js$/.test(path)) return "unsure";
 			return "other";
 		}
 
-		function tell(node, kind, exact) {
+		function tell(node, kind, prefix) {
 			if (!kind) return;
 			var start = text.lastIndexOf("\n", node.s) + 1, stop = text.indexOf("\n", node.s), line = text.substring(start, stop < 0 ? text.length : stop);
 			// a long line is shown around the name
@@ -436,7 +462,7 @@
 			var usage = { file: path, line: text.substring(0, start).split("\n").length, text: shown, kind: kind };
 			if (kind === "change") {
 				usage.start = node.s; usage.end = node.e;
-				usage.value = node.t === "str" ? text.charAt(node.s) + request.name + text.charAt(node.s) : short(node) ? request.name + ": " + field : request.name;
+				usage.value = node.t === "str" ? text.charAt(node.s) + request.name + text.charAt(node.s) : short(node) ? request.name + ": " + field : (prefix || "") + request.name;
 			}
 			found.push(usage);
 		}
@@ -451,8 +477,15 @@
 			return found;
 		}
 		nodes.forEach(function (node) {
-			if (node.t === "id" && node.v === field) tell(node, kindOf(node, true));
-			else if (node.t === "str" && node.v === field) tell(node, kindOf(node, true));
+			var custom = node.t === "id" && /^(field_|cell_)(.*)$/.exec(node.v);
+			if (custom && custom[2] === field) {
+				// {#snippet field_due(…)} of a form or a table of the entity
+				var element = elementOf(node), own = element && attributeText(element, "entity");
+				if (own === undefined || own === null || own === entity) tell(node, own === entity ? "change" : "unsure", custom[1]);
+				return;
+			}
+			if (node.t === "id" && node.v === field) tell(node, kindOf(node, true), "");
+			else if (node.t === "str" && node.v === field) tell(node, kindOf(node, true), "");
 			else if ((node.t === "str" || node.t === "text") && word.test(node.v)) {
 				// inside a longer text: an expression kept as text, a path through a relation, else words of a message
 				if (new RegExp("values\\??\\.(" + field.replace(/\$/g, "\\$") + ")(?![A-Za-z0-9_$])").test(node.v)) tell(node, "unsure");
