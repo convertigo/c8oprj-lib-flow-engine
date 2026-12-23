@@ -155,13 +155,15 @@
 	}
 
 	function flowCodeDiagnosticReport(diagnostics, request, severity) {
-		var all = flowCodeDiagnostics(diagnostics, severity);
+		var report = diagnostics && !Array.isArray(diagnostics) ? diagnostics : null;
+		var all = flowCodeDiagnostics(report ? report.diagnostics : diagnostics, severity);
+		var count = Math.max(all.length, report && !severity ? report.diagnosticCount || 0 : 0);
 		var limit = flowCodeMaxDiagnostics(request);
 		var shown = all.slice(0, limit);
 		return {
-			diagnosticCount: all.length,
+			diagnosticCount: count,
 			diagnosticsShown: shown.length,
-			hasMore: all.length > shown.length,
+			hasMore: count > shown.length,
 			diagnostics: shown
 		};
 	}
@@ -709,7 +711,7 @@
 			var sameCheck = corrected.error ? {error: corrected.error, validation: null, warnings: []} : flowCodeValidate(blocks, Object.assign({}, request, {authoringCorrections:true}), name, normalized);
 			var sameError = sameCheck.error || (sameCheck.validation && sameCheck.validation.ok !== true
 				? flowCodeError("FLOWSCRIPT_VALIDATION_FAILED", validationFailedMessage(sameCheck.validation.diagnostics),
-					"Patch the working copy and retry code-check.", flowCodeDiagnosticReport(sameCheck.validation.diagnostics, request)) : null);
+					"Patch the working copy and retry code-check.", flowCodeDiagnosticReport(sameCheck.validation, request)) : null);
 			var unchanged = {
 				ok: sameCheck.error === null && sameCheck.validation && sameCheck.validation.ok === true,
 				qname: flowCodeQName(request, name), name: name, unchanged: true, written: false,
@@ -720,7 +722,7 @@
 				next: current.draft === true ? "Source unchanged; the existing working copy still needs run/promote." : "Source unchanged; the saved Flow is active."
 			};
 			flowCodeAddInputReport(unchanged, sameCheck.validation);
-			if (unchanged.ok) flowCodeAddDiagnosticReport(unchanged, sameCheck.validation.diagnostics || [], request);
+			if (unchanged.ok) flowCodeAddDiagnosticReport(unchanged, sameCheck.validation, request);
 			return flowCodeIntuitiveReport(flowCodeCorrections(unchanged, corrected), auto, !unchanged.ok ? flowCodeProposal(blocks,request,normalized,current.revision) : null, normalized);
 		}
 		var written = writeProjectFlowWorkingCode ? writeProjectFlowWorkingCode(name, normalized, request) : null;
@@ -763,12 +765,12 @@
 		};
 		flowCodeAddInputReport(out, checked.validation);
 		if (out.ok) {
-			flowCodeAddDiagnosticReport(out, checked.validation.diagnostics || [], request);
+			flowCodeAddDiagnosticReport(out, checked.validation, request);
 			out.next = unchangedSaved ? "Source already saved; no working copy to promote."
 				: "Working copy check passed. Run with flow-code-run without sending code, then save with flow-code-promote.";
 		} else {
 			out.error = checked.error || flowCodeError("FLOWSCRIPT_VALIDATION_FAILED", validationFailedMessage(checked.validation.diagnostics),
-				"Patch the working copy and retry flow-code-check.", flowCodeDiagnosticReport(checked.validation.diagnostics, request));
+				"Patch the working copy and retry flow-code-check.", flowCodeDiagnosticReport(checked.validation, request));
 		}
 		return flowCodeIntuitiveReport(flowCodeCorrections(out, corrected), auto,
 			!out.ok || auto || checked.warnings.some(function(warning){return warning.code === "FLOWSCRIPT_INPUT_NOT_DECLARED";}) ? flowCodeProposal(blocks, request, normalized, revision) : null, normalized);
@@ -1132,7 +1134,7 @@
 				revision: revision,
 				codeFile: current ? current.codeFile : "",
 				error: checked.error || flowCodeError("FLOWSCRIPT_VALIDATION_FAILED", validationFailedMessage(checked.validation.diagnostics),
-					"Fix the reported diagnostics and retry.", flowCodeDiagnosticReport(checked.validation.diagnostics, request)),
+					"Fix the reported diagnostics and retry.", flowCodeDiagnosticReport(checked.validation, request)),
 				warnings: checked.warnings
 			}, null, flowCodeProposal(blocks, request, code, current ? revision : null), code);
 		}
@@ -1168,7 +1170,7 @@
 			next: compiled.draft === true
 				? "Check passed. Run with flow-code-run without sending code, then save with flow-code-promote."
 				: "Check passed."
-		}, compiled.validation.diagnostics || [], request), compiled.validation);
+		}, compiled.validation, request), compiled.validation);
 	}
 
 	function flowCodeRunRequest(blocks, request) {
@@ -1294,7 +1296,7 @@
 				draft: true,
 				revision: current.revision,
 				error: checked.error || flowCodeError("FLOWSCRIPT_VALIDATION_FAILED", validationFailedMessage(checked.validation.diagnostics),
-					"Patch the working copy and retry flow-code-check.", flowCodeDiagnosticReport(checked.validation.diagnostics, request)),
+					"Patch the working copy and retry flow-code-check.", flowCodeDiagnosticReport(checked.validation, request)),
 				warnings: checked.warnings
 			};
 		}
@@ -1331,7 +1333,7 @@
 		if (discardLoadedFlowSourceDraft) {
 			discardLoadedFlowSourceDraft(name, request);
 		}
-		return flowCodeCorrections(flowCodeAddInputReport({
+		return flowCodeCorrections(flowCodeAddInputReport(flowCodeAddDiagnosticReport({
 			ok: true,
 			qname: flowCodeQName(request, name),
 			name: name,
@@ -1349,7 +1351,7 @@
 			inputSync: inputSync,
 			warnings: checked.warnings,
 			saved: saved
-		}, checked.validation), corrected);
+		}, checked.validation, request), checked.validation), corrected);
 	}
 
 		return {

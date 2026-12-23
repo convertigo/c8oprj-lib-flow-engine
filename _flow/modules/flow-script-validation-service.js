@@ -758,7 +758,7 @@
 	// memory what entity.count computes in SQL with the same filter and policy, and stops at the page limit: the
 	// dashboards of the scenario of 12/11 counted 200 listed rows. Without a read of hasMore or nextOffset of that page, the
 	// count is silently too small beyond the limit.
-	function countByListDiagnostics(definition, request, env) {
+	function countByListDiagnostics(definition, request, env, onCount) {
 		if (request.blockMode === true) return [];
 		var diagnostics = [];
 		var flow = String(request.name || request.flowName || request.flowQName || request.qname || "Flow");
@@ -782,7 +782,7 @@
 			var ordered = [];
 			(function walk(list) {
 				(list || []).forEach(function (node) {
-					if (!isNode(node)) return;
+					if (!isNode(node) || node.disabled === true) return;
 					ordered.push(node);
 					Object.keys(node).forEach(function (key) {
 						var value = node[key];
@@ -795,7 +795,7 @@
 				var out = String(node.out || "");
 				if (env.blockName(node) !== "entity.list" || !/^local\.[A-Za-z_$][\w$]*$/.test(out)) return;
 				var limit = /"?limit"?\s*:\s*(\d+)/.exec(own(node));
-				sources.push({ path: out, line: node.__flowScriptLine || 0, entity: String(flowScriptPropertyValue(node, "entity") || ""),
+				sources.push({ node: node, path: out, line: node.__flowScriptLine || 0, entity: String(flowScriptPropertyValue(node, "entity") || ""),
 					limit: limit ? Number(limit[1]) : null, counts: [], paged: false, iterated: false, derived: [] });
 			});
 			if (!sources.length) return;
@@ -821,10 +821,10 @@
 				});
 			});
 			sources.forEach(function (source) {
-				// a processing that goes through the rows needs them: it is not said (ENTITY_LIST_PAGE_UNCHECKED of the MCP
-				// already says a page whose hasMore is not read)
+				// Iteration needs the rows themselves. The page diagnostic handles rows carried into the response.
 				// a lookup of one row (limit 1) is not a count
 				if (!source.counts.length || source.iterated || source.limit === 1) return;
+				if (onCount) onCount(source.node);
 				var entity = source.entity ? " " + source.entity : "", where = source.counts.join(", ");
 				diagnostics.push({
 					severity: "warning",
@@ -840,6 +840,249 @@
 			});
 		});
 		return diagnostics;
+	}
+
+	// Page outputs can be wrapped (for example data.read's out.page). The arrays
+	// alongside hasMore are the collections bounded by the call.
+	function listPageContract(descriptor) {
+		var props = descriptor.props || {}, pages = [];
+		var options = props.options && (props.options.schema || props.options);
+		var limit = props.limit ? "limit" : options && (!options.properties || options.properties.limit) ? "options.limit" : "";
+		if (!limit) return null;
+		function walk(schema, path) {
+			var fields = schema && schema.properties;
+			if (!fields) return;
+			if (Object.prototype.hasOwnProperty.call(fields, "hasMore")) {
+				var rows = Object.keys(fields).filter(function (name) { return name !== "columns" && fields[name] && fields[name].type === "array"; });
+				if (rows.length) pages.push({ path: path, rows: rows });
+				return;
+			}
+			Object.keys(fields).forEach(function (name) { walk(fields[name], path ? path + "." + name : name); });
+		}
+		walk((descriptor.outputs || {}).out, "");
+		var property = props.limit || (options.properties || {}).limit || {};
+		var defaults = props.options && props.options.default;
+		var defaultLimit = property.default !== undefined ? property.default : defaults && defaults.limit;
+		return pages.length ? { limit: limit, pages: pages, defaultLimit: defaultLimit } : null;
+	}
+
+	function listPageDiagnostics(definition, blocks, env) {
+		var candidates = [], counted = [], catalog = Object.create(null);
+		var metadata = /^(?:hasMore|nextOffset|nextCursor|nextPageCursor|nextPageToken|nextContinuationToken|total)$/;
+		var paging = /^(?:offset|cursor|after|before|pageToken|continuationToken)$/;
+
+		function within(path, root) { return path === root || path.indexOf(root + ".") === 0; }
+		function describe(name) {
+			if (!catalog[name]) {
+				var descriptor = blocks[name] && env.blockCatalog(blocks[name]) || {};
+				catalog[name] = { props: descriptor.props || {}, page: listPageContract(descriptor), output: (descriptor.outputs || {}).out };
+			}
+			return catalog[name];
+		}
+		function pageLimit(args, spec, props) {
+			var nested = args.options, direct = spec.limit === "limit";
+			if (!direct && nested !== undefined && (!nested || typeof nested !== "object" || Array.isArray(nested))) return null;
+			if ([args, nested, args.parameters].some(function (value) {
+				return value && typeof value === "object" && Object.keys(value).some(function (key) {
+					if (!paging.test(key)) return false;
+					if (key !== "offset") return true;
+					var offset = value[key];
+					if (typeof offset !== "string") return offset !== 0;
+					return !/^(?:0|"0"|'0')$/.test((env.exactTemplateExpression(offset) || offset).trim());
+				});
+			})) return null;
+			var value = direct ? args.limit : nested && nested.limit;
+			if (value === undefined) {
+				return typeof spec.defaultLimit === "number" && isFinite(spec.defaultLimit) ? spec.defaultLimit : undefined;
+			}
+			if (direct && typeof value === "string" && propertyKind(props.limit) === "expression") {
+				try {
+					var tokens = env.inputExpressionTokens(value);
+					if (tokens.length === 2 && tokens[0].type === "number") value = tokens[0].value;
+				} catch (_invalidExpression) { return null; }
+			}
+			return typeof value === "number" && isFinite(value) && value > 1 ? value : null;
+		}
+
+		function propertyKind(prop) {
+			return prop.kind || (/^(?:expression|number|integer|boolean|object|array)$/.test(prop.type) ? "expression" : "");
+		}
+
+		// Track page aliases and row collections through the model. A row selected
+		// by index is a lookup. An iterator's current can instead rebuild a list.
+		function references(value, kind, state, suffix) {
+			if (!state.length) return [];
+			if (value && typeof value === "object") {
+				if (value.__flowBlock) return [];
+				return Object.keys(value).reduce(function (all, key) {
+					return all.concat(references(value[key], "", state, suffix + "." + key));
+				}, []);
+			}
+			if (typeof value !== "string") return [];
+			var embedded = templateExpressions(value, env);
+			var exact = embedded.length === 1 && env.exactTemplateExpression(value) !== null;
+			var expressions = kind === "expression" || kind === "path" ? [exact ? embedded[0] : value] : embedded;
+			var found = [];
+			expressions.forEach(function (text) {
+				var tokens;
+				try { tokens = env.inputExpressionTokens(text).filter(function (token) { return token.type !== "eof"; }); }
+				catch (_invalidExpression) { return; }
+				// These two expressions may return the rows as-is, with an empty
+				// array as their only alternative.
+				var tail = tokens.slice(-5).map(function (token) { return token.type === "op" ? token.value : token.type; }).join(" ");
+				var rowChoice = tokens.length === 4 && tail === "id || [ ]" ? 0
+					: tokens.length > 5 && tail === "? id : [ ]" ? tokens.length - 4 : -1;
+				tokens.forEach(function (token, index) {
+					if (token.type !== "id") return;
+					state.forEach(function (ref) {
+						var read = token.value;
+						if (within(ref.path, read)) {
+							found.push({ source: ref.source, kind: ref.kind, iterator: ref.iterator, valuePath: suffix + ref.path.slice(read.length),
+								copied: (kind === "expression" || kind === "path" || exact) &&
+									(tokens.length === 1 || index === rowChoice && ref.kind === "rows" && ref.path === read) });
+						} else if (within(read, ref.path) && ref.kind === "page" &&
+								metadata.test(read.slice(ref.path.length + 1))) {
+							ref.source.checked = true;
+						} else if (within(read, ref.path) && ref.kind === "item") {
+							found.push({ source: ref.source, kind: "item", iterator: ref.iterator, valuePath: suffix, copied: true });
+						}
+					});
+				});
+			});
+			return found;
+		}
+		function publish(refs) {
+			refs.forEach(function (ref) {
+				if (ref.kind === "page") ref.source.checked = true;
+				if (ref.kind === "rows") ref.source.returned = true;
+			});
+		}
+		function write(state, path, refs, append) {
+			if (!path) return state;
+			if (!append) state = state.filter(function (ref) { return !within(ref.path, path); });
+			return state.concat(refs.map(function (ref) {
+				return { source: ref.source, kind: ref.kind, iterator: ref.iterator, path: path + ref.valuePath };
+			}));
+		}
+
+		function walk(nodes, pointer, state, sources, objectPath) {
+			nodes = nodes || [];
+			for (var index = 0; index < nodes.length; index++) {
+				var node = nodes[index];
+				if (!node || node.disabled === true) continue;
+				var name = env.blockName(node), path = pointer + "/" + index;
+				var props = node.props || node, descriptor = describe(name), spec = descriptor.page;
+				var limit = spec && node.out ? pageLimit(props, spec, descriptor.props) : null;
+				var resultSchema = descriptor.output;
+				var output = node.out, transform = resultSchema && resultSchema.type === "array", refs = [];
+				var assignment = name === "set" || name === "json.push" || name === "json.field";
+				var loop = name === "forEach" || name === "forEachChunk";
+				var items = [];
+				// Lowered calls keep business arrays inside props and child arrays on the node.
+				var slots = (node.props ? Object.keys(node) : env.flowScriptSlotNames(blocks, node)).filter(function (key) {
+					return Array.isArray(node[key]) && key.indexOf("__") !== 0;
+				});
+				if (state.length) Object.keys(props).forEach(function (key) {
+					if (!node.props && (slots.indexOf(key) !== -1 || /^(?:block|id|out|type|disabled|comment|__.*)$/.test(key))) return;
+					var prop = descriptor.props[key] || {};
+					if (prop.mode === "write" || (assignment && key === "path")) return;
+					var read = references(props[key], propertyKind(prop), state, "");
+					if (key === "items") items = read;
+					if (!assignment && name !== "return") read.forEach(function (ref) {
+						if (ref.kind === "page") ref.source.checked = true;
+					});
+					if (key === "value") refs = read.filter(function (ref) { return ref.copied; });
+				});
+
+				if (name === "return") {
+					publish(props.value === undefined ? references("result", "path", state, "") : refs);
+					return { state: state, live: false };
+				}
+				if (name === "throw") return { state: state, live: false };
+				if (limit !== null) {
+					var source = { node: node, block: name, path: path, limit: limit, returned: false, checked: false };
+					sources.push(source);
+					refs = [];
+					spec.pages.forEach(function (page) {
+						var suffix = page.path ? "." + page.path : "";
+						refs.push({ source: source, kind: "page", valuePath: suffix });
+						page.rows.forEach(function (field) {
+							refs.push({ source: source, kind: "rows", valuePath: suffix + "." + field });
+						});
+					});
+				} else if (transform) {
+					refs = items.filter(function (ref) { return ref.kind === "rows" && ref.copied; });
+				} else if (!assignment) {
+					refs = [];
+				}
+				if (assignment) {
+					output = name === "json.field" ? objectPath && objectPath + "." + props.key : props.path;
+					if (name === "json.push") {
+						// A lookup in an inner loop can enrich another collection after that
+						// loop ends. It does not set the number of records in that collection.
+						refs = refs.filter(function (ref) {
+							return ref.kind !== "item" || path.indexOf(ref.iterator + "/") === 0;
+						}).map(function (ref) {
+							return { source: ref.source, kind: ref.kind === "item" ? "rows" : ref.kind, valuePath: "" };
+						});
+					}
+				}
+				if (name === "json.array") output = output || props.path;
+				state = write(state, output, refs, name === "json.push");
+
+				if (!slots.length) continue;
+				var childState = loop ? write(state, "current", items.filter(function (ref) {
+					return ref.kind === "rows" && ref.copied;
+				}).map(function (ref) {
+					return { source: ref.source, kind: name === "forEachChunk" ? "rows" : "item", iterator: path, valuePath: "" };
+				})) : state;
+				var hasFallthrough = loop || (name === "if" && !Array.isArray(node.else));
+				var next = hasFallthrough ? state : [];
+				slots.forEach(function (slot) {
+					var nested = walk(node[slot], path + "/" + slot, childState, sources, name === "json.object" ? output : "");
+					if (nested.live) {
+						hasFallthrough = true;
+						next = next.concat(nested.state);
+					}
+				});
+				if (loop) next = next.filter(function (ref) { return !within(ref.path, "current"); }).concat(state.filter(function (ref) {
+					return within(ref.path, "current");
+				}));
+				var merged = Object.create(null);
+				state = next.filter(function (ref) {
+					var key = JSON.stringify([ref.source.path, ref.path, ref.kind, ref.iterator]);
+					if (merged[key]) return false;
+					return merged[key] = true;
+				});
+				if (!hasFallthrough) return { state: state, live: false };
+			}
+			return { state: state, live: true };
+		}
+
+		function diagnose(nodes, path) {
+			var sources = [], end = walk(nodes, path, [], sources, "");
+			if (end.live) publish(references("result", "path", end.state, ""));
+			candidates = candidates.concat(sources.filter(function (source) { return source.returned && !source.checked; }));
+		}
+		diagnose(definition.nodes, "/nodes");
+		// A helper's return reaches its caller, which may discard it.
+		// Avoid repeating the entity row count warning for the same node.
+		if (candidates.some(function (source) { return source.block === "entity.list"; })) {
+			countByListDiagnostics({ nodes: definition.nodes }, {}, env, function (node) { counted.push(node); });
+		}
+		return candidates.filter(function (source) { return counted.indexOf(source.node) === -1; }).map(function (source) {
+			return {
+				severity: "info",
+				code: "FLOWSCRIPT_LIST_PAGE_UNCHECKED",
+				line: source.node.__flowScriptLine || 0,
+				path: source.path,
+				block: source.block,
+				message: source.limit === undefined
+					? "Reads one page of records, as no limit is written, and the answer does not say if more remain."
+					: "Reads " + source.limit + " records at most, and the answer does not say if more remain.",
+				hint: "Return hasMore or total with the rows, or accept limit and offset from the caller. Filter in the read."
+			};
+		});
 	}
 
 	// A business Flow that checks before it writes an entity (entity.save or entity.delete with checkAccess: true) holds
@@ -1745,6 +1988,7 @@
 				diagnostics.push(diagnostic);
 			});
 		}
+		if (request.blockMode !== true) diagnostics = diagnostics.concat(listPageDiagnostics(definition, activeBlocks, env));
 		var report = diagnosticReport(diagnostics, request);
 		return {
 			ok: ok,
@@ -1762,6 +2006,8 @@
 	}
 
 	return {
+		listPageDiagnostics: listPageDiagnostics,
+		listPageContract: listPageContract,
 		inputVariablesFromDefinition: inputVariablesFromDefinition,
 		validateDefinition: validateDefinition,
 		analysisDiagnostics: analysisDiagnostics,

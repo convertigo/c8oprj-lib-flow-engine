@@ -5557,6 +5557,7 @@
 				}
 			}
 		}
+		if (node.diagnostics) out.diagnostics = node.diagnostics;
 		var children = node.children || [];
 		out.childCount = children.length;
 		if (children.length && depth < maxDepth) {
@@ -5609,6 +5610,29 @@
 		return out;
 	}
 
+	function tellBackendNodeDiagnostics(nodes, diagnostics) {
+		if (!diagnostics.length) return;
+		var byPath = Object.create(null);
+		diagnostics.forEach(function (diagnostic) {
+			var path = diagnostic.path.slice(1).replace(/\/(\d+)(?=\/|$)/g, "[$1]").replace(/\//g, ".");
+			(byPath[path] = byPath[path] || []).push({
+				severity: diagnostic.severity, code: diagnostic.code, message: diagnostic.message, hint: diagnostic.hint
+			});
+		});
+		(function walk(children) {
+			children.forEach(function (node) {
+				var told = node.kind === "node" && byPath[node.path];
+				if (told) {
+					node.diagnostics = told;
+					var info = nodeJson(node, "info");
+					info.diagnostics = (info.diagnostics || []).concat(told);
+					node.info = compact(info);
+				}
+				walk(node.children || []);
+			});
+		})(nodes);
+	}
+
 	function describeTreeRequest(request, blocks) {
 		request = request || {};
 		var target = String(request.target || "flow");
@@ -5625,6 +5649,7 @@
 				? canonicalFlowDefinition(normalizeTree(request.definition))
 				: parseSource(sourceForFlowRequest(request, blocks));
 			var activeBlocks = blocksWithFlowHelpers ? blocksWithFlowHelpers(blocks, definition) : blocks;
+			var diagnostics = env.listPageDiagnostics ? env.listPageDiagnostics(definition, activeBlocks) : [];
 			definition = expandFlowDefinition(activeBlocks, definition);
 			var analysisById = {};
 			if (request.includeAnalysis === true || request.includeProperties === true || request.includeSchema === true) {
@@ -5664,6 +5689,7 @@
 				sourceWritable: writable, writable: writable,
 				readOnly: !writable, readOnlyReference: request.readOnlyReference === true
 			});
+			tellBackendNodeDiagnostics(children, diagnostics);
 		} else if (target === "engine") {
 			var engine = request.definition !== undefined && request.definition !== null
 				? normalizeTree(request.definition)

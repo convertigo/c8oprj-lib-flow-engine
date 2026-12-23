@@ -4980,12 +4980,24 @@
 		return loadEngineModule("flow-script-validation-service.js");
 	}
 
-	function flowScriptValidationEnv() {
+	function listPageEnv() {
 		return {
-			destinationContract: destinationContract(),
-			inputExpressionTokens: function (text) { return expressionUtils().flatTokens(expressionUtils().tokenize(text, expressionUtilsEnv())); },
-			expressionMethods: expressionUtils().methods,
+			blockName: blockName,
+			blockCatalog: readOnlyBlockCatalog,
+			flowScriptSlotNames: flowScriptSlotNames,
 			templateSyntax: templateSyntax(),
+			exactTemplateExpression: exactTemplateExpression,
+			inputExpressionTokens: function (text) {
+				var expressions = expressionUtils();
+				return expressions.flatTokens(expressions.tokenize(text, expressionUtilsEnv()));
+			}
+		};
+	}
+
+	function flowScriptValidationEnv() {
+		return Object.assign(listPageEnv(), {
+			destinationContract: destinationContract(),
+			expressionMethods: expressionUtils().methods,
 			nativePropertyContract: nativePropertyContract,
 			typeConversion: loadEngineModule("type-conversion.js"),
 			normalizeTree: normalizeTree,
@@ -4994,16 +5006,12 @@
 			isSchemaMetaKey: isSchemaMetaKey,
 			schemaSimpleType: schemaSimpleType,
 			schemaForSchemasPath: schemaForSchemasPath,
-			blockName: blockName,
-			blockCatalog: readOnlyBlockCatalog,
 			validateBlockDependencies: validateBlockDependencies,
-			flowScriptSlotNames: flowScriptSlotNames,
 			flowScriptArgKeys: flowScriptArgKeys,
 			flowScriptBlockCandidates: flowScriptBlockCandidates,
 			flowScriptBlockCandidateDecision: flowScriptBlockCandidateDecision,
 			flowScriptPropertyCandidates: flowScriptPropertyCandidates,
 			tokenizeExpression: tokenizeExpression,
-			exactTemplateExpression: exactTemplateExpression,
 			sourceForFlowRequest: sourceForFlowRequest,
 			renderFlowScript: renderFlowScript,
 			parseFlowScript: parseFlowScript,
@@ -5048,7 +5056,7 @@
 				var source = flowRepositoryService().readProjectFlowCode(name, {}, flowRepositoryEnv());
 				return source === null ? null : parseFlowScript(loadBlocks(), source.code);
 			}
-		};
+		});
 	}
 
 	// The jobs of the server scheduler that can run a Flow of this project, and the accessibility of that Flow as the
@@ -6864,6 +6872,9 @@
 
 	function flowTreeServiceEnv() {
 		return {
+			listPageDiagnostics: function (definition, blocks) {
+				return flowScriptValidationService().listPageDiagnostics(definition, blocks, listPageEnv());
+			},
 			debugSourceInfo: debugSourceInfo,
 			debugSourceTarget: function(info,path,node){return loadEngineModule("debug-source-identities.js").target(info.uri,info.revision,path,node,info.lines);},
 			yamlSourceEdit: function () { return loadEngineModule("yaml-source-edit.js"); },
