@@ -8677,18 +8677,26 @@
 	// The code of a Flow whose inputs are renamed reads them under their new names, input.id as input["id"].
 	function renamedInputReads(request, mutations) {
 		var code = request.flowSource, renamed = {};
-		if (request.definition !== undefined && request.definition !== null || typeof code !== "string"
-				|| !env.isFlowScriptSource(code)) return request;
 		mutations.forEach(function (mutation) {
 			var name = mutation && mutation.op === "setInputProperty" && /^flow\.inputs\.([^.]+)\.name$/.exec(String(mutation.path));
 			if (name) renamed["input." + name[1]] = "input." + String(mutation.value).trim();
 		});
-		if (!Object.keys(renamed).length) return request;
-		code = env.rewriteExpressionReferences(code, renamed).replace(/\binput\s*\[\s*(["'])([\w$]+)\1\s*\]/g, function (read, quote, name) {
-			var next = renamed["input." + name];
-			return next ? "input[" + quote + next.substring(6) + quote + "]" : read;
-		});
-		return Object.assign({}, request, { flowSource: code });
+		if (!Object.keys(renamed).length || request.definition !== undefined && request.definition !== null
+				|| typeof code !== "string" || !env.isFlowScriptSource(code)) return request;
+		return Object.assign({}, request, { flowSource: renamedBracketReads(env.rewriteExpressionReferences(code, renamed), renamed) });
+	}
+
+	// input["id"] in the code and in the ${ } of a template, neither in a text or a comment nor on another object
+	function renamedBracketReads(code, renamed) {
+		return code.replace(/\binput\s*\[\s*(["'])([\w$]+)\1\s*\]|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|`(?:\\[\s\S]|[^`\\])*`|\/\*[\s\S]*?\*\/|\/\/[^\r\n]*/g,
+			function (token, quote, name, offset) {
+				if (token.charAt(0) === "`") {
+					return token.replace(/\$\{([^{}`]*)\}/g, function (part, expression) { return "${" + renamedBracketReads(expression, renamed) + "}"; });
+				}
+				var next = quote && renamed["input." + name];
+				if (!next || /(?:[\w$]|\.\s*)$/.test(code.substring(0, offset))) return token;
+				return token.replace(quote + name + quote, quote + next.substring(6) + quote);
+			});
 	}
 
 	function applyMutationRequest(request, blocks) {

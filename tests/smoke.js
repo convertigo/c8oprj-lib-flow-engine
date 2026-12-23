@@ -5786,8 +5786,8 @@ var flowSvelteBindingRoundTrip = JSON.parse(engine.applySourceMutation(JSON.stri
 })));
 assertTrue(flowSvelteBindingRoundTrip.ok === true &&
 	compactSource(flowSvelteBindingRoundTrip.source).indexOf(structuredBindingAttribute("source", { category: "requestable", actionId: "loadItems" }, "items")) !== -1 &&
-	// An iteration read without transform is written as its short reference.
-	String(flowSvelteBindingRoundTrip.source).indexOf('text="@items.item.title"') !== -1 &&
+	// The node the mutation does not touch keeps the text of its author.
+	String(flowSvelteBindingRoundTrip.source).indexOf(flowSvelteBindingRoundTripSource.split("\n")[4]) !== -1 &&
 	String(flowSvelteBindingRoundTrip.source).indexOf('id="itemDescription"') !== -1,
 	"flow-svelte AST mutations should preserve complete structured iteration bindings: " +
 		JSON.stringify(flowSvelteBindingRoundTrip));
@@ -5863,14 +5863,12 @@ var flowSvelteNaturalBindingRoundTrip = JSON.parse(engine.applySourceMutation(JS
 		value: { id: "itemDescriptionNatural", kind: "text", tag: "Text", text: "Description" }
 	}
 })));
+// The nodes the mutation does not touch keep the text of their author.
 assertTrue(flowSvelteNaturalBindingRoundTrip.ok === true &&
-	String(flowSvelteNaturalBindingRoundTrip.source).indexOf('source={[]}') !== -1 &&
-	String(flowSvelteNaturalBindingRoundTrip.source).indexOf('text="@items.item.title"') !== -1 &&
-	String(flowSvelteNaturalBindingRoundTrip.source).indexOf('count={0}') !== -1 &&
-	String(flowSvelteNaturalBindingRoundTrip.source).indexOf('step={1}') !== -1 &&
-	String(flowSvelteNaturalBindingRoundTrip.source).indexOf('source="{') === -1 &&
-	String(flowSvelteNaturalBindingRoundTrip.source).indexOf('count="{') === -1 &&
-	String(flowSvelteNaturalBindingRoundTrip.source).indexOf('step="{') === -1,
+	flowSvelteNaturalBindingSource.split("\n").every(function (line) {
+		return String(flowSvelteNaturalBindingRoundTrip.source).indexOf(line) !== -1;
+	}) &&
+	String(flowSvelteNaturalBindingRoundTrip.source).indexOf('id="itemDescriptionNatural"') !== -1,
 	"flow-svelte AST mutations should preserve natural object literal bindings: " +
 		JSON.stringify(flowSvelteNaturalBindingRoundTrip));
 var flowSvelteFullSyncBinding = JSON.parse(engine.applySourceMutation(JSON.stringify({
@@ -5958,8 +5956,7 @@ var flowSvelteConditionalBindingRoundTrip = JSON.parse(engine.applySourceMutatio
 	}
 })));
 assertTrue(flowSvelteConditionalBindingRoundTrip.ok === true &&
-	String(flowSvelteConditionalBindingRoundTrip.source).indexOf('test="@items.item.alternate"') !== -1 &&
-	String(flowSvelteConditionalBindingRoundTrip.source).indexOf("test={{{") === -1,
+	String(flowSvelteConditionalBindingRoundTrip.source) === flowSvelteConditionalBindingSource.replace('"Visible"', '"Still visible"'),
 	"flow-svelte AST mutations should preserve structured conditional bindings across reparses: " +
 		JSON.stringify(flowSvelteConditionalBindingRoundTrip));
 var flowSvelteNestedConditionalSource = [
