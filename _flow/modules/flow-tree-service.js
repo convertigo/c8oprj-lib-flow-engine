@@ -9092,7 +9092,7 @@
 	// entity, one of its fields, or something they hold.
 	function entityModelMutations(mutations) {
 		var all = mutations.length > 0 && !!entityModelFile() && mutations.every(function (mutation) {
-			return mutation && /^(set|replace|merge|delete|remove|renameKey)$/.test(String(mutation.op || "replace"))
+			return mutation && /^(set|replace|merge|delete|remove|renameKey|addFieldLike)$/.test(String(mutation.op || "replace"))
 				&& typeof mutation.path === "string" && /^(entities\.|\/entities\/)./.test(mutation.path)
 				|| mutation && mutation.op === "restoreTexts" && mutations.length === 1;
 		});
@@ -9226,6 +9226,58 @@
 		return { ok: true, entity: entity, field: field, places: [place].concat(out.sort(function (a, b) { return a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line; })) };
 	}
 
+	// The lines that would add a field to the Flows beside another field of its entity (entity-field-additions.js), told
+	// before anything is written. request: entity, field, like (else the field that goes through the most Flows)
+	function entityFieldAdditions(request) {
+		var entity = String(request.entity || ""), field = String(request.field || ""), like = String(request.like || ""), model = readEntityModel(entityModelFile());
+		var fields = model[entity] && model[entity].fields || {}, sources = [], usage = {}, out = { entity: entity, field: field, changes: [], whole: [], rules: [] };
+		if (!fields[field]) raise("INVALID_ENTITY_FIELD", "Unknown field: " + entity + "." + field + ".");
+		visitProjectSources(function (path, text) { if (/\.(flow|block)\.js$/.test(path) && /\bentity\b/.test(text)) sources.push({ path: path, text: text }); });
+		function typeOf(name) { return String(fields[name] && fields[name].type || fields[name] || "string"); }
+		function asText(name) { return /^(string|text|date|timestamp|enum)$/.test(typeOf(name)); }
+		Object.keys(fields).forEach(function (name) {
+			var word = new RegExp("[.\\s{,\"']" + name.replace(/\$/g, "\\$") + "(?![\\w$])");
+			if (name !== field) usage[name] = sources.filter(function (source) { return source.text.indexOf(entity) >= 0 && word.test(source.text); }).length;
+		});
+		var names = Object.keys(usage), computed = function (name) { return !!(fields[name] && (fields[name].computed || fields[name].relation)); };
+		names.sort(function (a, b) {
+			return usage[b] - usage[a] || (computed(a) ? 1 : 0) - (computed(b) ? 1 : 0) || (asText(b) === asText(field) ? 1 : 0) - (asText(a) === asText(field) ? 1 : 0) || Object.keys(fields).indexOf(a) - Object.keys(fields).indexOf(b);
+		});
+		out.fields = names;
+		out.like = names.indexOf(like) >= 0 ? like : names[0] || "";
+		if (!out.like) return out;
+		sources.forEach(function (source) {
+			var found = fieldAdditions(model, entity, field, out.like, source.path, source.text);
+			["changes", "whole", "rules"].forEach(function (key) { out[key] = out[key].concat(found[key]); });
+		});
+		// what the model asks of the other field
+		var rule = fields[out.like], told = rule && typeof rule === "object" ? Object.keys(rule).filter(function (key) { return /^(required|notFuture|unique|maxLength|precision|scale)$/.test(key); })
+			.map(function (key) { return key + ": " + JSON.stringify(rule[key]); }) : [];
+		if (told.length) out.rules.unshift({ file: entityModelRelativePath(), line: env.entityFieldPlaces().modelLine(sourceText(entityModelFile()), entity, out.like).line, text: out.like + " { " + told.join(", ") + " }" });
+		out.changes = out.changes.map(function (change) { return { id: change.id, file: change.file, line: change.line, place: change.place, name: change.name, like: change.like, sure: change.sure, reason: change.reason, lines: change.lines }; });
+		return out;
+	}
+	function fieldAdditions(entities, entity, field, like, path, text) {
+		var names = {}, known = entities[entity].fields[field];
+		Object.keys(entities).forEach(function (name) { names[name] = Object.keys(entities[name] && entities[name].fields || {}); });
+		return env.entityFieldAdditions().propose({ text: text, path: path, project: String(projectDirFile().getName()), entity: entity, entities: names, field: field, like: like,
+			type: String(known.type || known), hidden: !!(known.visibleTo || known.secret), given: !!(known.computed || known.readOnly || known.auto) }, env.entityFieldPlaces(), env.entityFieldUsages());
+	}
+	// The chosen lines, written in the texts of the request: an unsaved Flow keeps them unsaved. All of them, or none.
+	function addFieldLike(model, entity, field, value, texts) {
+		var asked = Array.isArray(value.changes) ? value.changes.map(String) : [], done = {}, like = String(value.like || "");
+		if (!model.entities[entity].fields[like] || !asked.length) raise("INVALID_MUTATION", "Name another field of " + entity + " and the lines to add.");
+		visitProjectSources(function (path, text, file) {
+			if (!asked.some(function (id) { return id.indexOf(path + "|") === 0; })) return;
+			var chosen = fieldAdditions(model.entities, entity, field, like, path, text).changes.filter(function (change) { return change.lines.length && asked.indexOf(change.id) >= 0; });
+			if (!chosen.length) return;
+			chosen.forEach(function (change) { done[change.id] = true; });
+			var draft = env.sources ? env.sources.draft(file) : null, saved = draft === null ? text : file.isFile() ? String(FileUtils.readFileToString(file, "UTF-8")) : null, after = env.entityFieldAdditions().write(text, chosen);
+			texts[String(file.getCanonicalPath())] = { file: file, path: path, saved: saved, savedAfter: draft === null || draft === saved ? after : saved, draft: draft === null ? null : after };
+		});
+		if (asked.some(function (id) { return !done[id]; })) raise("ENTITY_FIELD_PLACES_CHANGED", "A Flow changed since these lines were shown: nothing is added.", null, "Open the list again.");
+	}
+
 	function usagePlaces(usages) {
 		var places = [];
 		usages.forEach(function (usage) { var place = usage.file + ":" + usage.line; if (places.indexOf(place) < 0) places.push(place); });
@@ -9293,6 +9345,11 @@
 			if (parts.length === 2) model.entities = withRenamedKey(entities, from, name);
 			else entity.fields = withRenamedKey(entity.fields, from, name);
 			mutation.selectionMutationPath = parts.slice(0, -1).concat([name]).join(".");
+			return;
+		}
+		if (op === "addFieldLike") {
+			if (parts.length !== 4 || field === undefined) raise("INVALID_MUTATION_TARGET", "Only a field is added to the Flows.");
+			addFieldLike(model, parts[1], parts[3], mutation.value || {}, work.texts);
 			return;
 		}
 		if (/^(delete|remove)$/.test(op)) refuseUsedEntityRemoval(model, parts, field, work);
@@ -9373,7 +9430,9 @@
 		});
 		var refused = entityModelDiagnostics(model, oldText).filter(function (problem) { return before.indexOf(problem.message) < 0; });
 		if (refused.length) raise(refused[0].code, refused[0].message, refused[0].path, refused[0].hint);
-		var edited = restored !== null ? { source: restored } : engineSourceFor(oldText, model), text = edited.source;
+		// lines added to the Flows leave the model as it is
+		var kept = mutations.every(function (mutation) { return mutation.op === "addFieldLike"; });
+		var edited = restored !== null || kept ? { source: kept ? oldText : restored } : engineSourceFor(oldText, model), text = edited.source;
 		if (edited.sourceEdit === "rewritten") {
 			if (/^\s*\{/.test(oldText)) text = JSON.stringify(model, null, 2) + "\n";
 			else if (/(?:^|\s)#/.test(oldText)) raise("ENTITY_MODEL_NOT_EDITABLE", "This change would write the whole model again and lose its comments.",
@@ -9393,8 +9452,23 @@
 		}
 		function save(target, path, before, after) {
 			if (work.dryRun || before === after) return;
-			FileUtils.writeStringToFile(target, after, "UTF-8");
 			written.push({ path: path, before: before, after: after });
+			try { FileUtils.writeStringToFile(target, after, "UTF-8"); }
+			catch (failed) {
+				// all the files, or none; a file someone else saved meanwhile is left to them
+				var left = written.filter(function (text) {
+					var done = new File(projectDirFile(), text.path);
+					try {
+						var now = String(FileUtils.readFileToString(done, "UTF-8"));
+						if (now === text.before) return false;
+						if (text.path === path ? text.after.indexOf(now.replace(/\uFFFD+$/, "")) !== 0 : now !== text.after) return true;
+						FileUtils.writeStringToFile(done, text.before, "UTF-8");
+						return false;
+					} catch (locked) { return true; }
+				}).map(function (text) { return text.path; });
+				raise("ENTITY_MODEL_NOT_WRITTEN", path + " cannot be written: " + (left.length ? "the change stopped there. Look at " + left.join(", ") + ", which could not be given back." : "nothing is changed."),
+					null, "Check that this file can be written, then make the change again.");
+			}
 		}
 		Object.keys(work.texts).forEach(function (path) {
 			var source = work.texts[path];
@@ -9410,8 +9484,8 @@
 			path: entityModelRelativePath(),
 			sourceFile: String(file.getAbsolutePath()),
 			source: request.engineSource === undefined || request.engineSource === null ? undefined : String(request.engineSource),
-			changed: text !== oldText,
-			written: !work.dryRun && text !== oldText,
+			changed: text !== oldText || written.length > 0 || Object.keys(drafts).length > 0,
+			written: !work.dryRun && (text !== oldText || written.length > 0),
 			// the files as they were and as they are, by which the history of the Studio undoes this change, and the
 			// working copies that name the renamed field, which are the host's
 			writtenTexts: written.length ? written : undefined,
@@ -10074,6 +10148,7 @@
 			authoringTransferMutationFromTreeRequest: authoringTransferMutationFromTreeRequest,
 			stepSiblingMutation: stepSiblingMutation,
 			entityFieldPlaces: entityFieldPlaces,
+			entityFieldAdditions: entityFieldAdditions,
 			authoringMoveFromTreeRequest: authoringMoveFromTreeRequest,
 			authoringInsertTargetFromTreeRequest: authoringInsertTargetFromTreeRequest,
 			frontendPrivateCallDiagnostics: frontendPrivateCallDiagnostics,
@@ -10146,6 +10221,9 @@
 		},
 		authoringTransferMutationFromTreeRequest: function (request, blocks, tree, env) {
 			return create(env).authoringTransferMutationFromTreeRequest(request, blocks, tree);
+		},
+		entityFieldAdditions: function (request, env) {
+			return create(env).entityFieldAdditions(request);
 		},
 		entityFieldPlaces: function (request, env) {
 			return create(env).entityFieldPlaces(request);

@@ -331,6 +331,8 @@
 			if (reasons.length) { out.sure = false; out.reason = reasons[0]; }
 			if (state === "present") shown.push(out.line);
 			places.push(out);
+			// the lines to add beside a place are written from its node (entity-field-additions.js)
+			if (request.told) request.told(out, node, source);
 		}
 		var NO_ENTITY = "Nothing says which entity this is.", NO_ANSWER = "Nothing says whether the answer of the Flow holds it.", SOMETIMES = "This value is only given in some cases.", AGAIN = "This field is given more than once.";
 		// what gives a whole record gives each field of the model
@@ -492,6 +494,7 @@
 			if (!out.sure) out.reason = NO_ENTITY;
 			shown.push(usage.line);
 			places.push(out);
+			if (request.told) request.told(out, null, source);
 		});
 		// two calls that save the same input tell it once, surely when one of them is sure
 		return places.filter(function (place, index) {

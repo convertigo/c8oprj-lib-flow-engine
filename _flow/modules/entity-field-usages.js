@@ -35,7 +35,7 @@
 			if (c === close) { parent.e = pos + 1; return pos + 1; }
 			if (c === "\"" || c === "'") {
 				var q = pos + 1;
-				while (q < end && text.charAt(q) !== c && text.charAt(q) !== "\n") q += text.charAt(q) === "\\" ? 2 : 1;
+				while (q < end && text.charAt(q) !== c && text.charAt(q) !== "\n") q += text.charAt(q) !== "\\" ? 1 : text.substring(q + 1, q + 3) === "\r\n" ? 3 : 2;
 				push(parent, { t: "str", s: pos, e: q + 1, v: text.substring(pos + 1, q) });
 				pos = q + 1;
 				continue;

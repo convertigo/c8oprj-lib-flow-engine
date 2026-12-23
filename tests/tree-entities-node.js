@@ -163,6 +163,46 @@ var back = mutate({ op: "restoreTexts", value: former(followed.writtenTexts) });
 assertTrue(back.ok === true && back.written === true && modelText() === commented && String(files.readFileToString(page, "UTF-8")) === listing,
 	"the former texts come back: " + JSON.stringify(back).substring(0, 300));
 assertTrue(mutate({ op: "restoreTexts", value: [{ path: "../x", value: "", expected: "" }] }).ok === false, "only files of the project");
+// a field added to the Flows beside another one: the lines are shown, then the chosen ones are written and undone at once
+var likeModel = ["entities:", "  Item:", "    fields:", "      name: { type: string, maxLength: 80 }", "      size: decimal", "      due: { type: date, nullable: true } # new", ""].join("\n");
+var creating = ['const _flow = { sourceVersion: 3, inputs: { name: { type: "any" } } }', "function items({ input, config, result }) {", '  if (!input.name) throw { code: "NAME" }',
+	'  const row = entity.save({ entity: "Item", values: { name: input.name } })', "  return {", "    name: row.values.name,", "  }", "}", ""].join("\n");
+var added = creating.replace('any" } }', 'any" }, due: { type: "any" } }').replace("input.name }", "input.name, due: input.due }").replace("values.name,", "values.name,\n    due: row.values.due,");
+var listed = ["function other({ input, config, result }) {", '  const page = entity.list({ entity: "Item" })', '  return { items: page.rows.map(row => ({ name: row.values.name + "!", size: row.values.size })) }', "}", ""].join("\n");
+files.writeStringToFile(modelFile, likeModel, "UTF-8"); files.writeStringToFile(page, creating, "UTF-8"); files.writeStringToFile(other, listed, "UTF-8");
+var dueNode = find(describe(), "entities.Item.fields.due");
+function onDue(call, action, more) {
+	return JSON.parse(String(engine[call](JSON.stringify(Object.assign({ target: "engine", engineSource: "version: 1\n", root: { kind: "engine" }, action: action,
+		targetObject: { kind: dueNode.kind, type: dueNode.type, path: dueNode.path, info: JSON.parse(dueNode.info) } }, more || {})))));
+}
+assertTrue(onDue("contextMenu").items.some(function (item) { return item.id === "entity.field.addLike"; }), "the menu of a field: " + JSON.stringify(onDue("contextMenu").items));
+var shown = onDue("contextAction", { id: "entity.field.addLike" }).additions;
+assertTrue(shown.like === "name" && shown.fields.join() === "name,size" && shown.changes.length === 3 && shown.changes[2].sure === false && !!shown.changes[2].reason
+	&& shown.rules.map(function (rule) { return rule.file + ":" + rule.line; }).join() === "_flow/data/model.yaml:4,_flow/flows/items.flow.js:3" && !shown.changes[0].edits, "the lines to add: " + JSON.stringify(shown));
+assertTrue(onDue("contextAction", { id: "entity.field.addLike", payload: { like: "size" } }).additions.changes.length === 1, "beside a chosen field");
+var sureOnes = shown.changes.filter(function (change) { return change.sure; }).map(function (change) { return change.id; });
+var asMutation = onDue("contextAction", { id: "entity.field.addLike", payload: { like: "name", changes: sureOnes } }).mutation;
+var addedAnswer = mutate(asMutation);
+assertTrue(addedAnswer.ok === true && addedAnswer.changed === true && addedAnswer.written === true && addedAnswer.writtenTexts.length === 1 && addedAnswer.selectionVirtualPath === "entities.Item.fields.due"
+	&& String(files.readFileToString(page, "UTF-8")) === added && String(files.readFileToString(other, "UTF-8")) === listed && modelText() === likeModel,
+	"the chosen lines are written, and nothing else: " + JSON.stringify(addedAnswer).substring(0, 500) + files.readFileToString(page, "UTF-8"));
+assertTrue(mutate(asMutation).error.code === "ENTITY_FIELD_PLACES_CHANGED", "not twice");
+assertTrue(mutate({ op: "restoreTexts", value: former(addedAnswer.writtenTexts) }).written === true && String(files.readFileToString(page, "UTF-8")) === creating, "one undo gives the Flows back");
+// a file that cannot be written leaves the others as they were
+var several = onDue("contextAction", { id: "entity.field.addLike" }).additions.changes.map(function (change) { return change.id; });
+other.setWritable(false);
+var refusedWrite = mutate({ op: "addFieldLike", path: "entities.Item.fields.due", value: { like: "name", changes: several } });
+other.setWritable(true);
+assertTrue(refusedWrite.ok === false && refusedWrite.error.code === "ENTITY_MODEL_NOT_WRITTEN" && String(files.readFileToString(page, "UTF-8")) === creating && String(files.readFileToString(other, "UTF-8")) === listed,
+	"all the Flows or none: " + JSON.stringify(refusedWrite).substring(0, 400));
+// an unsaved Flow keeps the lines unsaved
+var unsaved = {}, pagePath = String(page.getCanonicalPath());
+unsaved[pagePath] = "// edited\n" + creating;
+var draftIds = onDue("contextAction", { id: "entity.field.addLike" }, { frontendSourceDrafts: unsaved }).additions.changes.filter(function (change) { return change.sure; }).map(function (change) { return change.id; });
+var draftAnswer = mutate({ op: "addFieldLike", path: "entities.Item.fields.due", value: { like: "name", changes: draftIds } }, { frontendSourceDrafts: unsaved });
+assertTrue(draftAnswer.ok === true && draftAnswer.changed === true && !draftAnswer.writtenTexts && draftAnswer.sourceChanges[pagePath] === "// edited\n" + added
+	&& String(files.readFileToString(page, "UTF-8")) === creating, "the working copy alone: " + JSON.stringify(draftAnswer).substring(0, 500));
+files.deleteQuietly(other);
 files.deleteQuietly(page);
 files.writeStringToFile(modelFile, "%YAML 1.1\n---\nentities:\n  Item:\n    fields:\n      name: string # kept\n", "UTF-8");
 var whole = mutate({ op: "replace", path: "entities.Item.label", value: "Items" });

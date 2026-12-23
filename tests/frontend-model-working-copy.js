@@ -21,6 +21,7 @@ function sourceView(request) {
 function frontendDevEntry() { return null; }
 function contextNodeToggle() { return null; }
 function isFlowStepTarget() { return false; }
+function entityFieldTarget() { return null; }
 function isFrontendTarget() { return true; }
 function frontbuilderSettingsForRequest() { return { settings: {} }; }
 function frontendModelPath(request) { return new File(request.sourcePath); }

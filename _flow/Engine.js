@@ -6869,6 +6869,7 @@
 			yamlSourceEdit: function () { return loadEngineModule("yaml-source-edit.js"); },
 			entityFieldUsages: function () { return loadEngineModule("entity-field-usages.js"); },
 			entityFieldPlaces: function () { return loadEngineModule("entity-field-places.js"); },
+			entityFieldAdditions: function () { return loadEngineModule("entity-field-additions.js"); },
 			flowLibrary: loadFlowLibrary,
 			sharedLock: sharedLock,
 			nativeFlowMetadata: nativeFlowMetadata,
@@ -14185,6 +14186,10 @@
 			items.push(contextMenuItem("object.moveDown", "Move down", "Move this object after the next one.", "Object",
 				{}, "", "mdi:arrow-down-bold-outline"));
 		}
+		if (entityFieldTarget(request)) {
+			items.push(contextMenuItem(ADD_FIELD_LIKE, "Add to the Flows like…", "Shows the lines that add this field to the Flows, beside another field of its entity.", "Object",
+				{}, "", "mdi:table-column-plus-after"));
+		}
 		if (isFlowSchemaTarget) {
 			var output = outputSchemaRequest(Object.assign({}, request, {
 				source: "effective",
@@ -14236,6 +14241,13 @@
 	function isFlowStepTarget(request) {
 		var target = request.targetObject || {};
 		return String(request.flowName || "").trim() !== "" && target.kind === "node" && /\]$/.test(String(target.path || ""));
+	}
+
+	var ADD_FIELD_LIKE = "entity.field.addLike";
+	// { entity, field } of a field of the data model that can be changed, else null
+	function entityFieldTarget(request) {
+		var target = request.targetObject || {}, parts = String(target.path || "").split(".");
+		return target.kind === "entityField" && parts.length === 4 && target.info && target.info.renameMutation ? { entity: parts[1], field: parts[3], path: String(target.path) } : null;
 	}
 
 	function contextNodeToggle(target) {
@@ -14325,6 +14337,14 @@
 				id === "object.moveUp", flowTreeServiceEnv());
 			return move ? { ok: true, message: "", mutation: move, refresh: true }
 				: { ok: true, message: "The object is already at this end.", changed: false };
+		}
+		var entityField = id === ADD_FIELD_LIKE ? entityFieldTarget(request) : null;
+		if (entityField) {
+			// first the lines to add, which the Studio shows, then the ones it chose
+			if (!Array.isArray(payload.changes)) {
+				return { ok: true, message: "The web Studio shows the lines that add this field to the Flows, and writes the ones you choose.", additions: flowTreeService().entityFieldAdditions({ entity: entityField.entity, field: entityField.field, like: payload.like }, flowTreeServiceEnv()) };
+			}
+			return { ok: true, message: "", refresh: true, mutation: { op: "addFieldLike", path: entityField.path, value: { like: payload.like, changes: payload.changes } } };
 		}
 		if (id === "flow.outputSchema.inspect") {
 			var output = outputSchemaRequest(Object.assign({}, request, payload, {
