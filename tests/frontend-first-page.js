@@ -85,7 +85,7 @@ function createsModel(label, created) {
 		label + " creates the model itself, not a file in a folder of its name: " + paths);
 	// the temporary folder may be reached through a link (/var on macOS): one of the two paths may be the canonical one
 	check(String(new java.io.File(String(created.selectionSourcePath)).getCanonicalPath()) === String(modelFile.getCanonicalPath())
-		&& !!created.selectionPath, label + " selects the page it created: " + JSON.stringify(created).substring(0, 600));
+		&& /^frontends\.svelte\.routes\b.*page/.test(String(created.selectionPath)), label + " selects the page it created: " + JSON.stringify(created).substring(0, 600));
 	return created.sourceChanges[paths[0]];
 }
 var source = createsModel("Page on the builder", act(PAGE, "frontends.svelte"));

@@ -7278,15 +7278,19 @@
 			if (!file.isAbsolute()) file = new File(projectDir(), String(value));
 			return String(file.getCanonicalPath());
 		}
-		var source = canonical(path), found = null;
+		var source = canonical(path), found = null, holder = null;
 		function visit(node, parent) {
 			if (!node || found) return;
 			var nodeSource = nodeValue(node, "sourcePath");
-			if (nodeSource && canonical(nodeSource) === source) { found = {node: node, parent: parent}; return; }
+			if (nodeSource && canonical(nodeSource) === source) {
+				// the builder and its Source model name the file of the first page too: the page itself comes first
+				if (node.kind === "frontendBuilder" || node.kind === "frontendSource") holder = holder || {node: node, parent: parent};
+				else { found = {node: node, parent: parent}; return; }
+			}
 			(node.children || []).forEach(function (child) { visit(child, node); });
 		}
 		visit(tree, null);
-		return found;
+		return found || holder;
 	}
 
 	function unknownAuthoringTarget(tree, path) {
