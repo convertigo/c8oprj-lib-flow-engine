@@ -6918,6 +6918,26 @@
 		}
 	}
 
+	// An object or a list typed as in the code, { id: local.row.key }, is the value the code gives; undefined for a text
+	// the code does not read as one, as { ...input.row }. Only an expression, a template or a value holds expressions.
+	function writtenValue(text, definition) {
+		text = String(text || "").trim();
+		var computed = /^(expression|template|value)$/.test(definition.kind);
+		if (!(computed ? /^(object|array|unknown|any)?$/ : /^(object|array)$/).test(computed ? definition.type || "" : definition.kind || definition.type || "") ||
+				!isFlowScriptObjectLiteral(text) && !isFlowScriptArrayLiteral(text)) return undefined;
+		try { JSON.parse(text); return undefined; } catch (error) {}
+		function read(value) {
+			if (typeof value === "string") return computed || value.indexOf("${") < 0;
+			return !value || typeof value !== "object" || Object.keys(value).every(function (key) {
+				return (Array.isArray(value) || /^[A-Za-z_$][\w$]*$/.test(key) || text.indexOf("\"" + key + "\"") >= 0 || text.indexOf("'" + key + "'") >= 0) && read(value[key]);
+			});
+		}
+		try {
+			var value = normalizeTree(flowScriptValueFromToken(text, {}, 1));
+			return read(value) && (definition.type !== "array" || Array.isArray(value)) && (definition.type !== "object" || !Array.isArray(value)) ? value : undefined;
+		} catch (error) { return undefined; }
+	}
+
 	function flowTreeServiceEnv() {
 		return {
 			sourceForFlowDescription: sourceForFlowDescription,
@@ -6927,6 +6947,12 @@
 			},
 			listPageDiagnostics: function (definition, blocks) {
 				return flowScriptValidationService().listPageDiagnostics(definition, blocks, listPageEnv());
+			},
+			flowScriptValueText: function (value, step) {
+				// (laid out for a narrow field: a line holds 60 characters)
+				var renderer = flowScriptRendererService();
+				return step ? renderer.renderFlowScriptTemplateValue(value, {}, flowScriptRendererEnv(), "", 60)
+					: renderer.flowScriptCompound(value, "", renderer.sourceLiteral, false, 60);
 			},
 			debugSourceInfo: debugSourceInfo,
 			debugSourceTarget: function(info,path,node){return loadEngineModule("debug-source-identities.js").target(info.uri,info.revision,path,node,info.lines);},
@@ -14997,7 +15023,9 @@
 				var definition = request.propertyDefinition || {};
 				var type = loadTypes()[String(definition.kind || definition.type || "")] || {};
 				try {
-					return { ok: true, value: loadEngineModule("property-value-codec.js").decode(request.text, definition, type) };
+					var written = writtenValue(request.text, definition);
+					return { ok: true, value: written !== undefined ? written
+						: loadEngineModule("property-value-codec.js").decode(request.text, definition, type) };
 				} catch (error) {
 					raise("INVALID_PROPERTY_VALUE", String(error.message || error));
 				}

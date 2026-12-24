@@ -42,6 +42,22 @@ try {
 		var node = (step ? step.children : api("describeTree", { target: "flow", name: "Save", flowSource: source }).children)
 			.filter(function (child) { return child.type === "demo.save"; })[0];
 		var props = JSON.parse(node.definition).props, definitions = JSON.parse(typeof node.info === "string" ? node.info : JSON.stringify(node.info)).propertyDefinitions;
+		// shown as in the code, and typed so
+		var info = JSON.parse(typeof node.info === "string" ? node.info : JSON.stringify(node.info));
+		assert(info.propertyTexts.tags === '[input.period, "PENDING"]' && info.propertyTexts.query === '{ period: input.period, state: "PENDING" }',
+			"a short value holds in a line: " + JSON.stringify(info.propertyTexts));
+		assert(info.propertyTexts.values === source.split("\n").slice(4, 10).map(function (line) { return line.replace(/^ {4}/, ""); }).join("\n").replace(/^values: /, "").replace(/,$/, ""),
+			"a long value takes a line by entry: " + info.propertyTexts.values);
+		["values", "query", "tags"].forEach(function (name) {
+			var typed = api("propertyValue", { propertyDefinition: definitions[name], text: info.propertyTexts[name] });
+			assert(typed.ok && JSON.stringify(typed.value) === JSON.stringify(props[name]), name + " typed as shown is its value: " + JSON.stringify(typed));
+			var out = api("applyMutation", { target: "flow", name: "Save", flowSource: source, mutations: [{ op: "replace", path: node.path + ".props." + name,
+				value: api("propertyValue", { propertyDefinition: definitions[name], text: info.propertyTexts[name].replace("PENDING", "DONE") }).value }] });
+			var changed = out.source.split("\n").filter(function (line, index) { return line !== source.split("\n")[index]; });
+			assert(out.ok && changed.length === 1 && changed[0].indexOf("DONE") > 0, name + " changes its line only (v" + version + "):\n" + out.source);
+		});
+		var call = api("propertyValue", { propertyDefinition: definitions.values, text: "{ ...input.item, state: 1 }" });
+		assert(call.ok && call.value === "{ ...input.item, state: 1 }", "a text which is no plain object stays an expression: " + JSON.stringify(call));
 		["values", "query", "tags"].forEach(function (name) {
 			// what the host does with the text of the editor: its value, then the mutation of the property
 			var text = JSON.stringify(props[name], null, 2).replace("PENDING", "DONE");

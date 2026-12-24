@@ -22,6 +22,7 @@ write(routes + "+page.flow.svelte", [
 	'    <Table $$id="table"><Columns><Column $$id="plain" label="Title" path="title" /><Column $$id="old" header="Title" field="title" /></Columns></Table>',
 	'    <DataTable $$id="cells" columns={[{label:"Title",path:"title",cellSlot:"cell2"}]}><Cell2><Text $$id="cellText" text="@row.title" /></Cell2></DataTable>',
 	'    <Pick $$id="chooser" entity="Equipment" />',
+	'    <Pick $$id="listed" columns={[{path:"label",sent:"label"}]} />',
 	'    <Pick $$id="named" entity="Gone" flows={{list:"Sites"}} />',
 	'  </Structure>',
 	'</FlowComponent>'
@@ -105,4 +106,10 @@ var pageLines = String(FileUtils.readFileToString(new java.io.File(root, routes 
 	assertTrue(String(pageLines[Number(infoOf(id).sourceLine) - 1]).indexOf('$$id="' + id + '"') >= 0, "the line of " + id + ": " + infoOf(id).sourceLine);
 });
 assertTrue(findNode(tree, "cell2").summary === "Cell of Title", "the cell of a column tells its column: " + findNode(tree, "cell2").summary);
+// an object or a list of a page reads as in its source, and is typed so
+var columnsText = infoOf("listed").propertyTexts.columns, columnsDefinition = infoOf("listed").propertyDefinitions.columns;
+assertTrue(columnsText === '[{ path: "label", sent: "label" }]', "the columns read as in the page: " + columnsText);
+function typed(text) { return JSON.parse(engine.propertyValue(JSON.stringify({ propertyDefinition: columnsDefinition, text: text }))); }
+assertTrue(JSON.stringify(typed(columnsText).value) === '[{"path":"label","sent":"label"}]', "typed as shown, the same columns: " + JSON.stringify(typed(columnsText)));
+assertTrue(typed("[{ label: page.title }]").ok === false, "a list of a page holds no expression");
 print("tree-page-entity-choices OK (" + checks + " checks)");

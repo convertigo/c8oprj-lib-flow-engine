@@ -3444,6 +3444,8 @@
 		}
 		if (node.descriptorId) info.descriptorId = String(node.descriptorId);
 		if (called) info.calls = called;
+		var texts = propertyTexts(definitions, node.props);
+		if (texts) info.propertyTexts = texts;
 		var entity = namedEntity(definitions, node.props || {});
 		if (entity) info.targetPath = "entities." + entity;
 		// the errors and warnings that name this node (tellFrontendNodeDiagnostics)
@@ -3501,6 +3503,25 @@
 
 	// The entity a component names (choices: "entities"), of its project or of the one targetProject names: the tree goes to
 	// it rather than to the Flow the component calls by itself
+	// The objects and lists of a node as its author writes them, by property: { id: local.row.key, state: "OPEN" }. The
+	// stored value of a step keeps its expressions in texts ("${local.row.key}"), which only the pickers read; a page
+	// keeps an expression in an envelope, which has its own text.
+	function propertyTexts(definitions, props) {
+		var texts = null;
+		function enveloped(value) {
+			return !!value && typeof value === "object" && (value.mode !== undefined || Object.keys(value).some(function (key) { return enveloped(value[key]); }));
+		}
+		Object.keys(definitions || {}).forEach(function (key) {
+			var definition = definitions[key] || {}, path = String(definition.definitionPath || "props." + key);
+			var value = path.indexOf("props.") === 0 ? (props || {})[path.substring(6)] : null;
+			if (!value || typeof value !== "object" || !Object.keys(value).length) return;
+			var step = /^(expression|template|value)$/.test(definition.kind);
+			if (!step && (!/^(object|array)$/.test(definition.kind || definition.type) || enveloped(value))) return;
+			(texts = texts || {})[key] = env.flowScriptValueText(value, step);
+		});
+		return texts;
+	}
+
 	function namedEntity(definitions, props) {
 		var key = Object.keys(definitions || {}).filter(function (name) { return definitions[name] && definitions[name].choices === "entities"; })[0];
 		return key && /^[A-Za-z_]\w*$/.test(String(props[key] || "")) ? String(props[key]) : "";
@@ -4466,6 +4487,8 @@
 				if (nodeInformation.propertyDefinitions) nodeInformation.propertyDefinitions = withChoices(nodeInformation.propertyDefinitions, node.props);
 				if (sourceInfo && sourceInfo.debugSource && env.debugSourceTarget) nodeInformation.debugTarget = env.debugSourceTarget(sourceInfo.debugSource, sourceNodePath || nodePath, node);
 				delete nodeInformation.debugSource;
+				var texts = propertyTexts(nodeInformation.propertyDefinitions, node.props);
+				if (texts) nodeInformation.propertyTexts = texts;
 				var entity = namedEntity(catalog && catalog.props, node.props || {});
 				if (entity) nodeInformation.targetPath = "entities." + entity;
 				if (node.id && nodeInformation.sourceWritable !== false) {
