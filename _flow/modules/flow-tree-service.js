@@ -3501,6 +3501,8 @@
 			return info;
 		}
 		info.sourcePath = String(node.sourcePath);
+		// where the Studio shows the object in the source of its page (a step of a Flow has it in its debugTarget)
+		if (node.sourceLine > 0) info.sourceLine = Number(node.sourceLine);
 		if (node.sourceRelativePath) {
 			info.sourceRelativePath = String(node.sourceRelativePath);
 		}

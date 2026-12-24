@@ -51,6 +51,7 @@ var modern = model("structureId", "frontendWidget", {}, ["ui.block"]);
 modern.sourceVersion = 2;
 modern.sourceKind = "input";
 modern.sourceRelativePath = "Example.flow.svelte";
+modern.sourceLine = 7;
 modern.disabled = false;
 modern.comment = "authoring";
 modern.out = "local.output";
@@ -180,6 +181,7 @@ assertTrue(modernInfo.renameMutation.op === "replace" && modernInfo.renameMutati
 	"Frontend identity exposes its mutation through the same provider capability as backend and config");
 assertTrue(modernInfo.renameMutation.selectionMutationPath === modern.sourceMutationPath, "Rename retains a precise selection after the virtual path changes");
 assertTrue(JSON.stringify(modernDefinition.props) === JSON.stringify(modern.props), "V2 must not flatten business props into structural fields");
+assertTrue(modernInfo.sourceLine === 7, "The line of the object in its page, where the Studio shows its source");
 assertTrue(modernDefinition.id === "structureId" && modernDefinition.disabled === false, "V2 structural identity and enable state");
 assertTrue(modernNode.path.indexOf("structureId") >= 0 && modernNode.path.indexOf("businessId") < 0, "Reveal path must follow structural identity");
 // A property mutation path equal to the node path plus its definitionPath is the
