@@ -3795,7 +3795,8 @@
 		var extra = node.propertyDefinitions || {};
 		var props = node.props || {};
 		var definitions = {};
-		Object.keys(Object.assign({}, props, extra)).forEach(function (name) {
+		// in the order of the block, whichever the source sets
+		Object.keys(Object.assign({}, extra, props)).forEach(function (name) {
 			var key = codec.encode("property", name);
 			// An attribute its block does not declare is kept as written, but said unused.
 			var descriptor = extra[name] || { type: typeof props[name] === "boolean" ? "boolean" : "string",
@@ -3860,9 +3861,12 @@
 	}
 
 	function frontendAuthoringPropertyOrder(node, definitions) {
-		var preferred = node && node.sourceVersion === 2 ? ["$$id", "$$disabled", "$$comment", "$$out"] : ["id"];
-		return preferred.filter(function (name) { return definitions[name] !== undefined; })
-			.concat(Object.keys(definitions).filter(function (name) { return preferred.indexOf(name) < 0; }));
+		// what the component is for comes first, its styling last
+		var preferred = node && node.sourceVersion === 2 ? ["$$id", "$$disabled", "$$comment", "$$out"] : ["id"], styling = ["class", "style"];
+		function present(name) { return definitions[name] !== undefined; }
+		return preferred.filter(present)
+			.concat(Object.keys(definitions).filter(function (name) { return preferred.indexOf(name) < 0 && styling.indexOf(name) < 0; }))
+			.concat(styling.filter(present));
 	}
 
 	function frontendAuthoringIcon(node) {

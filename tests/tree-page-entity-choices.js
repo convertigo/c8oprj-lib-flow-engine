@@ -88,4 +88,7 @@ assertTrue(columnPaths("named") === undefined, "no field for an unknown entity")
 function infoOf(id) { var node = findNode(tree, id); return typeof node.info === "string" ? JSON.parse(node.info) : node.info; }
 assertTrue(infoOf("chooser").calls === ".Gateway" && infoOf("chooser").propertyDefinitions.calls.readOnly === true, "the Flow a component calls by itself: " + JSON.stringify(definitionOf(tree, "chooser", "flows")));
 assertTrue(infoOf("named").calls === undefined, "not when its property names others");
+var order = infoOf("named").propertyOrder.filter(function (name) { return ["entity", "columns", "flows", "class", "style"].indexOf(name) >= 0; });
+assertTrue(JSON.stringify(order) === JSON.stringify(["entity", "columns", "flows", "class", "style"]),
+	"the properties keep the order of the component, whichever are set, and the styling comes last: " + JSON.stringify(order));
 print("tree-page-entity-choices OK (" + checks + " checks)");
