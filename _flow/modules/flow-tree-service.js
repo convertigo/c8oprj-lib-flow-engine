@@ -6601,15 +6601,15 @@
 			if (targets.length !== 1) raise("INVALID_AUTHORING_DESTINATION", "Choose one declared destination slot: " + request.path);
 			return targets[0];
 		}
-		// The object a paste goes after: itself for its own copy, or the object chosen in the tree when it holds nothing or
+		// The object a paste goes after: the one the host asks, or the object chosen in the tree when it holds nothing or
 		// not such an object. The traits of the clipboard only choose the place, the inserted object is validated.
 		function pastedAfter(request) {
-			if (request.op !== "paste" || request.position !== "auto") return null;
+			if (request.op !== "paste" || ["auto", "after"].indexOf(request.position) < 0) return null;
 			var chosen = nodes.filter(function (node) {
 				return source(node) === String(request.sourcePath || "") && path(node) === request.path && !slotProjection(node);
 			});
 			if (chosen.length !== 1 || !nodeObjectValue(chosen[0], "parentSlot").ownerPath) return null;
-			if (request.from === request.path && String(request.snapshotSourcePath || request.sourcePath) === String(request.sourcePath)) return chosen[0];
+			if (request.position === "after") return chosen[0];
 			var target;
 			try { target = destination(request); } catch (_noSingleSlot) { return chosen[0]; }
 			var summary = slotSummary(target);
