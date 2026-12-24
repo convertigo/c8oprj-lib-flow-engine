@@ -60,7 +60,7 @@ assert(edited.ok === false && edited.error.sourceLine === 4, "an edited Flow giv
 files.writeStringToFile(new java.io.File(__flowProjectDir, "_flow/flows/Child.flow.js"),
 	v3("Child", "  let n = 1\n  result.y = 2\n  result.x = n.toFixed(200)\n  return result"), "UTF-8");
 var called = run(studio, "Parent", v3("Parent", "  result.x = 1\n  let n = 2\n  local.child = flow.call({ flow: \"Child\" })\n  return result"));
-assert(called.ok === false && called.error.sourceLine === 5, "an error of a called Flow gives the line of the call: " + JSON.stringify(called).substring(0, 600));
+assert(called.ok === false && called.error.sourceLine === 5 && called.error.path === "child", "an error of a called Flow gives the line and the name of the call: " + JSON.stringify(called).substring(0, 600));
 // Without name, the run names its session from the qname: the line follows that session after an edit
 function runAs(engine, request) { return JSON.parse(String(engine.flowCodeRun(JSON.stringify(Object.assign({ input: {} }, request))))); }
 assert(runAs(studio, { qname: "P.Renamed", code: v3("Renamed", "  let n = 1\n  result.x = 1\n  return result") }).ok === true, "the qname version runs");
@@ -69,4 +69,15 @@ assert(byQName.ok === false && byQName.error.sourceLine === 4, "a run named by i
 // Without code, the run reads the saved Flow: its line too
 var saved = runAs(studio, { name: "Child" });
 assert(saved.ok === false && saved.error.sourceLine === 5, "a run of the saved Flow gives the line: " + JSON.stringify(saved).substring(0, 600));
+// A block that calls another block fails in a node of its own, which the source has not: the error names the step around it
+var within = v3("Within", "  result.x = 1\n  for (const item of [1]) {\n    result.y = 2\n    const rows = date.today({ timeZone: \"Nowhere\" })\n  }\n  return result");
+var inner = run(studio, "Within", within);
+assert(inner.error.sourceLine === 6 && inner.error.path === "rows", "the step that calls the block: " + JSON.stringify(inner).substring(0, 600));
+// On a server, a run tells the line to the session of a developer only (learnResultSchema, set by the host)
+function requested(more) {
+	return JSON.parse(String(server.run(JSON.stringify(Object.assign({ flowName: "Within", projectDir: __flowProjectDir, flowSource: within, input: {} }, more)))));
+}
+var developer = requested({ learnResultSchema: true }), anyone = requested({ input: { learnResultSchema: true } });
+assert(developer.error.sourceLine === 6 && developer.error.path === inner.error.path, "a developer has the line of the step: " + JSON.stringify(developer).substring(0, 600));
+assert(anyone.error.code === inner.error.code && anyone.error.sourceLine === undefined && anyone.error.path === "call:date.calendar", "anyone else has the error alone: " + JSON.stringify(anyone).substring(0, 600));
 print("error-source-line OK (" + checks + " checks)");

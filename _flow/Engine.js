@@ -971,12 +971,17 @@
 		return out;
 	}
 
-	function studioRun() {
+	// The run of a developer: in the Studio, or for a session of the administration that may change the projects of a server
+	// with its web Studio (learnResultSchema, which the host sets after checking its roles: never read from the inputs)
+	function studioRun(request) {
+		if (request && request.learnResultSchema === true) return true;
 		try { return Packages.com.twinsoft.convertigo.engine.Engine.isStudioMode() === true; } catch (standalone) { return false; }
 	}
 
-	// In the Studio, the error of a run names the FlowScript line of its node (sourceLine): the source is read again on the
+	// For a developer, the error of a run names the FlowScript line of its node (sourceLine): the source is read again on the
 	// error only, since a run executes a plan without lines. A human goes from the error to the statement (audit 11/12).
+	// A block that calls another one (entity.list, sql.query) fails in a node of its own, "call:sql.query": the line and the
+	// path are those of the step of the Flow around it.
 	// thrown: the error caught, if any. An error from a called Flow names a node of that Flow: the line is the one of the
 	// call in this Flow (__flowCallPath, flow-runtime-service). The implicit names are those of the run (its session).
 	function addSourceLine(envelope, request, thrown) {
@@ -985,7 +990,7 @@
 			// flowCodeRun names the source it ran (its session name, the working copy read without code)
 			var ran = thrown && thrown.__flowRunSource;
 			var source = ran ? ran.code : request && (request.flowSource !== undefined && request.flowSource !== null ? request.flowSource : request.code);
-			if (!error || !error.path || error.sourceLine !== undefined || source === undefined || source === null || !studioRun()) return envelope;
+			if (!error || !error.path || error.sourceLine !== undefined || source === undefined || source === null || !studioRun(request)) return envelope;
 			source = String(source);
 			if (!isFlowScriptSource(source)) return envelope;
 			var path = thrown && thrown.__flowCallPath ? String(thrown.__flowCallPath) : String(error.path);
@@ -993,9 +998,16 @@
 			var definition = withProjectDir(request.projectDir, function () {
 				return parseFlowScript(loadBlocks(), source, { nameSession: name, onlyExisting: true });
 			});
-			var line = sourceLineOf(definition, path);
+			var steps = thrown && thrown.__flowSteps || [], node = null;
+			for (var i = steps.length - 1, inner = definition; inner && i >= 0; i--) {
+				inner = nodeOfPath(node ? nodeSlots(node) : definition, steps[i]);
+				node = inner || node;
+			}
+			node = node || nodeOfPath(definition, path);
+			var line = node ? Number(node.__flowScriptLine) : 0;
 			if (line > 0) {
 				error.sourceLine = line;
+				error.path = nodePath(node);
 				// The message of an error of the runtime itself says it too; the message of a throw of the Flow is its own
 				if (error.code === "FLOW_ENGINE_ERROR" && !/\bline \d+\b/.test(String(error.message || ""))) {
 					error.message = String(error.message || "") + " (line " + line + ")";
@@ -1005,17 +1017,16 @@
 		return envelope;
 	}
 
-	function sourceLineOf(value, path) {
-		if (!value || typeof value !== "object") return 0;
+	function nodeOfPath(value, path) {
+		if (!value || typeof value !== "object") return null;
 		if (Array.isArray(value)) {
-			for (var i = 0; i < value.length; i++) { var inItem = sourceLineOf(value[i], path); if (inItem) return inItem; }
-			return 0;
+			for (var i = 0; i < value.length; i++) { var inItem = nodeOfPath(value[i], path); if (inItem) return inItem; }
+			return null;
 		}
-		if (value.__flowScriptLine > 0 && nodePath(value) === path) return Number(value.__flowScriptLine);
-		var keys = Object.keys(value);
-		for (var k = 0; k < keys.length; k++) { var inKey = sourceLineOf(value[keys[k]], path); if (inKey) return inKey; }
-		return 0;
+		if (value.__flowScriptLine > 0 && nodePath(value) === path) return value;
+		return nodeOfPath(nodeSlots(value), path);
 	}
+	function nodeSlots(node) { return Object.keys(node).map(function (key) { return node[key]; }); }
 
 	// throw { code, message, status, line: 3 }: names beside the block contract go to the top of
 	// the error; the envelope's own names cannot be replaced.

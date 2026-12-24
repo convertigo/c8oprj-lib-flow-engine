@@ -1556,6 +1556,13 @@
 			try {
 				// a token per execution context, not the context: a kept error does not hold the contexts it crossed
 				var token = contextToken(ctx);
+				// the nodes it crossed in this Flow, the innermost first: the one of a block that calls another block is not
+				// in its source, the step around it is (addSourceLine, Engine.js)
+				if (error.__flowStepsContext !== token) {
+					hiddenField(error, "__flowSteps", []);
+					hiddenField(error, "__flowStepsContext", token);
+				}
+				error.__flowSteps.push(nodePath(node));
 				if (!error.path) {
 					var path = nodePath(node);
 					if (path) { error.path = path; hiddenField(error, "__flowPathContext", token); }
