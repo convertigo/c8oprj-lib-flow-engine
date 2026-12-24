@@ -20,6 +20,7 @@ write(routes + "+page.flow.svelte", [
 	'      <Events><OnClick $$id="openList"><Actions><Navigate $$id="goList" page="list" /><CallSequence $$id="load" requestable=".Load" /></Actions></OnClick></Events>',
 	'    </Button>',
 	'    <Table $$id="table"><Columns><Column $$id="plain" label="Title" path="title" /><Column $$id="old" header="Title" field="title" /></Columns></Table>',
+	'    <DataTable $$id="cells" columns={[{label:"Title",path:"title",cellSlot:"cell2"}]}><Cell2><Text $$id="cellText" text="@row.title" /></Cell2></DataTable>',
 	'    <Pick $$id="chooser" entity="Equipment" />',
 	'    <Pick $$id="named" entity="Gone" flows={{list:"Sites"}} />',
 	'  </Structure>',
@@ -103,4 +104,5 @@ var pageLines = String(FileUtils.readFileToString(new java.io.File(root, routes 
 ["toList", "goList", "load", "old", "chooser"].forEach(function (id) {
 	assertTrue(String(pageLines[Number(infoOf(id).sourceLine) - 1]).indexOf('$$id="' + id + '"') >= 0, "the line of " + id + ": " + infoOf(id).sourceLine);
 });
+assertTrue(findNode(tree, "cell2").summary === "Cell of Title", "the cell of a column tells its column: " + findNode(tree, "cell2").summary);
 print("tree-page-entity-choices OK (" + checks + " checks)");
