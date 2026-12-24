@@ -9,6 +9,12 @@ button {
   line-height: 1.25;
 }
 
+/* On the colored row of a choice in use, its type reads as its name. */
+.selected .type,
+.imported .type {
+  color: inherit;
+}
+
 /*
  * A type editor is hosted in a narrow iframe even on desktop. Width remains a
  * useful layout signal, but it must not turn desktop controls into touch-sized

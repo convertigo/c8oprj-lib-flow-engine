@@ -29,7 +29,7 @@
   --flow-editor-text-muted: light-dark(#59636e, #9da7af);
   --flow-editor-kind-text: light-dark(#59636e, #8fa1ad);
   --flow-editor-readonly-text: light-dark(#0550ae, #b8dff4);
-  --flow-editor-info: light-dark(#0550ae, #85c8ff);
+  --flow-editor-info: light-dark(#59636e, #9da7af);
   --flow-editor-link: light-dark(#0969da, #7bd8ff);
   --flow-editor-icon: light-dark(#0969da, #14a7cf);
   --flow-editor-accent: light-dark(#0969da, #2bb8df);
