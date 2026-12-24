@@ -191,6 +191,16 @@ try {
   const siblingCopy = paste(text.sourceMutationPath, text.sourceMutationPath);
   assert.equal(siblingCopy.mutation.path, left.slots.children.sourceMutationPath);
   assert.equal(nodes(describeSource(siblingCopy.source).tree).filter(n => n.id === 'text2').length, 1);
+  // pasted on an object chosen in the tree: its own copy goes next to it, another one inside what accepts it, else after it
+  const drop = (from, target) => real.applyOneFlowSvelteSourceMutation({}, source, {op: 'paste', position: 'auto', path: target.sourceMutationPath,
+    from: from.sourceMutationPath, traits: from.traits, sourceSnapshot: source, snapshotSourcePath: file}, sourceFile, file).mutation;
+  assert.equal(drop(nested, nested).path, left.slots.children.sourceMutationPath, 'A container is duplicated next to itself');
+  assert.equal(drop(text, text).index, left.children.findIndex(n => n.id === 'text') + 1, 'after it, not at the end');
+  assert.equal(drop(text, right).path, right.slots.children.sourceMutationPath);
+  const besideButton = drop(text, byId('button'));
+  assert.equal(besideButton.path + besideButton.index, byId('button').sourceMutationPath.replace(/\[(\d+)\]$/, (_all, at) => Number(at) + 1),
+    'A button holds no text: it goes after');
+  assert.throws(() => drop(text, mount), /"[^"]+" is not accepted in [^"]+ of "[^"]+"/, 'The refusal names what the tree shows');
   assert.throws(() => paste('frontAst.missing'), /Unknown clipboard source node/);
   assert.equal(fs.readFileSync(file, 'utf8'), source, 'Clipboard tests never persist source');
   const dispatchStart = engineSource.indexOf('function applyFlowSvelteSourceMutationRequest(');

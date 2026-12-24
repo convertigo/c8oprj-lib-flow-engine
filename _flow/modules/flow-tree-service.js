@@ -5420,7 +5420,7 @@
 						renameUsages: "field", traits: ["entity.field"], propertyDefinitions: properties, propertyOrder: Object.keys(properties) },
 						type !== "enum" ? {} : entitySlot(valuesPath, "Values", "entity.value", fieldWritable, { id: "entity.value.create",
 							label: "Value", name: "value", kind: "entityValue", type: "value", icon: "mdi:format-list-bulleted-type",
-							value: { value: "VALUE", label: "Value" }, description: "Adds a value to the list of this field." }))),
+							value: { value: "VALUE" }, description: "Adds a value to the list of this field." }))),
 						fieldPath(fieldName), []), "mdi:form-textbox");
 				entityNode.children.push(fieldNode);
 				if (type === "enum") entityFieldValues(field).forEach(function (item, index) {
@@ -6572,6 +6572,8 @@
 			var slot = found && nodeObjectValue(found.node, "slots")[reference.slotId];
 			return !!slot && source(node) === source(found.node) && path(node) === String(slot.sourceMutationPath || "");
 		}
+		// the name the tree shows, without the details that follow it
+		function shown(node) { return String(node.label || node.name || node.id || path(node)).split(" \u00b7 ")[0]; }
 		function writable(node) {
 			return nodeFlag(node, "sourceWritable") && !nodeFlag(node, "readOnly") && !nodeFlag(node, "readOnlyReference");
 		}
@@ -6596,6 +6598,21 @@
 			}
 			if (targets.length !== 1) raise("INVALID_AUTHORING_DESTINATION", "Choose one declared destination slot: " + request.path);
 			return targets[0];
+		}
+		// The object a paste goes after: itself for its own copy, or the object chosen in the tree when it holds nothing or
+		// not such an object. The traits of the clipboard only choose the place, the inserted object is validated.
+		function pastedAfter(request) {
+			if (request.op !== "paste" || request.position !== "auto") return null;
+			var chosen = nodes.filter(function (node) {
+				return source(node) === String(request.sourcePath || "") && path(node) === request.path && !slotProjection(node);
+			});
+			if (chosen.length !== 1 || !nodeObjectValue(chosen[0], "parentSlot").ownerPath) return null;
+			if (request.from === request.path && String(request.snapshotSourcePath || request.sourcePath) === String(request.sourcePath)) return chosen[0];
+			var target;
+			try { target = destination(request); } catch (_noSingleSlot) { return chosen[0]; }
+			var summary = slotSummary(target);
+			return identity(target.node) === identity(chosen[0]) && descriptorSlotMatch({ traits: request.traits || [] }, summary.focus,
+				Object.assign({}, summary.slot, { contractDeclared: true })) ? null : chosen[0];
 		}
 		function isWithin(node, ancestor) {
 			var seen = [];
@@ -6631,7 +6648,7 @@
 				var target = slotSummary(owner);
 				if (!descriptorSlotMatch({ traits: nodeValue(node, "traits") }, target.focus,
 					Object.assign({}, target.slot, { contractDeclared: true }))) {
-					raise("INCOMPATIBLE_AUTHORING_SLOT", "Object " + path(node) + " is not accepted by " + path(owner.node) + " / " + owner.id);
+					raise("INCOMPATIBLE_AUTHORING_SLOT", "\"" + shown(node) + "\" is not accepted in " + (target.slot.label || owner.id) + " of \"" + shown(owner.node) + "\".");
 				}
 				// Resolve empty inherited branches too.
 				authoringNodeSummary(node, tree);
@@ -6667,11 +6684,12 @@
 				return { ok: true, from: path(moving), path: newSlot.sourceMutationPath };
 			},
 			insertTarget: function (request) {
-				var target = destination(request);
+				var after = pastedAfter(request);
+				var target = after ? parent(after) : destination(request);
 				var slot = writableSlot(target);
 				if (!slot.accepts.length) raise("INCOMPATIBLE_AUTHORING_SLOT", "The destination slot accepts no children.");
 				var count = slotChildren(target).length;
-				var index = request.op === "insert" && request.index !== undefined && request.index !== null
+				var index = after ? slotChildren(target).indexOf(after) + 1 : request.op === "insert" && request.index !== undefined && request.index !== null
 					? Number(request.index) : count;
 				if (!isFinite(index) || Math.floor(index) !== index) raise("INVALID_AUTHORING_INSERT", "Insertion index must be an integer.");
 				return { ok: true, path: slot.sourceMutationPath, index: Math.max(0, Math.min(index, count)), count: count };
@@ -9625,7 +9643,7 @@
 		if (field && parts.length === 5 && last === "type" && value !== field.type) {
 			// what belongs to the former type goes with it, and a list starts with one value
 			["maxLength", "precision", "scale", "currency", "values", "notFuture", "default"].forEach(function (key) { delete field[key]; });
-			if (value === "enum") field.values = [{ value: "VALUE", label: "Value" }];
+			if (value === "enum") field.values = [{ value: "VALUE" }];
 		}
 		if (field && parts.length === 7 && parts[4] === "values" && last === "value" && field["default"] === field.values[Number(parts[5])].value) field["default"] = value;
 		if (emptied && containerAt(model, parts, false) === undefined) return;
