@@ -3446,6 +3446,8 @@
 		if (called) info.calls = called;
 		var texts = propertyTexts(definitions, node.props);
 		if (texts) info.propertyTexts = texts;
+		// what a property reads, as the source writes it and the tree shows it (@page.reason)
+		if (node.valueTexts) info.valueTexts = node.valueTexts;
 		var entity = namedEntity(definitions, node.props || {});
 		if (entity) info.targetPath = "entities." + entity;
 		// the errors and warnings that name this node (tellFrontendNodeDiagnostics)
