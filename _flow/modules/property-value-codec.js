@@ -1,4 +1,5 @@
 (function () {
+	var REFERENCE = /^@(?:[A-Za-z_$][\w$]*)?(?:\.[A-Za-z_$][\w$]*(?:#[\w$-]+)?|\[\d+\])+$/;
 	// Editor transport is textual; the provider's descriptor, never the previous
 	// runtime value, determines how that text becomes an AST value.
 	// The text of an expression or of a template that holds an object or a list, shown as JSON, is that object or that
@@ -18,6 +19,8 @@
 		var editor = type.editor || {};
 		var encoding = definition.valueEncoding || editor.valueEncoding || "typed";
 		if (encoding === "text") return /^(object|array|unknown|any)$/.test(definition.type) ? structured(text) : text;
+		// a reference typed as a source of a page writes one (@page.reason, @.orders_list.total)
+		if (definition.kind === "binding" && REFERENCE.test(text.trim())) return text.trim();
 		if (encoding !== "typed" && encoding !== "json") throw new Error("Unknown editor value encoding: " + encoding);
 		if (editor.expressions === true && /\$\{[\s\S]*\}|\{\{[\s\S]*\}\}/.test(text)) return text;
 		var shape = encoding === "json" ? type.type : definition.literalType || definition.type || type.type;

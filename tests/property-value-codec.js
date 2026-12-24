@@ -26,6 +26,9 @@ for (const kind of ["expression", "template"]) {
   assert.equal(codec.decode('{"id":1}', {kind, type: "string"}, textType), '{"id":1}', "a text stays a text");
 }
 assert.equal(JSON.stringify(codec.decode('{"mode":"literal","value":7}', {kind:"binding",type:"number"}, {type:"object",editor:{valueEncoding:"json"}})), '{"mode":"literal","value":7}');
+const binding = text => codec.decode(text, {kind:"binding",type:"number"}, {type:"object",editor:{valueEncoding:"json"}});
+for (const text of ["@page.reason", "@row.key.id", "@.orders_list.rows[0].total"]) assert.equal(binding(text), text, "a typed reference is one");
+for (const text of ["@anna", "page.reason", "@page.reason now"]) assert.throws(() => binding(text), /Enter a valid object value/);
 for (const [text, type] of [["", "number"], ['"7"', "number"], ["false", "number"], ["1.1", "integer"], ["Infinity", "number"], ["1e999", "number"], ["0", "boolean"], ["{invalid}", "object"], ["null", "array"]]) {
   assert.throws(() => value(text, type), undefined, `${text} must not silently become a ${type}`);
 }
