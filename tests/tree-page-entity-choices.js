@@ -98,4 +98,9 @@ assertTrue(fieldsOf("plain") === "label,path", "a Column has one label and one p
 assertTrue(fieldsOf("old") === "label,path,header,field", "a written synonym stays editable: " + fieldsOf("old"));
 assertTrue(fieldsOf("load") === "requestable", "a call has one Flow to choose: " + fieldsOf("load"));
 assertTrue(infoOf("chooser").targetPath === "entities.Equipment" && infoOf("toList").targetPath === undefined, "a component leads to the entity it names: " + JSON.stringify(infoOf("chooser").targetPath));
+// the Studio shows an object of a page at its line in the source
+var pageLines = String(FileUtils.readFileToString(new java.io.File(root, routes + "+page.flow.svelte"), "UTF-8")).split("\n");
+["toList", "goList", "load", "old", "chooser"].forEach(function (id) {
+	assertTrue(String(pageLines[Number(infoOf(id).sourceLine) - 1]).indexOf('$$id="' + id + '"') >= 0, "the line of " + id + ": " + infoOf(id).sourceLine);
+});
 print("tree-page-entity-choices OK (" + checks + " checks)");
