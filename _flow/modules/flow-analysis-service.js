@@ -676,6 +676,10 @@
 			ctx.visitNodes = function (nodes) {
 				analyzeNodes(ctx, nodes);
 			};
+			// the steps written in the slots of a node, which are steps of the Flow
+			ctx.visitSlots = function (node, catalog) {
+				activeSlots(node, catalog).forEach(function (slot) { analyzeNodes(ctx, slot.nodes); });
+			};
 			ctx.flowOutputPaths = function (name) {
 				return outputPathsForFlow(name);
 			};

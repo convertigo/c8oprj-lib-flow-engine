@@ -492,6 +492,9 @@
 			} else if (this.__blockImplementationRuntime === "flow") {
 				ctx.visitNodes(this.__graphDefinition.nodes || []);
 			}
+			if (ctx.visitSlots) {
+				ctx.visitSlots(node, this.__graphRuntimeCatalog);
+			}
 		},
 		analyzeShallow: function (ctx, node) {
 			var hooks = this.__graphHooks || {};

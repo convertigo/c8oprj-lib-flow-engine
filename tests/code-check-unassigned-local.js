@@ -148,11 +148,18 @@ try {
 		'    local.attempts = local.attempts + 1',
 		'  } })',
 		'  result.polled = local.poll.completed',
+		'  cache.protect({ $$nodes: function () {',
+		'    local.guarded = demo.page({ rows: input.rows, size: 1 })',
+		'  } })',
+		'  result.guarded = local.guarded.rows',
 		'  result.names = list.map({ items: input.rows, select: { n: current } })',
 		'  result.sum = local.sum'
 	] });
 	checked = api("flowCodeCheck", { name: "Valid", maxDiagnostics: 25 });
 	assert(checked.ok === true && unassigned(checked).length === 0, "a valid Flow is not reported: " + JSON.stringify(checked));
+	var analyzed = api("flowCodeAnalyze", { name: "Valid" });
+	assert(analyzed.schemas["local.guarded"] && analyzed.schemas["local.guarded"].properties.rows,
+		"the steps a block holds are steps of the Flow, whose values the pickers offer: " + JSON.stringify(analyzed.schemas));
 	run = api("flowCodeRun", { name: "Valid" });
 	assert(run.ok === true, "the valid Flow runs: " + JSON.stringify(run).substring(0, 1500));
 	var text = JSON.stringify(run.result);
