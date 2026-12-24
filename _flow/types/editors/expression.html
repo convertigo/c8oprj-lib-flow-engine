@@ -3,11 +3,8 @@
 		:host { display: block; font: 12px system-ui, sans-serif; color: var(--flow-editor-text); }
 		.layout { display: grid; grid-template-columns: minmax(280px, 1fr) minmax(260px, 0.9fr); gap: 10px; min-height: 360px; }
 		input, textarea { box-sizing: border-box; width: 100%; border: 1px solid var(--flow-editor-border-strong); background: var(--flow-editor-input-bg); color: var(--flow-editor-text-strong); border-radius: 4px; padding: 6px; font: 12px ui-monospace, monospace; }
-		textarea { min-height: 300px; resize: vertical; white-space: pre; overflow: auto; }
-		.modebar, .toolbar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
-		.modebar button.active { background: var(--flow-editor-primary-active); border-color: var(--flow-editor-accent); color: var(--flow-editor-primary-text); }
-		.simple { display: grid; grid-template-columns: 1fr; gap: 8px; margin-bottom: 8px; }
-		.simple label { display: block; margin: 0; }
+		textarea { display: block; min-height: 35px; max-height: 300px; margin-top: 3px; resize: vertical; field-sizing: content; }
+		.toolbar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 		.simpleLabel { display: block; margin-bottom: 3px; color: var(--flow-editor-text-muted); font-weight: 600; }
 		.hidden { display: none !important; }
 		button { border: 1px solid var(--flow-editor-accent-border); background: var(--flow-editor-primary-bg); color: var(--flow-editor-primary-text); border-radius: 4px; padding: 4px 8px; font-size: 12px; cursor: pointer; }
@@ -29,10 +26,6 @@
 	</style>
 	<div class="layout">
 		<div>
-			<div class="modebar">
-				<button data-mode="simple">Simple</button>
-				<button data-mode="custom">Custom</button>
-			</div>
 			<div class="toolbar">
 				<button class="secondary" data-action="format-json">Format JSON</button>
 				<button class="secondary" data-action="nullish">??</button>
@@ -42,15 +35,9 @@
 				<button class="secondary" data-insert=" <= ">&lt;=</button>
 				<button class="secondary" data-insert=" ?  : ">?:</button>
 			</div>
-			<div class="simple" part="simple">
-				<label>
-					<span class="simpleLabel">Expression</span>
-					<input data-simple="expression">
-				</label>
-			</div>
-			<div class="custom" part="custom">
-				<textarea part="input" spellcheck="false"></textarea>
-			</div>
+			<label class="simpleLabel">Expression
+				<textarea part="input" spellcheck="false" rows="1"></textarea>
+			</label>
 			<div class="status" part="status"></div>
 		</div>
 		<div class="picker" part="picker"></div>
@@ -158,13 +145,6 @@
 			return null;
 		}
 
-		function canUseSimpleExpression(value) {
-			value = String(value || "");
-			var trimmed = value.trim();
-			var structured = trimmed.charAt(0) === "{" || trimmed.charAt(0) === "[";
-			return !structured && value.indexOf("\n") === -1 && value.length <= 200;
-		}
-
 		function formattedJsonExpression(value) {
 			try {
 				var parsed = JSON.parse(String(value || ""));
@@ -205,8 +185,7 @@
 				super();
 				this._state = {};
 				this._value = "";
-				this._mode = "custom";
-				this._simpleSelection = { start: 0, end: 0 };
+				this._selection = { start: 0, end: 0 };
 			}
 
 			connectedCallback() {
@@ -232,8 +211,7 @@
 					}
 				}
 				this._value = expressionValue(this._state.value);
-				this._mode = canUseSimpleExpression(this._value) ? "simple" : "custom";
-				this._simpleSelection = { start: this._value.length, end: this._value.length };
+				this._selection = { start: this._value.length, end: this._value.length };
 				this.render();
 			}
 
@@ -242,26 +220,19 @@
 			}
 
 			handleEvent(event) {
-				if (event.target && event.target.matches && event.target.matches("[data-simple=expression]")) {
-					this.captureSimpleSelection();
+				var typed = event.target && event.target.matches && event.target.matches("textarea");
+				if (typed) {
+					this.captureSelection();
 				}
 				if (event.type === "input") {
-					if (event.target && event.target.matches("[data-simple]")) {
-						this.syncSimpleExpression();
-					} else if (event.target && event.target.matches("textarea")) {
-						this._value = event.target.value;
+					if (typed) {
+						this._value = event.target.value.trim() === "" ? "" : event.target.value;
 						this.validate();
 						this.emit();
 					}
 					return;
 				}
 				if (event.type === "click") {
-					var mode = event.target && event.target.getAttribute && event.target.getAttribute("data-mode");
-					if (mode) {
-						this._mode = mode;
-						this.render();
-						return;
-					}
 					var action = event.target && event.target.getAttribute && event.target.getAttribute("data-action");
 					if (action === "format-json") {
 						this.formatJson();
@@ -273,57 +244,32 @@
 					}
 					var insert = event.target && event.target.getAttribute && event.target.getAttribute("data-insert");
 					if (insert !== null && insert !== undefined) {
-						this.insertText(insert);
+						this.replaceSelection(insert, true);
 						return;
 					}
 					var button = event.target && event.target.closest && event.target.closest("button[data-path]");
 					if (button) {
-						this.pick(button.getAttribute("data-path") || "");
+						this.replaceSelection(button.getAttribute("data-path") || "");
 					}
 					return;
 				}
 				if (["keyup", "mouseup", "select", "focusin"].indexOf(event.type) >= 0) {
-					if (event.target && event.target.matches && event.target.matches("[data-simple=expression]")) {
+					if (typed) {
 						this.render();
 					}
 				}
 			}
 
-			captureSimpleSelection() {
-				var input = this.shadowRoot && this.shadowRoot.querySelector("[data-simple=expression]");
+			captureSelection() {
+				var input = this.shadowRoot && this.shadowRoot.querySelector("textarea");
 				if (!input) {
-					return this._simpleSelection || { start: 0, end: 0 };
+					return this._selection || { start: 0, end: 0 };
 				}
-				this._simpleSelection = {
+				this._selection = {
 					start: input.selectionStart || 0,
 					end: input.selectionEnd == null ? input.selectionStart || 0 : input.selectionEnd
 				};
-				return this._simpleSelection;
-			}
-
-			syncSimpleExpression() {
-				var input = this.shadowRoot.querySelector("[data-simple=expression]");
-				var expression = input ? input.value : "";
-				this._value = expression.trim() === "" ? "" : expression;
-				this.captureSimpleSelection();
-				this.validate();
-				this.emit();
-			}
-
-			pick(path) {
-				if (this._mode === "simple") {
-					this.replaceSimpleSelection(path);
-					return;
-				}
-				this.insert(path);
-			}
-
-			insertText(text) {
-				if (this._mode === "simple") {
-					this.replaceSimpleSelection(text, true);
-					return;
-				}
-				this.insert(text);
+				return this._selection;
 			}
 
 			formatJson() {
@@ -333,7 +279,6 @@
 					return;
 				}
 				this._value = formatted;
-				this._mode = "custom";
 				this.render();
 				var textarea = this.shadowRoot.querySelector("textarea");
 				if (textarea) {
@@ -343,31 +288,27 @@
 			}
 
 			insertNullishFallback() {
-				if (this._mode !== "simple") {
-					this.insertText(" ?? ");
-					return;
-				}
-				var input = this.shadowRoot.querySelector("[data-simple=expression]");
+				var input = this.shadowRoot.querySelector("textarea");
 				var value = input ? input.value : this._value;
-				var selection = this.captureSimpleSelection();
+				var selection = this.captureSelection();
 				var segment = pathAtSelection(value, this._state.context, selection);
 				var start = segment ? segment.start : selection.start;
 				var end = segment ? segment.end : selection.end;
 				if (start === end) {
-					this.replaceSimpleSelection(" ?? ", true);
+					this.replaceSelection(" ?? ", true);
 					return;
 				}
 				var target = value.slice(start, end).trim();
 				if (!target) {
-					this.replaceSimpleSelection(" ?? ", true);
+					this.replaceSelection(" ?? ", true);
 					return;
 				}
 				var replacement = "(" + target + " ?? )";
 				this._value = value.slice(0, start) + replacement + value.slice(end);
 				var caret = start + replacement.length - 1;
-				this._simpleSelection = { start: caret, end: caret };
+				this._selection = { start: caret, end: caret };
 				this.render();
-				input = this.shadowRoot.querySelector("[data-simple=expression]");
+				input = this.shadowRoot.querySelector("textarea");
 				if (input) {
 					input.focus();
 					input.selectionStart = input.selectionEnd = caret;
@@ -375,36 +316,22 @@
 				this.emit();
 			}
 
-			replaceSimpleSelection(path, forceInsert) {
-				var input = this.shadowRoot.querySelector("[data-simple=expression]");
+			replaceSelection(path, forceInsert) {
+				var input = this.shadowRoot.querySelector("textarea");
 				var value = input ? input.value : this._value;
-				var selection = this.captureSimpleSelection();
+				var selection = this.captureSelection();
 				var segment = forceInsert ? null : pathAtSelection(value, this._state.context, selection);
 				var start = segment ? segment.start : selection.start;
 				var end = segment ? segment.end : selection.end;
 				this._value = value.slice(0, start) + path + value.slice(end);
 				var caret = start + String(path).length;
-				this._simpleSelection = { start: caret, end: caret };
+				this._selection = { start: caret, end: caret };
 				this.render();
-				input = this.shadowRoot.querySelector("[data-simple=expression]");
+				input = this.shadowRoot.querySelector("textarea");
 				if (input) {
 					input.focus();
 					input.selectionStart = input.selectionEnd = caret;
 				}
-				this.emit();
-			}
-
-			insert(text) {
-				var textarea = this.shadowRoot.querySelector("textarea");
-				if (!textarea) {
-					return;
-				}
-				var start = textarea.selectionStart || 0;
-				var end = textarea.selectionEnd || start;
-				this._value = textarea.value.slice(0, start) + text + textarea.value.slice(end);
-				this.render();
-				textarea.focus();
-				textarea.selectionStart = textarea.selectionEnd = start + String(text).length;
 				this.emit();
 			}
 
@@ -414,6 +341,7 @@
 					return;
 				}
 				var value = this.value.trim();
+				this.shadowRoot.querySelector("[data-action=format-json]").classList.toggle("hidden", formattedJsonExpression(value) === null);
 				if (!value) {
 					status.textContent = "";
 					status.classList.remove("error");
@@ -442,25 +370,10 @@
 				}
 				var matches = pathMatches(this._value, this._state.context);
 				var imported = pathSet(matches);
-				var active = pathAtSelection(this._value, this._state.context, this._simpleSelection);
-				var simple = this.shadowRoot.querySelector(".simple");
-				var custom = this.shadowRoot.querySelector(".custom");
+				var active = pathAtSelection(this._value, this._state.context, this._selection);
 				var textarea = this.shadowRoot.querySelector("textarea");
-				this.shadowRoot.querySelectorAll("[data-mode]").forEach(function (button) {
-					button.classList.toggle("active", button.getAttribute("data-mode") === this._mode);
-				}, this);
-				if (simple) {
-					simple.classList.toggle("hidden", this._mode !== "simple");
-				}
-				if (custom) {
-					custom.classList.toggle("hidden", this._mode === "simple");
-				}
 				if (textarea && textarea.value !== this.value) {
 					textarea.value = this.value;
-				}
-				var simpleInput = this.shadowRoot.querySelector("[data-simple=expression]");
-				if (simpleInput && simpleInput.value !== this.value) {
-					simpleInput.value = this.value;
 				}
 				var picker = this.shadowRoot.querySelector(".picker");
 				if (picker) {

@@ -3,11 +3,7 @@
 		:host { display: block; font: 12px system-ui, sans-serif; color: var(--flow-editor-text); }
 		.layout { display: grid; grid-template-columns: minmax(280px, 1fr) minmax(260px, 0.9fr); gap: 10px; min-height: 360px; }
 		input, textarea { box-sizing: border-box; width: 100%; border: 1px solid var(--flow-editor-border-strong); background: var(--flow-editor-input-bg); color: var(--flow-editor-text-strong); border-radius: 4px; padding: 6px; font: 12px ui-monospace, monospace; }
-		textarea { min-height: 180px; resize: vertical; }
-		.modebar { display: flex; gap: 6px; margin-bottom: 8px; }
-		.modebar button.active { background: var(--flow-editor-primary-active); border-color: var(--flow-editor-accent); color: var(--flow-editor-primary-text); }
-		.simple { display: grid; grid-template-columns: 1fr; gap: 6px; margin-bottom: 8px; }
-		.simple textarea { min-height: 110px; }
+		textarea { min-height: 72px; field-sizing: content; max-height: 300px; resize: vertical; }
 		.entry { display: grid; grid-template-columns: 1fr 1fr auto; gap: 6px; margin-bottom: 6px; }
 		.hidden { display: none !important; }
 		.picker { overflow: auto; max-height: 420px; border: 1px solid var(--flow-editor-border); border-radius: 4px; padding: 8px; background: var(--flow-editor-surface); }
@@ -19,24 +15,16 @@
 		.type { color: var(--flow-editor-info); }
 		.hint, .empty { color: var(--flow-editor-text-muted); margin: 6px 0 0; line-height: 1.35; }
 		@media (max-width: 640px) {
-			.layout, .simple { grid-template-columns: minmax(0, 1fr); min-height: 0; }
-			.modebar { flex-wrap: wrap; }
+			.layout { grid-template-columns: minmax(0, 1fr); min-height: 0; }
 			button { min-height: 40px; }
 			input, textarea { font-size: 16px; }
 		}
 	</style>
 	<div class="layout">
 		<div>
-			<div class="modebar">
-				<button data-mode="simple">Compose</button>
-				<button data-mode="custom">Raw</button>
-			</div>
-			<div class="simple" part="simple">
-				<textarea data-simple="template" placeholder="Write text and select values on the right"></textarea>
-			</div>
 			<div class="entries hidden" part="entries"></div>
 			<div part="error" role="alert"></div>
-			<textarea part="input" spellcheck="false"></textarea>
+			<textarea part="input" spellcheck="false" placeholder="Write text and select values below"></textarea>
 			<div class="hint">Each selected value is inserted as ${source} at the cursor; write \${ for a literal ${.</div>
 		</div>
 		<div class="picker" part="picker"></div>
@@ -123,7 +111,6 @@
 				super();
 				this._state = {};
 				this._value = "";
-				this._mode = "custom";
 				this._entries = null;
 			}
 
@@ -148,7 +135,6 @@
 				}
 				this._value = this._state.value == null ? "" : typeof this._state.value === "object"
 					? JSON.stringify(this._state.value) : String(this._state.value);
-				this._mode = "simple";
 				this._entries = null;
 				this._entryError = "";
 				this._focusedEntry = null;
@@ -181,9 +167,7 @@
 						this.syncEntries();
 						return;
 					}
-					if (event.target && event.target.matches("[data-simple]")) {
-						this.syncSimple();
-					} else if (event.target && event.target.matches('[part="input"]')) {
+					if (event.target && event.target.matches('[part="input"]')) {
 						this._value = event.target.value;
 						this.emit();
 					}
@@ -199,27 +183,11 @@
 						this._entries.splice(Number(event.target.getAttribute("data-remove-entry")), 1);
 						this._focusedEntry = null; this.syncEntries(); this.render(); return;
 					}
-					var mode = event.target && event.target.getAttribute && event.target.getAttribute("data-mode");
-					if (mode) {
-						this._mode = mode;
-						if (mode === "simple") {
-							this.syncSimple();
-						}
-						this.render();
-						return;
-					}
 					var button = event.target && event.target.closest && event.target.closest("button[data-path]");
 					if (button) {
 						this.pick(button.getAttribute("data-path") || "");
 					}
 				}
-			}
-
-			syncSimple() {
-				if (this._entries !== null && this._mode === "simple") { this.syncEntries(); return; }
-				var input = this.shadowRoot.querySelector("[data-simple=template]");
-				this._value = input ? input.value : "";
-				this.emit();
 			}
 
 			syncEntries() {
@@ -236,7 +204,7 @@
 			}
 
 			pick(path) {
-				if (this._mode === "simple" && this._entries !== null) {
+				if (this._entries !== null) {
 					var index = this._focusedEntry;
 					var input = index == null ? null : this.shadowRoot.querySelector('[data-entry-value="' + index + '"]');
 					if (!input) return;
@@ -244,21 +212,6 @@
 					input.value = input.value.slice(0, start) + text + input.value.slice(end);
 					this._entries[index].value = input.value; this.syncEntries();
 					input.focus(); input.selectionStart = input.selectionEnd = start + text.length;
-					return;
-				}
-				if (this._mode === "simple") {
-					var input = this.shadowRoot.querySelector("[data-simple=template]");
-					if (input) {
-						var text = "${" + path + "}";
-						var start = input.selectionStart == null ? input.value.length : input.selectionStart;
-						var end = input.selectionEnd == null ? start : input.selectionEnd;
-						input.value = input.value.slice(0, start) + text + input.value.slice(end);
-						this.syncSimple();
-						this.render();
-						input = this.shadowRoot.querySelector("[data-simple=template]");
-						input.focus();
-						input.selectionStart = input.selectionEnd = start + text.length;
-					}
 					return;
 				}
 				var textarea = this.shadowRoot.querySelector('[part="input"]');
@@ -283,31 +236,21 @@
 				if (!this.shadowRoot) {
 					return;
 				}
-				var simple = this.shadowRoot.querySelector(".simple");
 				var textarea = this.shadowRoot.querySelector('[part="input"]');
 				var entries = this.shadowRoot.querySelector('[part="entries"]');
-				var objectMode = this._entries !== null && this._mode === "simple";
-				this.shadowRoot.querySelector(".modebar").classList.toggle("hidden", this._entries !== null);
+				var objectMode = this._entries !== null;
 				entries.classList.toggle("hidden", !objectMode);
 				if (objectMode) entries.innerHTML = this._entries.map(function (entry, index) {
 					return '<div class="entry"><input aria-label="Name" data-entry-name="' + index + '" value="' + esc(entry.name)
 						+ '"><input aria-label="Value" data-entry-value="' + index + '" value="' + esc(entry.value)
 						+ '"><button data-remove-entry="' + index + '" aria-label="Remove entry">Remove</button></div>';
 				}).join("") + '<button data-add-entry>Add entry</button><p class="hint">Enter a name and value. Select a value field before choosing a source.</p>';
-				this.shadowRoot.querySelectorAll("[data-mode]").forEach(function (button) {
-					button.classList.toggle("active", button.getAttribute("data-mode") === this._mode);
-				}, this);
-				if (simple) {
-					simple.classList.toggle("hidden", this._mode !== "simple" || objectMode);
-				}
 				if (textarea) {
-					textarea.classList.toggle("hidden", this._mode === "simple");
+					textarea.classList.toggle("hidden", objectMode);
 					if (textarea.value !== this._value) {
 						textarea.value = this._value;
 					}
 				}
-				var template = this.shadowRoot.querySelector("[data-simple=template]");
-				if (template && template.value !== this._value) template.value = this._value;
 				var picker = this.shadowRoot.querySelector(".picker");
 				if (picker) {
 					picker.innerHTML = renderPicker(this._state.context, this._state.propertyDefinition);
