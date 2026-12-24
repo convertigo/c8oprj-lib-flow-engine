@@ -449,6 +449,22 @@
 		return info;
 	}
 
+	// A step may set more than its block declares (throw { ..., field: "amount", errors: [...] }): what its source writes
+	// is a property of this step as any other, seen and changed in the panel.
+	function withWrittenProperties(catalog, node) {
+		if (!catalog || !catalog.additionalProperties && catalog.dynamicProperties !== true) return catalog;
+		var declared = catalog.props || {};
+		var written = Object.keys(node.props || {}).filter(function (name) {
+			return name.indexOf("__") !== 0 && !Object.prototype.hasOwnProperty.call(declared, name);
+		});
+		if (!written.length) return catalog;
+		var props = Object.assign({}, declared);
+		written.forEach(function (name) {
+			props[name] = Object.assign({ kind: "template", type: "unknown" }, catalog.additionalProperties || {}, { label: name });
+		});
+		return Object.assign({}, catalog, { props: props });
+	}
+
 	function bindNodePropertyPaths(info, node, catalog) {
 		if (!node.props) return info;
 		var codec = env.sourceAttributeNameCodec();
@@ -4465,7 +4481,7 @@
 			var block = blocks && blocks[blockType];
 			var catalog;
 			if (block) {
-				catalog = catalogWithHistory(blockDescriptor(block), blocks, blockType);
+				catalog = withWrittenProperties(catalogWithHistory(blockDescriptor(block), blocks, blockType), node);
 				resolveBlockIcon(block, catalog);
 			} else {
 				var properties = Object.create(null);

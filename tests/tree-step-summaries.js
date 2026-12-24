@@ -92,4 +92,14 @@ same(entityOf("  local.a = app.store({ entity: input.entity })"), ["custom", und
 function targetOf(line) { return JSON.parse(steps([line])[0].info).targetPath; }
 same([targetOf('  local.a = app.store({ entity: "Order" })'), targetOf("  local.a = app.store({ entity: input.entity })"), targetOf("  local.a = 1")],
 	["entities.Order", undefined, undefined], "a step tells the entity it names, none when it is computed");
+// what a step writes beside the properties of its block is in the panel too, as any other property
+var thrown = steps(['  throw { code: "INVALID", message: "Too much", field: "amount", errors: [{ field: "amount", message: "Too much" }] }'])[0];
+var thrownInfo = JSON.parse(thrown.info);
+same(["field", "errors"].map(function (name) {
+	var definition = thrownInfo.propertyDefinitions[name] || {};
+	return [definition.label, definition.category, definition.definitionPath, thrownInfo.propertyOrder.indexOf(name) > thrownInfo.propertyOrder.indexOf("message")];
+}), [["field", "Base properties", "props.field", true], ["errors", "Base properties", "props.errors", true]], "the extra fields of a throw are properties of the step");
+same(thrownInfo.propertyTexts && thrownInfo.propertyTexts.errors, '[{ field: "amount", message: "Too much" }]', "an extra list reads as in the code");
+same(Object.keys(JSON.parse(steps(['  throw { code: "INVALID", message: "Too much" }'])[0].info).propertyDefinitions).indexOf("errors"), -1, "a throw without them has none");
+
 print("tree-step-summaries OK (" + checks + " checks)");
