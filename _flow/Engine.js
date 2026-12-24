@@ -6918,13 +6918,18 @@
 		}
 	}
 
+	// (one without a comment: kept in an entry, it would comment what follows)
+	function flowScriptComments(text) {
+		return text.split("\n").some(function (line) { return stripFlowScriptComment(line) !== line; });
+	}
+
 	// An object or a list typed as in the code, { id: local.row.key }, is the value the code gives; undefined for a text
 	// the code does not read as one, as { ...input.row }. Only an expression, a template or a value holds expressions.
 	function writtenValue(text, definition) {
 		text = String(text || "").trim();
 		var computed = /^(expression|template|value)$/.test(definition.kind);
 		if (!(computed ? /^(object|array|unknown|any)?$/ : /^(object|array)$/).test(computed ? definition.type || "" : definition.kind || definition.type || "") ||
-				!isFlowScriptObjectLiteral(text) && !isFlowScriptArrayLiteral(text)) return undefined;
+				!isFlowScriptObjectLiteral(text) && !isFlowScriptArrayLiteral(text) || flowScriptComments(text)) return undefined;
 		try { JSON.parse(text); return undefined; } catch (error) {}
 		function read(value) {
 			if (typeof value === "string") return computed || value.indexOf("${") < 0;
@@ -6948,11 +6953,14 @@
 			listPageDiagnostics: function (definition, blocks) {
 				return flowScriptValidationService().listPageDiagnostics(definition, blocks, listPageEnv());
 			},
+			// null for a value whose text would be read as another one: a text that holds ${ itself, or a comment
 			flowScriptValueText: function (value, step) {
+				if ((step ? /\\\$\{/ : /\$\{|\{\{/).test(JSON.stringify(value))) return null;
 				// (laid out for a narrow field: a line holds 60 characters)
 				var renderer = flowScriptRendererService();
-				return step ? renderer.renderFlowScriptTemplateValue(value, {}, flowScriptRendererEnv(), "", 60)
+				var text = step ? renderer.renderFlowScriptTemplateValue(value, {}, flowScriptRendererEnv(), "", 60)
 					: renderer.flowScriptCompound(value, "", renderer.sourceLiteral, false, 60);
+				return flowScriptComments(text) ? null : text;
 			},
 			debugSourceInfo: debugSourceInfo,
 			debugSourceTarget: function(info,path,node){return loadEngineModule("debug-source-identities.js").target(info.uri,info.revision,path,node,info.lines);},

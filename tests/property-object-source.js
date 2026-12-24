@@ -58,6 +58,21 @@ try {
 		});
 		var call = api("propertyValue", { propertyDefinition: definitions.values, text: "{ ...input.item, state: 1 }" });
 		assert(call.ok && call.value === "{ ...input.item, state: 1 }", "a text which is no plain object stays an expression: " + JSON.stringify(call));
+		var typedText = "{\n  item: input.item, // the item\n  state: 1\n}";
+		var commented = api("propertyValue", { propertyDefinition: definitions.values, text: typedText });
+		assert(commented.ok && commented.value === typedText, "a comment stays where it is typed: " + JSON.stringify(commented));
+		// a text that holds ${ itself, a comment kept in the source: shown as text, they would be read as something else
+		var kept = source.replace('state: "PENDING" },\n    tags', 'state: "costs ${price}" },\n    tags').replace('tags: [input.period, "PENDING"]', 'tags: ["${price}", "PENDING"]')
+			.replace("period: input.period,\n      state", "period: input.period /* the month */,\n      state");
+		(function visit(item) {
+			var itemInfo = item.type === "demo.save" ? typeof item.info === "string" ? JSON.parse(item.info) : item.info : {};
+			Object.keys(itemInfo.propertyTexts || {}).forEach(function (name) {
+				var back = api("propertyValue", { propertyDefinition: definitions[name], text: itemInfo.propertyTexts[name] });
+				assert(back.ok && JSON.stringify(back.value) === JSON.stringify(JSON.parse(item.definition).props[name]),
+					name + " is shown as code only when it is read back: " + itemInfo.propertyTexts[name] + " -> " + JSON.stringify(back.value));
+			});
+			(item.children || []).forEach(visit);
+		})({ children: api("describeTree", { target: "flow", name: "Save", flowSource: kept }).children });
 		["values", "query", "tags"].forEach(function (name) {
 			// what the host does with the text of the editor: its value, then the mutation of the property
 			var text = JSON.stringify(props[name], null, 2).replace("PENDING", "DONE");

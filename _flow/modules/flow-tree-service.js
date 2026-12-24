@@ -3505,7 +3505,7 @@
 	// it rather than to the Flow the component calls by itself
 	// The objects and lists of a node as its author writes them, by property: { id: local.row.key, state: "OPEN" }. The
 	// stored value of a step keeps its expressions in texts ("${local.row.key}"), which only the pickers read; a page
-	// keeps an expression in an envelope, which has its own text.
+	// keeps an expression in an envelope, which has its own text. A value that would not be read back is left as stored.
 	function propertyTexts(definitions, props) {
 		var texts = null;
 		function enveloped(value) {
@@ -3517,7 +3517,8 @@
 			if (!value || typeof value !== "object" || !Object.keys(value).length) return;
 			var step = /^(expression|template|value)$/.test(definition.kind);
 			if (!step && (!/^(object|array)$/.test(definition.kind || definition.type) || enveloped(value))) return;
-			(texts = texts || {})[key] = env.flowScriptValueText(value, step);
+			var text = env.flowScriptValueText(value, step);
+			if (text !== null) (texts = texts || {})[key] = text;
 		});
 		return texts;
 	}
