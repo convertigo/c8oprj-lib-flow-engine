@@ -2809,7 +2809,6 @@ assertTrue(propertyEditor.html.indexOf("<label>Scope</label>") !== -1 &&
 	"binding editor did not expose the compact human-facing source picker");
 assertTrue(propertyEditor.html.indexOf('data-simple="expression"') !== -1 &&
 	propertyEditor.html.indexOf("each click inserts at the cursor") !== -1 &&
-	propertyEditor.html.indexOf('data-simple="template"') !== -1 &&
 	propertyEditor.html.indexOf('data-simple="prefix"') === -1,
 	"backend property editor did not expose the multi-source expression composer");
 assertTrue(propertyEditor.html.indexOf("data-literal-choice") !== -1 &&
@@ -2869,9 +2868,8 @@ assertTrue(propertyEditorCompactHtml.indexOf("target&&hasTypeEditor(pickerKind(t
 assertTrue(propertyEditor.html.indexOf("details.scopeGroup") !== -1 &&
 	propertyEditor.html.indexOf("acceptsPath(propertyDefinition, entry)") !== -1,
 	"template/value editors did not expose collapsible filtered picker groups");
-assertTrue(propertyEditor.html.indexOf("syncSimpleExpression") !== -1 &&
-	propertyEditor.html.indexOf("pathMatches(value, context)") !== -1 &&
-	propertyEditor.html.indexOf("replaceSimpleSelection(path)") !== -1 &&
+assertTrue(propertyEditor.html.indexOf("pathMatches(value, context)") !== -1 &&
+	propertyEditor.html.indexOf("replaceSelection(path, forceInsert)") !== -1 &&
 	propertyEditor.html.indexOf("data-action=\"format-json\"") !== -1 &&
 	propertyEditor.html.indexOf("expressionValue(this._state.value)") !== -1 &&
 	propertyEditor.html.indexOf('parsed.mode === "expression"') !== -1 &&

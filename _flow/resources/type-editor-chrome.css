@@ -26,7 +26,7 @@ select {
 .picker,
 .panel,
 [part="tree"] {
-  max-height: min(420px, max(160px, 100vh - 170px));
+  max-height: min(420px, max(140px, 100vh - 180px));
 }
 
 /* The ways to edit a value side by side: only the one in use is colored. */
