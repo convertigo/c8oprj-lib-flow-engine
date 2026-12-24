@@ -405,10 +405,15 @@
 
 		// ---- the columns of a table, the fields of a component of the entity
 		var ENTITY = /^Entity(Table|Form|View)$/;
+		// the entity of another project can have the same name, without the new field: null when its project is computed
+		function ownedBy(name, project) {
+			var target = project ? literal(project) : "";
+			return !target ? name === request.entity && target === null ? null : name : target === request.project ? name : "";
+		}
 		function ownerOf(node, tag) {
-			for (var at = node.parent; at && at.open !== "attr"; at = at.parent) if (at.open === "{" && entryOf(at, "entity")) return literal(entryOf(at, "entity").value);
-			var own = attr(tag, "entity");
-			return own ? literal(valueOf(own)) : undefined;
+			for (var at = node.parent; at && at.open !== "attr"; at = at.parent) if (at.open === "{" && entryOf(at, "entity")) return ownedBy(literal(entryOf(at, "entity").value), entryOf(at, "targetProject") && entryOf(at, "targetProject").value);
+			var own = attr(tag, "entity"), project = attr(tag, "targetProject");
+			return own ? ownedBy(literal(valueOf(own)), project && valueOf(project)) : undefined;
 		}
 		// the list of columns or fields that holds an item
 		function listOf(item) {
@@ -459,6 +464,7 @@
 				if (match.closed) { add("column", node, [match.closed], null); return; }
 				name = way.slice(0, -1).concat([match.to]).join(".");
 			} else {
+				if (owner === null && node.v === like && list) add("column", object || node, ["The project of this entity is computed: add it by hand."], null);
 				if (owner !== request.entity || node.v !== like) return;
 				if (!list) { if (ENTITY.test(tag.name)) rule(node.s); return; }
 				if (request.given && tag.name === "EntityForm") return;

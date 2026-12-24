@@ -92,6 +92,12 @@ assert.deepEqual(brief(propose(table('{ path: "label" }, { path: "due" }'))), []
 // the components of the entity read it by themselves
 const own = (text) => propose(page([], [], [text]), { flows: {} });
 assert.deepEqual(lines(own('<EntityTable $$id="t" entity="Order" columns={[{ path: "label", label: "L" }]} />')), ['{ path: "due", label: "Due date" }']);
+// the entity of the same name of another project does not have the new field
+assert.deepEqual(brief(own('<EntityTable $$id="t" entity="Order" targetProject="Stock" columns={["label"]} />')), []);
+assert.deepEqual(lines(own('<EntityTable $$id="t" entity="Order" targetProject="App" columns={["label"]} />')).length, 1);
+const computed = own('<EntityTable $$id="t" entity="Order" targetProject={page.project} columns={["label"]} />');
+assert.deepEqual(lines(computed), []);
+assert.match(computed.changes[0].reason, /project of this entity is computed/);
 assert.deepEqual(lines(own('<EntityView $$id="t" entity="Client" sections={[{ fields: ["label"] }]} related={[{ entity: "Order", columns: ["label"] }]} />')), ['"due"']);
 assert.equal(own('<EntityForm $$id="t" entity="Order" />').whole.length, 1);
 // Windows line ends stay
