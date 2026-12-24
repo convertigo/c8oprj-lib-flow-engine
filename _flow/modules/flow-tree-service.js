@@ -372,12 +372,13 @@
 		Object.keys(definitions || {}).forEach(function (key) {
 			var definition = definitions[key];
 			if (!definition || !definition.choices || definition.readOnly === true || Array.isArray(definition["enum"])) return;
-			var mode = String(definition.editorMode || "text");
-			if (mode !== "text" && mode !== "choice") return;
 			var list = choiceValues(String(definition.choices));
 			if (!list) return;
 			var name = String(definition.definitionPath || "").replace(/^props\./, "") || key;
 			var current = values && Object.prototype.hasOwnProperty.call(values, name) ? values[name] : undefined;
+			// a template keeps its own editor while it holds an expression
+			var mode = String(definition.editorMode || "text");
+			if (mode !== "text" && mode !== "choice" && (definition.kind !== "template" || env.templateSyntax.hasExpression(current))) return;
 			var choices = [""].concat(list);
 			if (typeof current === "string" && choices.indexOf(current) < 0) choices.push(current);
 			if (out === definitions) out = Object.assign({}, definitions);
@@ -4274,12 +4275,37 @@
 	// properties ("{{left}} equals {{right}}"), or a list of templates of which the first
 	// one whose properties are all set is used; without a template the display is the
 	// block local name followed by the node identity. The icon already tells the family.
+	// A value made of one expression reads as this expression, as in the code: local.day, not ${local.day}.
 	function summaryPropertyText(value) {
 		if (value === undefined || value === null) return "";
 		if (typeof value === "object") {
-			try { return JSON.stringify(normalizeTree(value)); } catch (e) { return String(value); }
+			try {
+				return JSON.stringify(normalizeTree(value)).replace(/"(?:[^"\\]|\\.)*"/g, function (text) {
+					var inside = env.templateSyntax.exactExpression(JSON.parse(text));
+					return inside === null ? text : inside;
+				});
+			} catch (e) { return String(value); }
 		}
-		return String(value);
+		var expression = env.templateSyntax.exactExpression(value);
+		return expression === null ? String(value) : expression;
+	}
+
+	// {{values.$keys}}: the names of the fields an object gives, or the expression that gives it
+	var SUMMARY_KEYS_MAX = 4;
+	function summaryKeysText(value) {
+		if (!value || typeof value !== "object" || Array.isArray(value)) return summaryPropertyText(value);
+		var names = Object.keys(value);
+		return names.slice(0, SUMMARY_KEYS_MAX).join(", ") + (names.length > SUMMARY_KEYS_MAX ? ", ..." : "");
+	}
+
+	// Every step ends with the variable it sets, whatever its block declares; a long text is cut before it
+	var SUMMARY_MAX = 72, SUMMARY_MIN = 24;
+	function summaryWithOutput(text, node) {
+		var out = env.nodeOutputPath ? env.nodeOutputPath(node) : "";
+		if (typeof out !== "string" || !out) return summaryText(text);
+		var arrow = " -> " + out;
+		if (text.slice(-arrow.length) === arrow) text = text.slice(0, -arrow.length);
+		return summaryText(text, Math.max(SUMMARY_MIN, SUMMARY_MAX - arrow.length)) + arrow;
 	}
 
 	// {{out}} reads the output path of the node, which an assignment sets
@@ -4296,7 +4322,8 @@
 			var missing = false;
 			var rendered = String(templates[i] || "").replace(/\{\{\s*([A-Za-z0-9_.$]+)\s*\}\}/g, function (match, key) {
 				if (key === "$$id" || key === "id" && props.id === undefined) return String(id);
-				var value = props[key];
+				var keysOf = /^(.+)\.\$keys$/.exec(key);
+				var value = keysOf ? summaryKeysText(props[keysOf[1]]) : props[key];
 				if ((value === undefined || value === null || value === "") && key === "out" && env.nodeOutputPath) {
 					value = env.nodeOutputPath(node);
 				}
@@ -4307,7 +4334,7 @@
 				return summaryPropertyText(value);
 			}).replace(/\s+/g, " ").trim();
 			// a single template keeps the summary it renders; in a list, the first one whose properties are all set
-			if (rendered && (single || !missing)) return summaryText(rendered);
+			if (rendered && (single || !missing)) return summaryWithOutput(rendered, node);
 		}
 		var label = id;
 		try {
@@ -4322,7 +4349,7 @@
 		var localName = String(blockName || "").split(".").pop();
 		var text = summaryPropertyText(label);
 		// a display name that starts with the name of the block does not repeat it ("request", not "request request")
-		return summaryText(localName && (text === localName || text.indexOf(localName + " ") === 0) ? text : localName + " " + text);
+		return summaryWithOutput(localName && (text === localName || text.indexOf(localName + " ") === 0) ? text : localName + " " + text, node);
 	}
 
 	function addNodeSlots(parent, node, nodePath, catalog, blocks, analysisById, sourceInfo, sourceNodePath) {

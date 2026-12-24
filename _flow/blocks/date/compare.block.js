@@ -40,7 +40,7 @@ const _meta = {
     "frontend",
   ],
   "effects": [],
-  "summary": "compare date",
+  "summary": "compare dates {{left}} and {{right}}",
   "tags": [
     "date",
     "time",

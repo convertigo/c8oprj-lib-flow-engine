@@ -10,7 +10,7 @@ const _meta = {
     "login",
     "security",
   ],
-  "summary": "LDAP authenticate {login}",
+  "summary": "LDAP authenticate {{login}}",
   "description": "Signs a user in against an LDAP or Active Directory directory by search and bind: the entry of the login is found under the base with the service account (bind DN and password read from config), then its DN is bound with the password typed by the user. The login is escaped in the filter and an empty password is refused. Returns { ok: true, dn, attributes } or { ok: false, reason: loginRequired | passwordRequired | notFound | ambiguous | invalidCredentials, error }: branch on ok, then call session.authenticate with the id you keep. A directory that cannot be reached or a refused service account is a Flow error. Groups: read them with ldap.search ((member={dn}) or (uniqueMember={dn})), or from the memberOf attribute of Active Directory.",
   "uses": [
     "ldap",

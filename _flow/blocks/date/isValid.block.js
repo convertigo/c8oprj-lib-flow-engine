@@ -25,7 +25,7 @@ const _meta = {
     "frontend",
   ],
   "effects": [],
-  "summary": "isValid date",
+  "summary": "is {{value}} a valid date",
   "tags": [
     "date",
     "time",

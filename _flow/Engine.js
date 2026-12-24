@@ -6962,6 +6962,7 @@
 			compact: compact,
 			compactPlain: compactPlain,
 			summaryText: summaryText,
+			templateSyntax: templateSyntax(),
 			blockCatalog: blockCatalog,
 			blockDescriptor: blockDescriptor,
 			filterVisibleDescriptors: catalogService().filterVisibleDescriptors,

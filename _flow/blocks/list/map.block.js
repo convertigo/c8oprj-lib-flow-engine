@@ -11,7 +11,7 @@ const _meta = {
     "current",
   ],
   "description": "Builds a new array by evaluating one expression for each current item.",
-  "summary": "{{items}} -> {{select}}",
+  "summary": "map {{items}} to {{select}}",
   "outputs": {
     "out": {
       "type": "array",

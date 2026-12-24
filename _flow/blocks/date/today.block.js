@@ -32,7 +32,7 @@ const _meta = {
     "frontend",
   ],
   "effects": [],
-  "summary": "today date",
+  "summary": ["today in {{timeZone}}", "today"],
   "tags": [
     "date",
     "time",

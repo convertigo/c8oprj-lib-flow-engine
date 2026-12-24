@@ -161,7 +161,8 @@ var projectionEnv = Object.assign({}, env, {
 	File: java.io.File, engineDir: function () { return engineDir; }, resolveBlockIcon: function () {},
 	canonicalFlowDefinition: clone, expandFlowDefinition: function (blocks, definition) { return definition; },
 	blockName: function (node) { return node.type; }, blockDescriptor: function (block) { return block || {}; },
-	summaryText: String, typeDescriptor: function (value) { return value || {}; }
+	summaryText: String, typeDescriptor: function (value) { return value || {}; },
+	templateSyntax: eval(String(Packages.org.apache.commons.io.FileUtils.readFileToString(new java.io.File(engineDir, "modules/template-syntax.js"), "UTF-8")))
 });
 function projectedFixture(inline) {
 	var blocks = {

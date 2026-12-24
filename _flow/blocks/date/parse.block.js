@@ -26,7 +26,7 @@ const _meta = {
     "frontend",
   ],
   "effects": [],
-  "summary": "parse date",
+  "summary": "parse date {{value}}",
   "tags": [
     "date",
     "time",

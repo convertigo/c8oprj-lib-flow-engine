@@ -63,12 +63,12 @@ const _meta = {
     },
   },
   "runtime": "rhino",
+  "hooks": { "file": "add.hooks.js" },
   "targets": [
     "backend",
     "frontend",
   ],
   "effects": [],
-  "summary": "add date",
   "tags": [
     "date",
     "time",

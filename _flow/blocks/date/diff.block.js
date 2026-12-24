@@ -54,7 +54,7 @@ const _meta = {
     "frontend",
   ],
   "effects": [],
-  "summary": "diff date",
+  "summary": ["{{unit}} from {{from}} to {{to}}", "days from {{from}} to {{to}}", "difference of dates"],
   "tags": [
     "date",
     "time",
