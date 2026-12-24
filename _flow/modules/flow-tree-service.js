@@ -3444,7 +3444,7 @@
 		}
 		if (node.descriptorId) info.descriptorId = String(node.descriptorId);
 		if (called) info.calls = called;
-		var entity = frontendNamedEntity(definitions, node.props || {});
+		var entity = namedEntity(definitions, node.props || {});
 		if (entity) info.targetPath = "entities." + entity;
 		// the errors and warnings that name this node (tellFrontendNodeDiagnostics)
 		if (node.diagnostics && node.diagnostics.length) info.diagnostics = node.diagnostics;
@@ -3501,7 +3501,7 @@
 
 	// The entity a component names (choices: "entities"), of its project or of the one targetProject names: the tree goes to
 	// it rather than to the Flow the component calls by itself
-	function frontendNamedEntity(definitions, props) {
+	function namedEntity(definitions, props) {
 		var key = Object.keys(definitions || {}).filter(function (name) { return definitions[name] && definitions[name].choices === "entities"; })[0];
 		return key && /^[A-Za-z_]\w*$/.test(String(props[key] || "")) ? String(props[key]) : "";
 	}
@@ -4466,6 +4466,8 @@
 				if (nodeInformation.propertyDefinitions) nodeInformation.propertyDefinitions = withChoices(nodeInformation.propertyDefinitions, node.props);
 				if (sourceInfo && sourceInfo.debugSource && env.debugSourceTarget) nodeInformation.debugTarget = env.debugSourceTarget(sourceInfo.debugSource, sourceNodePath || nodePath, node);
 				delete nodeInformation.debugSource;
+				var entity = namedEntity(catalog && catalog.props, node.props || {});
+				if (entity) nodeInformation.targetPath = "entities." + entity;
 				if (node.id && nodeInformation.sourceWritable !== false) {
 					nodeInformation.renameValue = String(node.id);
 					nodeInformation.renameMutation = { op: "replace", path: (sourceNodePath || nodePath) + ".id",
