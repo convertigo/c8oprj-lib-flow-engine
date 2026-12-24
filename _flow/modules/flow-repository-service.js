@@ -68,7 +68,7 @@
 					(diagnostic.code === "UNKNOWN_BLOCK" || diagnostic.code === "BLOCK_DEPENDENCY_MISSING"));
 			});
 			if (errors.length) {
-				var error = new Error("The FlowScript is not valid" + (errors[0].message ? ": " + errors[0].message : "."));
+				var error = new Error("The FlowScript" + (name && name !== "Flow" ? " of " + name : "") + " is not valid" + (errors[0].message ? ": " + errors[0].message : "."));
 				error.code = "FLOWSCRIPT_CANONICAL_INVALID";
 				error.details = diagnostics;
 				error.hint = "Fix the .flow.js file or regenerate it from a valid Flow model.";

@@ -24,7 +24,8 @@ select {
 
 /* The list of the values stays under the field it completes, both in sight in a short panel. */
 .picker,
-.panel,
+[data-sources],
+[data-fields],
 [part="tree"] {
   max-height: min(420px, max(140px, 100vh - 180px));
 }
