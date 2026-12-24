@@ -9,6 +9,19 @@ button {
   line-height: 1.25;
 }
 
+/* A field reads as the text around it; only a block of code keeps the font of code. */
+button,
+input,
+select,
+textarea {
+  border-radius: var(--flow-editor-control-radius, 4px);
+}
+
+input,
+select {
+  font-family: inherit;
+}
+
 /* On the colored row of a choice in use, its type reads as its name. */
 .selected .type,
 .imported .type {

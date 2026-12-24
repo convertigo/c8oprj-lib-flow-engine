@@ -6,6 +6,7 @@
   --flow-editor-ui-font-size: 12px;
   --flow-editor-control-font-size: 14px;
   --flow-editor-control-min-height: 35px;
+  --flow-editor-control-radius: 4px;
   --flow-editor-bg: light-dark(#f6f8fa, #1f2327);
   --flow-editor-surface: light-dark(#ffffff, #171a1d);
   --flow-editor-input-bg: light-dark(#ffffff, #111417);
@@ -36,6 +37,9 @@
   --flow-editor-accent-border: light-dark(#0969da, #2786a8);
   --flow-editor-primary-bg: light-dark(#0969da, #12647e);
   --flow-editor-primary-active: light-dark(#0550ae, #0d9ac2);
+  --flow-editor-primary-text: white;
+  --flow-editor-imported-text: white;
+  --flow-editor-selection-text: white;
   --flow-editor-selection-bg: light-dark(#0550ae, #0d5268);
   --flow-editor-selection-bg-strong: light-dark(#0969da, #0b7592);
   --flow-editor-selection-border: light-dark(#54aeff, #48d8ff);
@@ -124,6 +128,11 @@ select {
     Consolas,
     monospace;
 }
+input,
+select {
+  border-radius: var(--flow-editor-control-radius);
+  font-family: inherit;
+}
 textarea {
   min-height: 120px;
   resize: vertical;
@@ -183,8 +192,8 @@ textarea {
 button {
   border: 1px solid var(--flow-editor-accent-border);
   background: var(--flow-editor-primary-bg);
-  color: white;
-  border-radius: 4px;
+  color: var(--flow-editor-primary-text);
+  border-radius: var(--flow-editor-control-radius);
   padding: 4px 8px;
   font-size: 12px;
   cursor: pointer;
@@ -279,7 +288,7 @@ details.scopeGroup > summary {
 .prop.active {
   background: var(--flow-editor-selection-bg);
   border-color: var(--flow-editor-accent);
-  color: white;
+  color: var(--flow-editor-selection-text);
 }
 .prop span:first-child {
   overflow: hidden;

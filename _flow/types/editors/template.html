@@ -5,7 +5,7 @@
 		input, textarea { box-sizing: border-box; width: 100%; border: 1px solid var(--flow-editor-border-strong); background: var(--flow-editor-input-bg); color: var(--flow-editor-text-strong); border-radius: 4px; padding: 6px; font: 12px ui-monospace, monospace; }
 		textarea { min-height: 180px; resize: vertical; }
 		.modebar { display: flex; gap: 6px; margin-bottom: 8px; }
-		.modebar button.active { background: var(--flow-editor-primary-active); border-color: var(--flow-editor-accent); color: white; }
+		.modebar button.active { background: var(--flow-editor-primary-active); border-color: var(--flow-editor-accent); color: var(--flow-editor-primary-text); }
 		.simple { display: grid; grid-template-columns: 1fr; gap: 6px; margin-bottom: 8px; }
 		.simple textarea { min-height: 110px; }
 		.entry { display: grid; grid-template-columns: 1fr 1fr auto; gap: 6px; margin-bottom: 6px; }
@@ -13,7 +13,7 @@
 		.picker { overflow: auto; max-height: 420px; border: 1px solid var(--flow-editor-border); border-radius: 4px; padding: 8px; background: var(--flow-editor-surface); }
 		details.scopeGroup { margin: 6px 0; }
 		details.scopeGroup > summary { cursor: pointer; font-weight: 700; padding: 4px 0; color: var(--flow-editor-text-strong); }
-		button { border: 1px solid var(--flow-editor-accent-border); background: var(--flow-editor-primary-bg); color: white; border-radius: 4px; padding: 4px 8px; font-size: 12px; cursor: pointer; }
+		button { border: 1px solid var(--flow-editor-accent-border); background: var(--flow-editor-primary-bg); color: var(--flow-editor-primary-text); border-radius: 4px; padding: 4px 8px; font-size: 12px; cursor: pointer; }
 		.path { display: block; width: 100%; text-align: left; margin: 0 0 4px; padding: 4px 6px; border-color: var(--flow-editor-control-border); background: var(--flow-editor-control-bg); color: var(--flow-editor-control-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 		.path:hover { border-color: var(--flow-editor-accent-border); color: var(--flow-editor-text-strong); }
 		.type { color: var(--flow-editor-info); }
