@@ -9373,6 +9373,50 @@
 		return { ok: true, entity: entity, field: field, places: [place].concat(out.sort(function (a, b) { return a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line; })) };
 	}
 
+	// What uses an object of the tree in the sources of its project, as the References view of the Studio lists it. Known for an
+	// entity and for a field; for any other object searched is false: nothing is said of what uses it. request: targetObject
+	// usages: the lines, sure or not, and the objects of the model (path); others: what only has the same name; requires: the objects of the model it names
+	function objectUsages(request) {
+		var target = request.targetObject || {}, parts = String(target.path || "").split("."), entity = parts[1], file = entityModelFile();
+		var field = target.kind === "entityField" && parts.length === 4 && parts[3], model = file && (field || target.kind === "entity" && parts.length === 2) ? parseYamlSource(sourceText(file), "{}") : {};
+		var entities = entitiesOfModel(model), own = entities[entity], fields = {}, out = { ok: true, searched: true, usages: [], others: [], requires: [] };
+		if (!own || field && !(own.fields || {})[field]) return { ok: true, searched: false };
+		function named(value) { return value === field || !!value && typeof value === "object" && Object.keys(value).some(function (key) { return named(value[key]); }); }
+		var inside = field ? ["identity", "display", "gateway", "traits"].filter(function (key) { return named(own[key]); }) : [];
+		if (inside.length) out.usages.push({ file: entityModelRelativePath(), path: "entities." + entity, text: entity + ": " + inside.join(", "), sure: true });
+		Object.keys(entities).forEach(function (other) {
+			var described = entities[other] && entities[other].fields || {};
+			fields[other] = Object.keys(described);
+			fields[other].forEach(function (key) {
+				var relation = described[key] && described[key].relation;
+				if (!relation) return;
+				if (other === entity && (!field || key === field) && entities[relation.entity]) out.requires.push({ path: "entities." + relation.entity, text: key });
+				if (relation.entity === entity && (!field || relation.labelField === field || relation.where && relation.where[field] !== undefined)) {
+					out.usages.push({ file: entityModelRelativePath(), path: "entities." + other + ".fields." + key, text: other + "." + key + ": relation", sure: true });
+				}
+			});
+		});
+		var reader = env.entityFieldUsages(), data = model.demo && model.demo.dataFile || "_flow/resources/entities/demo.json", demo = new File(projectDirFile(), data);
+		function read(path, text, isData) {
+			var asked = { text: text, path: path, project: String(projectDirFile().getName()), entity: entity, field: field, entities: fields, data: isData }, lines = {};
+			(field ? reader.analyze(asked) : reader.entity(asked)).forEach(function (usage) {
+				var other = usage.kind === "other", key = (other ? "other" : "") + (isData ? "data" : usage.line);
+				if (other && isData) return;
+				// a line once, and the demonstration data by its first record
+				if (!lines[key]) (other ? out.others : out.usages).push(lines[key] = { file: path, line: usage.line, text: usage.text, sure: false });
+				lines[key].sure = lines[key].sure || usage.kind === "change";
+			});
+		}
+		visitProjectSources(function (path, text) { if (!/\.json$/.test(path)) read(path, text, false); });
+		if (env.sources ? env.sources.isFile(demo) : demo.isFile()) read(data, sourceText(demo), true);
+		// the model, the Flows, then the pages
+		function rank(usage) { return usage.path ? 0 : /\.flow\.js$/.test(usage.file) ? 1 : /\.svelte$/.test(usage.file) ? 2 : 3; }
+		[out.usages, out.others].forEach(function (list) {
+			list.sort(function (a, b) { return rank(a) - rank(b) || (a.file < b.file ? -1 : a.file > b.file ? 1 : (a.line || 0) - (b.line || 0)); });
+		});
+		return out;
+	}
+
 	// The lines that would add a field to the Flows (entity-field-additions.js), then to the pages that use them
 	// (entity-field-page-additions.js), beside another field of its entity, told before anything is written. request: entity, field, like (else the field that goes through the most Flows)
 	function entityFieldAdditions(request) {
@@ -10315,6 +10359,7 @@
 			authoringTransferMutationFromTreeRequest: authoringTransferMutationFromTreeRequest,
 			stepSiblingMutation: stepSiblingMutation,
 			entityFieldPlaces: entityFieldPlaces,
+			objectUsages: objectUsages,
 			entityFieldAdditions: entityFieldAdditions,
 			authoringMoveFromTreeRequest: authoringMoveFromTreeRequest,
 			authoringInsertTargetFromTreeRequest: authoringInsertTargetFromTreeRequest,
@@ -10394,6 +10439,9 @@
 		},
 		entityFieldPlaces: function (request, env) {
 			return create(env).entityFieldPlaces(request);
+		},
+		objectUsages: function (request, env) {
+			return create(env).objectUsages(request);
 		},
 		stepSiblingMutation: function (request, blocks, from, up, env) {
 			return create(env).stepSiblingMutation(request, blocks, from, up);

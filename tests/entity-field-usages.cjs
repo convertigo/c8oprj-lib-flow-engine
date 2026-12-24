@@ -99,4 +99,14 @@ assert.deepEqual(read('sql: "SELECT due FROM task" # due\n# due\n', "due", "Task
 // a source that is not closed is read to its end
 read('<EntityTable entity="Task" columns={[{path:"due"', "due", "Task", page);
 read('local.a = { due: "x', "due");
+// the places that name an entity: a call, a component or a request; doubtful elsewhere; a longer text only tells its name
+{
+	const named = (text, file = "_flow/flows/a.flow.js", data = false) => usages.entity({ project: "App", text, path: file, entity: "Task", data }).map((usage) => usage.kind + " " + usage.line);
+	assert.deepEqual(named('// Task\nlocal.p = entity.list({ entity: "Task" })\nif (input.request.entity === "Task") {}\nconst Task = 1'), ["change 2", "change 3"]);
+	assert.deepEqual(named('entity.list({ entity: "Task", targetProject: "Other" })\nentity.list({ entity: "Task", targetProject: input.p })'), ["other 1", "unsure 2"]);
+	assert.deepEqual(named('const name = "Task"\nconst rules = { Task: 1, other: "x" }\nthrow { message: "Task not found" }\nuse({ kind: "Task" })'), ["unsure 1", "unsure 2", "other 3", "unsure 4"]);
+	assert.deepEqual(named('<Text text="Task" />\n<EntityTable entity="Task" />\n<EntityTable entity="Tasks" />', page), ["unsure 1", "change 2"]);
+	assert.deepEqual(named("rules:\n  - Task # Task\n", "_flow/engine.yaml"), ["other 2"]);
+	assert.deepEqual(named('{ "entities": { "Task": [{ "title": "Task" }] } }', "_flow/resources/entities/demo.json", true), ["change 1", "other 1"]);
+}
 console.log("ENTITY_FIELD_USAGES_OK");

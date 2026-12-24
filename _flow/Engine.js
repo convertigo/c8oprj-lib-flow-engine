@@ -14962,6 +14962,13 @@
 			});
 		},
 
+		// { targetObject }: what uses an object of the tree, as the References view of the Studio lists it
+		objectUsages: function (requestJson) {
+			return engineCall("objectUsages", requestJson, function (request) {
+				return flowTreeService().objectUsages(request, flowTreeServiceEnv());
+			});
+		},
+
 		writeCodeMirror: function (requestJson) {
 			return projectCall("writeCodeMirror", requestJson, function (request) {
 				return writeFlowCodeMirrorRequest(request, loadBlocks());

@@ -58,6 +58,24 @@ assertTrue(atLabel === "entity present _flow/data/model.yaml:9 true|response pre
 assertTrue(atOwner === "entity missing _flow/data/model.yaml:8 true|response missing _flow/flows/equipment_list.flow.js:6 true", "the places a field would go to: " + atOwner);
 assertTrue(fieldPlaces({ entity: "Nope", field: "label" }).error.code === "ENTITY_NOT_FOUND" && fieldPlaces({ entity: "User", field: "a b" }).error.code === "INVALID_ENTITY_FIELD",
 	"an unknown entity or a wrong name is refused");
+// what uses an entity or a field, as the References view lists it; of any other object nothing is said
+function usagesOf(kind, path) { return JSON.parse(String(engine.objectUsages(JSON.stringify({ targetObject: { kind: kind, path: path } })))); }
+function lines(out) { return (out.usages || []).map(function (one) { return one.file.replace(/^.*\//, "") + ":" + (one.line || one.path) + " " + one.sure; }).join("|") || JSON.stringify(out); }
+assertTrue(lines(usagesOf("entity", "entities.Equipment")) === "equipment_list.flow.js:4 true", "the lines that name an entity: " + lines(usagesOf("entity", "entities.Equipment")));
+assertTrue(lines(usagesOf("entityField", "entities.Equipment.fields.label")) === "equipment_list.flow.js:6 true", "the lines that use a field: " + lines(usagesOf("entityField", "entities.Equipment.fields.label")));
+assertTrue(usagesOf("entityField", "entities.Equipment.fields.serial").searched === true && usagesOf("entityField", "entities.Equipment.fields.serial").usages.length === 0, "a field nothing uses");
+files.writeStringToFile(new java.io.File(__flowProjectDir, "_flow/flows/other.flow.js"), 'function other() {\n  return { serial: { serial: 1 } }\n}\n', "UTF-8");
+assertTrue(usagesOf("entityField", "entities.Equipment.fields.serial").usages.length === 0 && usagesOf("entityField", "entities.Equipment.fields.serial").others.length === 1, "the same name of something else, told once a line");
+files.deleteQuietly(new java.io.File(__flowProjectDir, "_flow/flows/other.flow.js"));
+assertTrue(usagesOf("node", "nodes[0]").searched === false && usagesOf("entity", "entities.Nope").searched === false, "an object whose usages are not searched is told so");
+var modelBefore = modelText();
+files.writeStringToFile(new java.io.File(__flowProjectDir, "_flow/data/model.yaml"), ["version: 2", "entities:", "  Site:", "    fields: { name: string }",
+	"  Equipment:", "    display: { title: label }", "    fields:", "      label: string", "      site: { type: string, relation: { entity: Site, labelField: name } }", ""].join("\n"), "UTF-8");
+assertTrue(lines(usagesOf("entity", "entities.Site")) === "model.yaml:entities.Equipment.fields.site true" && lines(usagesOf("entityField", "entities.Site.fields.name")) === "model.yaml:entities.Equipment.fields.site true",
+	"a relation uses its entity and the field it shows: " + lines(usagesOf("entity", "entities.Site")));
+assertTrue(usagesOf("entityField", "entities.Equipment.fields.site").requires[0].path === "entities.Site" && lines(usagesOf("entityField", "entities.Equipment.fields.label")).indexOf("model.yaml:entities.Equipment true|") === 0,
+	"a relation requires its entity, and the display of an entity uses its field: " + lines(usagesOf("entityField", "entities.Equipment.fields.label")));
+files.writeStringToFile(new java.io.File(__flowProjectDir, "_flow/data/model.yaml"), modelBefore, "UTF-8");
 files.deleteQuietly(new java.io.File(__flowProjectDir, "_flow/flows/equipment_list.flow.js"));
 function mutate(mutation, more) {
 	var request = { target: "engine", engineSource: "version: 1\n", projectionPaths: ["entities"], mutation: mutation };

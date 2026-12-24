@@ -318,6 +318,56 @@
 			entries: entries, entryOf: entryOf, chainEnd: chainEnd, chainOf: chainOf, textOf: textOf, literal: literal };
 	}
 
+	function usageAt(text, path, node, kind) {
+		var start = text.lastIndexOf("\n", node.s) + 1, stop = text.indexOf("\n", node.s), line = text.substring(start, stop < 0 ? text.length : stop);
+		// a long line is shown around the name
+		var at = node.s - start, shown = line.length > 160 ? (at > 60 ? "…" : "") + line.substring(Math.max(0, at - 60), at + 100).trim() + "…" : line.trim();
+		return { file: path, line: text.substring(0, start).split("\n").length, text: shown, kind: kind };
+	}
+	// a configuration in YAML says nothing of the entity of a name: told line by line
+	function yamlUsages(text, path, word) {
+		var found = [];
+		text.split("\n").forEach(function (line, index) {
+			var code = line.replace(/(^|\s)#.*$/, "");
+			if (word.test(code)) found.push({ file: path, line: index + 1, text: code.trim().substring(0, 160), kind: "other" });
+		});
+		return found;
+	}
+
+	// The places of a source that name an entity, of the same kinds: "change" for the entity of a call, of a component or of
+	// a request, "unsure" for the same text elsewhere, "other" inside a longer text. request: text, path, project, entity, data
+	function entity(request) {
+		var text = String(request.text), path = String(request.path), name = request.entity, found = [];
+		var word = new RegExp("(^|[^A-Za-z0-9_$])" + name.replace(/\$/g, "\\$") + "(?![A-Za-z0-9_$])");
+		if (!word.test(text)) return found;
+		var source = open(request);
+		if (!source.root) return yamlUsages(text, path, word);
+		function kindOf(node) {
+			if (node.v !== name) return word.test(node.v) ? "other" : "";
+			var parent = node.parent, kids = parent.kids, key = parent.open === "{" && entries(parent).filter(function (entry) { return entry.key === node; })[0];
+			if (request.data) return key && parent.parent && parent.parent.open === "{" && entryOf(parent.parent, "entities") ? "change" : "other";
+			// a rule by entity: { TrackedItem: … }
+			if (key) return key.short ? "" : "unsure";
+			if (node.t === "id") return "";
+			var named = parent.open === "attr" ? parent.name : (entries(parent).filter(function (entry) { return literal(entry.value) !== null && entry.value[0] === node; })[0] || {}).name;
+			if (parent.open === "attr" || parent.open === "{" && named) {
+				if (named !== "entity") return "unsure";
+				var project = parent.open === "attr" ? parent.el.attrs.filter(function (item) { return item.name === "targetProject"; })[0] : entryOf(parent, "targetProject");
+				var target = project && literal(project.value || project.kids);
+				return !project || target === "" || target && target === request.project ? "change" : target === null ? "unsure" : "other";
+			}
+			// input.request.entity === "TrackedItem"
+			var before = kids[node.index - 1], chain = before && /^[=!]==?$/.test(before.v) ? chainEnd(kids, node.index - 2).parts : [];
+			return chain[chain.length - 1] === "entity" ? "change" : "unsure";
+		}
+		source.nodes.forEach(function (node) {
+			if (!(node.t === "id" && node.v === name || node.t === "str" || node.t === "text" && node.parent.open === "`")) return;
+			var kind = kindOf(node);
+			if (kind) found.push(usageAt(text, path, node, kind));
+		});
+		return found;
+	}
+
 	// request: text, path, project (its name), field, entity, name (the new name), entities: { <entity>: [its fields] }, data: it holds the demonstration data
 	function analyze(request) {
 		var text = String(request.text), path = String(request.path), field = request.field, entity = request.entity;
@@ -485,10 +535,7 @@
 
 		function tell(node, kind, prefix) {
 			if (!kind) return;
-			var start = text.lastIndexOf("\n", node.s) + 1, stop = text.indexOf("\n", node.s), line = text.substring(start, stop < 0 ? text.length : stop);
-			// a long line is shown around the name
-			var at = node.s - start, shown = line.length > 160 ? (at > 60 ? "…" : "") + line.substring(Math.max(0, at - 60), at + 100).trim() + "…" : line.trim();
-			var usage = { file: path, line: text.substring(0, start).split("\n").length, text: shown, kind: kind };
+			var usage = usageAt(text, path, node, kind);
 			if (kind === "change") {
 				usage.start = node.s; usage.end = node.e;
 				usage.value = node.t === "str" ? text.charAt(node.s) + request.name + text.charAt(node.s) : short(node) ? request.name + ": " + field : (prefix || "") + request.name;
@@ -498,12 +545,7 @@
 		function short(node) { return node.parent.open === "{" && entries(node.parent).some(function (entry) { return entry.short && entry.key === node; }); }
 
 		if (!root) {
-			// a configuration in YAML says nothing of the entity of a name: told line by line
-			text.split("\n").forEach(function (line, index) {
-				var code = line.replace(/(^|\s)#.*$/, "");
-				if (word.test(code)) found.push({ file: path, line: index + 1, text: code.trim().substring(0, 160), kind: "other" });
-			});
-			return found;
+			return yamlUsages(text, path, word);
 		}
 		nodes.forEach(function (node) {
 			var before = node.parent && node.parent.kids && node.parent.kids[node.index - 1];
@@ -532,5 +574,5 @@
 		return text;
 	}
 
-	return { analyze: analyze, open: open, rename: rename };
+	return { analyze: analyze, entity: entity, open: open, rename: rename };
 }());
