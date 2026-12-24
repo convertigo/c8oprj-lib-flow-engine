@@ -130,6 +130,8 @@ try {
   }
   assert.equal(JSON.stringify(document), before, 'Full dispatch must also preserve the cached document');
   console.log('frontend-move-gate OK (provider AST + Engine gate + canonical writer + provider reparse)');
+  // the input an added call parameter is: not a parameter here
+  real.frontendAddedCallParameter = (_request, _document, mutation) => mutation;
   const insert = (value, target = right.sourceMutationPath, options = {}) => real.applyOneFlowSvelteSourceMutation({}, source,
     {op: 'append', path: target, value, ...options}, sourceFile, file);
   const textTemplate = {tag: 'Text', id: 'added', props: {text: 'Added'}};

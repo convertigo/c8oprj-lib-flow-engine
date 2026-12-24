@@ -8891,6 +8891,43 @@
 		return out;
 	}
 
+	// The inputs the requestable of a call of the page declares, null when it is none or cannot be read here, and the
+	// names the call sends already.
+	function frontendCallInputs(request, document, callPath) {
+		var call = null, sent = [];
+		(function visit(node) {
+			var path = String(node && node.sourceMutationPath || "");
+			if (path === callPath) call = node;
+			if (path.indexOf(callPath + ".slots.variables.children[") === 0 && node.props && node.props.name !== undefined) sent.push(String(node.props.name));
+			(node && node.children || []).forEach(visit);
+		})(document && document.tree || {});
+		var requestable = call && String(call.sourceKind || "") === "callSequence" && call.props ? String(call.props.requestable || "").trim() : "";
+		var contract = requestable ? requestableInputContract(requestable, request) : null;
+		return { inputs: contract && (contract.inputs || contract.schema && contract.schema.properties) || null, sent: sent };
+	}
+
+	// A parameter the palette adds to a call is the first input its requestable declares and the call does not send
+	// yet, with its type: the palette names it "variable", which nothing receives.
+	function frontendAddedCallParameter(request, document, mutation) {
+		var match = /^(.*)\.slots\.variables\.children$/.exec(String(mutation.path || ""));
+		var value = mutation.value;
+		if (!match || !value || value.tag !== "Variable" || value.name !== "variable") {
+			return mutation;
+		}
+		try {
+			var call = frontendCallInputs(request, document, match[1]);
+			var name = Object.keys(call.inputs || {}).filter(function (input) { return call.sent.indexOf(input) < 0; })[0];
+			if (!name) {
+				return mutation;
+			}
+			var type = call.inputs[name] && call.inputs[name].type;
+			return Object.assign({}, mutation, { value: Object.assign({}, value, { name: name },
+				["string", "number", "integer", "boolean", "object", "array"].indexOf(type) >= 0 ? { type: type } : {}) });
+		} catch (unavailable) {
+			return mutation;
+		}
+	}
+
 	// A parameter of a call named after an input its requestable declares takes the type of that input: choosing the
 	// name among the proposals also writes its type (type="number"), and the provider then stores the value typed
 	// for it as a number or a boolean. The second mutation to apply after the name was written, or null: another
@@ -8906,19 +8943,15 @@
 				source: source, sourceFile: String(sourceFile.getAbsolutePath()),
 				sourcePath: String(sourceFile.getAbsolutePath()), sourceTree: true, includeBindings: false
 			}));
-			var call = null, variable = null;
+			var variable = null;
 			(function visit(node) {
-				var path = String(node && node.sourceMutationPath || "");
-				if (path === match[2]) call = node;
-				if (path === match[1]) variable = node;
+				if (String(node && node.sourceMutationPath || "") === match[1]) variable = node;
 				(node && node.children || []).forEach(visit);
 			})(document && document.tree || {});
-			var requestable = call && String(call.sourceKind || "") === "callSequence" && call.props ? String(call.props.requestable || "").trim() : "";
-			if (!requestable || !variable) {
+			var inputs = frontendCallInputs(request, document, match[2]).inputs;
+			if (!inputs || !variable) {
 				return null;
 			}
-			var contract = requestableInputContract(requestable, request);
-			var inputs = contract && (contract.inputs || contract.schema && contract.schema.properties);
 			var input = inputs && Object.prototype.hasOwnProperty.call(inputs, mutation.value) ? inputs[mutation.value] : null;
 			var type = input && typeof input.type === "string" ? input.type : "";
 			return ["string", "number", "integer", "boolean", "object", "array"].indexOf(type) >= 0 &&
@@ -8952,6 +8985,7 @@
 				insertionTarget = flowTreeService().authoringInsertTargetFromTreeRequest(contractRequest,
 					document && document.tree, flowTreeServiceEnv());
 				mutation = Object.assign({}, mutation, { path: insertionTarget.path, index: insertionTarget.index });
+				if (op !== "paste") mutation = frontendAddedCallParameter(request, document, mutation);
 			} else if (wrapping || replacing) {
 				contractRequest.paths = wrapping ? mutation.paths || [mutation.from || mutation.source || mutation.path] : [mutation.path];
 				insertionTarget = flowTreeService().authoringReplaceSelectionTargetFromTreeRequest(contractRequest,

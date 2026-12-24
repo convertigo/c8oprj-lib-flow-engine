@@ -290,6 +290,26 @@ try {
 	assertTrue(/name="limit"/.test(variableTag("legacyTypo")) && /type="integer"/.test(variableTag("legacyTypo")),
 		"the variable of a sequence did not take its type: " + variableTag("legacyTypo"));
 
+	// A parameter the palette adds is an input the call does not send yet, with its type; once all are sent, it keeps
+	// the name of the palette.
+	function add(callId) {
+		var current = tree();
+		var answer = JSON.parse(engine.applySourceMutation(JSON.stringify({
+			sourceFile: String(model.getCanonicalPath()), source: String(FileUtils.readFileToString(model, "UTF-8")),
+			engineSource: engineSource, projectDir: String(root.getAbsolutePath()), authoringRootPath: pageRoot(current).path,
+			mutation: { op: "append", path: nodeInfo(findNode(current, callId)).sourceMutationPath + ".slots.variables.children",
+				value: { id: "variable", kind: "variable", tag: "Variable", name: "variable", type: "string", value: "" } }
+		})));
+		assertTrue(answer.ok === true, "the parameter was not added: " + JSON.stringify(answer).substring(0, 600));
+		FileUtils.writeStringToFile(model, answer.source, "UTF-8");
+		var added = answer.results[0].mutation.value;
+		return added.name + ":" + added.type;
+	}
+	assertTrue(add("listCrlf") === "minTotal:number" && add("listCrlf") === "limit:integer" && add("listCrlf") === "vip:boolean" &&
+		add("listCrlf") === "customer:string" && add("listCrlf") === "variable:string", "an added parameter is not an input the call lacks");
+	assertTrue(add("ping") === "variable:string", "a Flow without input gave a name to an added parameter");
+	assertTrue(/name="minTotal"\s+type="number"/.test(String(FileUtils.readFileToString(model, "UTF-8"))), "the added parameter is not in the page");
+
 	// A sequence keeps its rule: its variables are proposed, another name is an error with its correction.
 	var legacy = definitions(described, "legacyText").name;
 	assertTrue(JSON.stringify(legacy["enum"]) === JSON.stringify(["text", "limit"]) && legacy.enumLabels.limit === "integer" && legacy.freeText === true,
