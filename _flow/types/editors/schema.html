@@ -44,7 +44,7 @@
         this._schema = null;
         this._error = 'This existing type cannot be read. It has not been changed.';
       }
-      this.render(); this.emit();
+      this.render();
     }
     get value() { return this._unparsed !== undefined ? this._unparsed : JSON.stringify(this._schema); }
     get validationError() {
@@ -53,9 +53,14 @@
       return check.valid ? '' : check.errors.map(error => error.path + ': ' + error.message).join('\n');
     }
     get valid() { return !this.validationError; }
-    emit() {
+    showError() {
       const alert = this.shadowRoot && this.shadowRoot.querySelector('[role=alert]');
       if (alert) alert.textContent = this.validationError;
+    }
+    // an action of the author
+    changed() { this.render(); this.emit(); }
+    emit() {
+      this.showError();
       this.dispatchEvent(new CustomEvent('flow-value', {bubbles:true, detail:{value:this.value, valid:this.valid, error:this.validationError}}));
     }
     render() {
@@ -74,12 +79,12 @@
       sourcePicker.disabled = !choices.length;
       sourcePicker.onchange = () => {
         if (sourcePicker.value === '') return;
-        this._schema=clone(choices[Number(sourcePicker.value)].schema); this._error=''; this._unparsed=undefined; this.render();
+        this._schema=clone(choices[Number(sourcePicker.value)].schema); this._error=''; this._unparsed=undefined; this.changed();
       };
       if (this._schema && typeof this._schema === 'object' && !Array.isArray(this._schema)) {
         this.renderType(container, this._schema, 'Type', next => { this._schema = next; }, '', 0);
       }
-      this.emit();
+      this.showError();
     }
     element(tag, text) {
       const element = document.createElement(tag);
@@ -105,7 +110,7 @@
         const next = initial(select.value);
         // Changing the type is explicit; preserve annotations, not stale constraints.
         ['title','description','default','example','examples','nullable'].forEach(key => { if (own(schema, key)) next[key] = clone(schema[key]); });
-        replace(next); this._error = ''; this.render();
+        replace(next); this._error = ''; this.changed();
       });
       title.append(select); row.append(title);
       this.checkbox(row, 'Allow null', schema.nullable === true, value => { if (value) schema.nullable = true; else delete schema.nullable; });
@@ -132,7 +137,7 @@
             schema.properties = renamed;
             if (schema.required) schema.required = schema.required.map(old => old === key ? next : old);
           }
-          this._error=''; this.render();
+          this._error=''; this.changed();
         });
         fieldRow.append(name);
         this.checkbox(fieldRow, 'Required', (schema.required || []).includes(key), checked => {
@@ -141,7 +146,7 @@
           if (required.length) schema.required=required; else delete schema.required;
         });
         const remove = this.element('button', 'Remove field'); remove.type='button'; remove.dataset.removeField=path+'/'+key;
-        remove.addEventListener('click', () => { delete schema.properties[key]; if (schema.required) schema.required=schema.required.filter(value => value !== key); this._error=''; this.render(); });
+        remove.addEventListener('click', () => { delete schema.properties[key]; if (schema.required) schema.required=schema.required.filter(value => value !== key); this._error=''; this.changed(); });
         fieldRow.append(remove); field.append(fieldRow);
         this.renderType(field, schema.properties[key], 'Field type', value => { Object.defineProperty(schema.properties, key, {value, enumerable:true, writable:true, configurable:true}); }, path + '/' + key, depth + 1);
         children.append(field);
@@ -150,7 +155,7 @@
       add.addEventListener('click', () => {
         schema.properties = schema.properties || {};
         let name='field', count=2; while (own(schema.properties, name)) name='field'+count++;
-        schema.properties[name]=initial('string'); this._error=''; this.render();
+        schema.properties[name]=initial('string'); this._error=''; this.changed();
         const input = Array.from(this.shadowRoot.querySelectorAll('[data-field-path]')).find(el => el.dataset.fieldPath === path + '/' + name);
         if (input) { input.focus(); input.select(); }
       });

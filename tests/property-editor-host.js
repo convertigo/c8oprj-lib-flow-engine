@@ -44,9 +44,9 @@ for (const definition of [
 	assert.doesNotMatch(h.app.innerHTML, /data-apply|data-reset|<h1|Scope picker/,
 		"embedded custom editors must not duplicate host actions or chrome");
 	assert.equal(h.editor.state.value, "Initial");
-	assert.deepEqual(h.messages.at(-1), { type: "value", value: "Initial", valid: true, error: "" });
+	assert.equal(h.messages.length, 0, "opening an editor tells nothing");
 	h.listeners["flow-value"]({ detail: { value: "Draft" } });
-	assert.equal(h.messages.at(-1).value, "Draft");
+	assert.deepEqual(h.messages.at(-1), { type: "value", value: "Draft", valid: true, error: "" });
 	h.listeners["flow-value"]({ detail: { value: "Invalid", valid: false, error: "Invalid value" } });
 	assert.deepEqual(h.messages.at(-1), { type: "value", value: "Invalid", valid: false, error: "Invalid value" });
 	h.window.flowSetContext({ tokens: [] });

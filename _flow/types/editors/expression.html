@@ -235,7 +235,6 @@
 				this._mode = canUseSimpleExpression(this._value) ? "simple" : "custom";
 				this._simpleSelection = { start: this._value.length, end: this._value.length };
 				this.render();
-				this.emit();
 			}
 
 			get value() {

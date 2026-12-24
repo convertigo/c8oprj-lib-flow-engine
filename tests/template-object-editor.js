@@ -25,7 +25,6 @@ for (const value of ['${input.query}', '{{ input.query }}', '{"nested":{"key":1}
   editor.setState({ propertyDefinition: { type: 'object' }, value });
   assert.equal(editor._entries, null);
   assert.equal(editor.value, value, 'unsupported structured values must be preserved');
-  assert.equal(editor.lastEvent.detail.valid, true);
 }
 editor.setState({ propertyDefinition: { type: 'string' }, value: 'hello' });
 assert.equal(editor._entries, null);

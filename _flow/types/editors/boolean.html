@@ -35,7 +35,6 @@
 			setState(state) {
 				this._value = this.normalize(state && state.value);
 				this.render();
-				this.emit();
 			}
 
 			get value() {

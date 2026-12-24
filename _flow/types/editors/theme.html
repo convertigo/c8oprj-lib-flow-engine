@@ -101,7 +101,6 @@
 				var normalized = groups(incoming);
 				this._design = Object.assign({ version: 1, key: "theme", name: "Theme", default: false }, incoming, normalized);
 				this.render();
-				this.emit();
 			}
 
 			get value() { return JSON.stringify(this._design); }

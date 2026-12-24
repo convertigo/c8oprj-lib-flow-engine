@@ -38,7 +38,7 @@
 		customElements.define("flow-project-config-editor", class extends HTMLElement {
 			constructor() { super(); this._services = []; this._state = {}; }
 			connectedCallback() { if (!this.shadowRoot) { this.attachShadow({ mode: "open" }).append(document.getElementById("flow-project-config-editor-template").content.cloneNode(true)); this.shadowRoot.addEventListener("input", this); this.shadowRoot.addEventListener("change", this); this.shadowRoot.addEventListener("click", this); } this.render(); }
-			setState(state) { this._state = state || {}; this._services = rows(parse(this._state.value)); this.render(); this.emit(); }
+			setState(state) { this._state = state || {}; this._services = rows(parse(this._state.value)); this.render(); }
 			get value() { return JSON.stringify(this.normalized()); }
 			nextName(prefix, used) { for (var n = 1; ; n++) { var candidate = n === 1 ? prefix : prefix + n; if (!used[candidate]) return candidate; } }
 			handleEvent(event) {

@@ -2864,7 +2864,7 @@ assertTrue(propertyEditor.html.indexOf("data-picker-property-button") !== -1 &&
 	propertyEditor.html.indexOf("data-cancel-picked") !== -1,
 	"propertyEditor did not expose picker target property apply actions");
 assertTrue(propertyEditorCompactHtml.indexOf("target&&hasTypeEditor(pickerKind(target),target.def)") !== -1 &&
-	propertyEditor.html.indexOf("pickerUpdatingEditor") !== -1,
+	propertyEditor.html.indexOf("updatingEditor") !== -1,
 	"propertyEditor did not route picker properties through standalone type editors");
 assertTrue(propertyEditor.html.indexOf("details.scopeGroup") !== -1 &&
 	propertyEditor.html.indexOf("acceptsPath(propertyDefinition, entry)") !== -1,

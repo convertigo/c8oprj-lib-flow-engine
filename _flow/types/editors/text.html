@@ -32,7 +32,6 @@
 			setState(state) {
 				this._value = state && state.value != null ? String(state.value) : "";
 				this.render();
-				this.emit();
 			}
 
 			get value() {

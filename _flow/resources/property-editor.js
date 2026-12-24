@@ -8,7 +8,7 @@
     pickerOriginal = "",
     pickerLastTarget = "",
 	pickerValid = true,
-    pickerUpdatingEditor = false;
+    updatingEditor = false;
   function applyTheme(value) {
     var theme = value === "light" || value === "dark" ? value : "";
     if (theme) {
@@ -184,21 +184,29 @@
     var expr = input ? input.value.trim() : "";
     return expr ? "${" + expr + "}" : "";
   }
-  function setDraft(v, valid, error, initializing) {
+  // What the person writes goes to the host; opening an editor sends nothing.
+  function setDraft(v, valid, error) {
     draft = v == null ? "" : String(v);
     var current = state && state.value != null ? (typeof state.value === "string" ? state.value : JSON.stringify(state.value)) : "";
-    // A reader's native value is not an encoded write. On unchanged initialization,
-    // retain the editor's validation; apply the transport codec only to authored writes.
-    var unchangedInitial = initializing === true && draft === current;
-    // An unset value that stays unset is not a write to decode either.
-    var conversionError = unchangedInitial || draft === "" && current === "" ? "" : propertyValueError(draft, state && state.propertyDefinition);
+    // An unset value that stays unset is not a write to decode.
+    var conversionError = draft === "" && current === "" ? "" : propertyValueError(draft, state && state.propertyDefinition);
     if (conversionError) { valid = false; error = conversionError; }
-    send({ type: "value", value: draft, valid: valid !== false, error: error || "" });
+    send({ type: "value", value: sameContent(draft, current) ? current : draft, valid: valid !== false, error: error || "" });
+  }
+  // The value of the property written with other spaces or line breaks is no change.
+  function sameContent(text, current) {
+    var definition = state && state.propertyDefinition;
+    if (!window.FlowPropertyValueCodec || !definition) return false;
+    try { return JSON.stringify(decodedValue(text, definition)) === JSON.stringify(decodedValue(current, definition)); }
+    catch (error) { return false; }
+  }
+  function decodedValue(value, definition) {
+    var type = (window.FlowPropertyValueTypes || {})[definition.kind || definition.type] || {};
+    return window.FlowPropertyValueCodec.decode(value, definition, type);
   }
   function propertyValueError(value, definition) {
     if (!window.FlowPropertyValueCodec || !definition) return "";
-    var type = (window.FlowPropertyValueTypes || {})[definition.kind || definition.type] || {};
-    try { window.FlowPropertyValueCodec.decode(value, definition, type); return ""; }
+    try { decodedValue(value, definition); return ""; }
     catch (error) { return error.message || String(error); }
   }
   function syncSimple() {
@@ -378,7 +386,7 @@
     if (refreshEditor === false) return;
     var editor = document.querySelector("[data-picker-editor]");
     if (editor && editor.setState && editor.value !== pickerValue) {
-      pickerUpdatingEditor = true;
+      updatingEditor = true;
       editor.setState(
         typeEditorState(pickerEditorState(
           pickerProperty(
@@ -390,7 +398,7 @@
           ),
         )),
       );
-      pickerUpdatingEditor = false;
+      updatingEditor = false;
 	  updatePickerValidation(editor.valid);
     }
   }
@@ -522,7 +530,7 @@
       editor.setState(typeEditorState(pickerEditorState(prop)));
 	  updatePickerValidation(editor.valid);
       editor.addEventListener("flow-value", function (e) {
-        if (!pickerUpdatingEditor) {
+        if (!updatingEditor) {
           updatePickerValue(e.detail && e.detail.value, false);
 		  updatePickerValidation(e.detail && e.detail.valid !== undefined ? e.detail.valid : editor.valid);
 		}
@@ -741,15 +749,16 @@
       editor.setState(typeEditorState(state));
       focusKey = editor.getAttribute("data-key");
       editor.addEventListener("flow-value", function (e) {
+        if (updatingEditor) return;
         var detail = e.detail || {};
         setDraft(detail.value, detail.valid, detail.error);
       });
       editor.addEventListener("flow-values", function (e) {
+        if (updatingEditor) return;
         var d = e.detail || {};
         if (d.value !== undefined) setDraft(d.value);
         send({ type: "values", value: d.value, values: d.values || {} });
       });
-      setDraft(editor.value || "", editor.valid, editor.validationError, true);
       return true;
     }
     return false;
@@ -769,7 +778,6 @@
       if (embeddedInput) {
         focusKey = embeddedInput.getAttribute("data-key");
         draft = embeddedInput.value;
-        send({ type: "value", value: draft });
       }
       return;
     }
@@ -800,7 +808,6 @@
       el.focus();
       el.setSelectionRange(el.value.length, el.value.length);
       draft = el.value;
-      send({ type: "value", value: draft });
     }
   }
   function renderPicker(app) {
@@ -1095,9 +1102,9 @@
     }
     var editor = document.querySelector(picker ? "[data-picker-editor]" : "[data-key]");
     if (editor && editor.setState) {
-      pickerUpdatingEditor = picker;
+      updatingEditor = true;
       try { editor.setState(typeEditorState(next)); }
-      finally { pickerUpdatingEditor = false; }
+      finally { updatingEditor = false; }
       if (picker) updatePickerValidation(editor.valid);
     }
   }

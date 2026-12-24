@@ -354,8 +354,7 @@ const chips = editor => all(editor, '[data-add-field]').map(button => button.tex
   // The picker of the Columns of a table that has none yet, as the Studio opens it.
   page.window.receiveFromJava({ mode: 'property', embedded: true, property: 'columns', value: '',
     propertyDefinition: Object.assign(columns(true), { bindingSources: [] }) });
-  assert.deepEqual(messages.map(message => [message.type, message.value, message.valid]), [['value', '', true]],
-    'opening tells the value the property has, and nothing else');
+  assert.deepEqual(messages, [], 'opening tells nothing');
   const binding = page.window.document.querySelector('flow-binding-editor');
   const list = () => one(binding, 'flow-array-editor');
   one(list(), '[data-add-field="id"]').click();

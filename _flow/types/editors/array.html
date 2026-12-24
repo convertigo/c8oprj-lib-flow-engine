@@ -186,7 +186,7 @@
 					this._open = -1;
 				}
 				this.render();
-				this.emit();
+				this._emitted = this.value;
 			}
 
 			get value() {

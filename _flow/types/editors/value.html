@@ -195,7 +195,6 @@
 				this._mode = window.FlowTemplateSyntax.exactExpression(this._value) !== null ? "simple"
 					: window.FlowTemplateSyntax.hasExpression(this._value) ? "custom" : "literal";
 				this.render();
-				this.emit();
 			}
 
 			get value() {
