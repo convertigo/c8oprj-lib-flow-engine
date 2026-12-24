@@ -18,6 +18,13 @@ assert.equal(value("7", "unknown"), 7);
 assert.equal(value("text", "unknown"), "text");
 assert.equal(value('"7"', "unknown"), "7");
 assert.equal(codec.decode("7", {kind: "expression", type: "number"}, {editor:{valueEncoding:"text"}}), "7");
+const textType = {type: "string", editor: {valueEncoding: "text"}};
+for (const kind of ["expression", "template"]) {
+  assert.equal(JSON.stringify(codec.decode('{\n  "id": "${input.id}"\n}', {kind, type: "object"}, textType)), '{"id":"${input.id}"}', kind);
+  assert.equal(JSON.stringify(codec.decode('["${input.id}", 2]', {kind, type: "array"}, textType)), '["${input.id}",2]', kind);
+  for (const text of ["input.values", "{ id: input.id }", "7", "null", ""]) assert.equal(codec.decode(text, {kind, type: "object"}, textType), text);
+  assert.equal(codec.decode('{"id":1}', {kind, type: "string"}, textType), '{"id":1}', "a text stays a text");
+}
 assert.equal(JSON.stringify(codec.decode('{"mode":"literal","value":7}', {kind:"binding",type:"number"}, {type:"object",editor:{valueEncoding:"json"}})), '{"mode":"literal","value":7}');
 for (const [text, type] of [["", "number"], ['"7"', "number"], ["false", "number"], ["1.1", "integer"], ["Infinity", "number"], ["1e999", "number"], ["0", "boolean"], ["{invalid}", "object"], ["null", "array"]]) {
   assert.throws(() => value(text, type), undefined, `${text} must not silently become a ${type}`);

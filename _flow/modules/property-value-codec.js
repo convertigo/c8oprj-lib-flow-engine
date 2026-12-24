@@ -1,13 +1,23 @@
 (function () {
 	// Editor transport is textual; the provider's descriptor, never the previous
 	// runtime value, determines how that text becomes an AST value.
+	// The text of an expression or of a template that holds an object or a list, shown as JSON, is that object or that
+	// list: its strings hold ${expression}. Any other text is the expression itself.
+	function structured(text) {
+		try {
+			var value = JSON.parse(text);
+			return value && typeof value === "object" ? value : text;
+		} catch (error) {
+			return text;
+		}
+	}
 	function decode(text, definition, type) {
 		definition = definition || {};
 		type = type || {};
 		text = text == null ? "" : String(text);
 		var editor = type.editor || {};
 		var encoding = definition.valueEncoding || editor.valueEncoding || "typed";
-		if (encoding === "text") return text;
+		if (encoding === "text") return /^(object|array|unknown|any)$/.test(definition.type) ? structured(text) : text;
 		if (encoding !== "typed" && encoding !== "json") throw new Error("Unknown editor value encoding: " + encoding);
 		if (editor.expressions === true && /\$\{[\s\S]*\}|\{\{[\s\S]*\}\}/.test(text)) return text;
 		var shape = encoding === "json" ? type.type : definition.literalType || definition.type || type.type;

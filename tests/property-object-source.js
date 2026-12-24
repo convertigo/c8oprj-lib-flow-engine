@@ -1,0 +1,64 @@
+// An object of a step is edited in the Properties panel as JSON, whose strings hold ${expression}. One entry changed there
+// is one entry changed in the source: the others stay the JavaScript expressions their author wrote.
+var engineDir = new java.io.File(arguments[0] || "_flow").getCanonicalFile();
+var __flowEngineDir = String(engineDir);
+var project = java.nio.file.Files.createTempDirectory("flow-property-object-").toFile();
+var __flowProjectDir = String(project.getAbsolutePath());
+var files = Packages.org.apache.commons.io.FileUtils;
+function assert(ok, message) { if (!ok) throw new Error(message); }
+
+try {
+	files.writeStringToFile(new java.io.File(project, "_flow/blocks/demo/save.block.js"), [
+		'const _meta = { sourceVersion: 3, version: 1, targets: ["backend"], description: "Saves.", properties: {',
+		'  values: { type: "object", kind: "expression", default: {} },',
+		'  query: { type: "object", kind: "template", default: {} },',
+		'  tags: { type: "array", kind: "expression", default: [] },',
+		'}, outputs: { out: { type: "object" } } }',
+		'const _flow = { sourceVersion: 3 }',
+		'',
+		'function block({ input, config, result }) {',
+		'  return { out: input.values }',
+		'}', ''].join("\n"), "UTF-8");
+	var engine = eval(String(files.readFileToString(new java.io.File(engineDir, "Engine.js"), "UTF-8")));
+	function api(name, request) { return JSON.parse(String(engine[name](JSON.stringify(request)))); }
+
+	[3, 2].forEach(function (version) {
+		var source = [
+			'const _flow = { sourceVersion: ' + version + ', inputs: { item: { type: "object" }, period: { type: "string" } } }',
+			'',
+			'function Save({ input, config, result }) {',
+			'  local.row = demo.save({',
+			'    values: {',
+			'      item: input.item.key.id,',
+			'      responsible: input.item.values.responsible,',
+			'      period: input.period,',
+			'      state: "PENDING",',
+			'    },',
+			'    query: { period: input.period, state: "PENDING" },',
+			'    tags: [input.period, "PENDING"],',
+			'  })',
+			'}', ''].join("\n");
+		var step = api("describeTree", { target: "flow", name: "Save", flowSource: source }).children.filter(function (child) { return child.path === "nodes"; })[0];
+		var node = (step ? step.children : api("describeTree", { target: "flow", name: "Save", flowSource: source }).children)
+			.filter(function (child) { return child.type === "demo.save"; })[0];
+		var props = JSON.parse(node.definition).props, definitions = JSON.parse(typeof node.info === "string" ? node.info : JSON.stringify(node.info)).propertyDefinitions;
+		["values", "query", "tags"].forEach(function (name) {
+			// what the host does with the text of the editor: its value, then the mutation of the property
+			var text = JSON.stringify(props[name], null, 2).replace("PENDING", "DONE");
+			var decoded = api("propertyValue", { propertyDefinition: definitions[name], text: text });
+			assert(decoded.ok, JSON.stringify(decoded));
+			var out = api("applyMutation", { target: "flow", name: "Save", flowSource: source,
+				mutations: [{ op: "replace", path: node.path + ".props." + name, value: decoded.value }] });
+			assert(out.ok, name + " of a v" + version + " source is written: " + JSON.stringify(out.error));
+			assert(out.source.indexOf("${") < 0 && out.source.indexOf('"input.') < 0, name + " keeps its expressions (v" + version + "):\n" + out.source);
+			if (version !== 3) return;
+			var expected = source.split("\n").map(function (line) {
+				return name === "values" && /^      state:/.test(line) || line.indexOf("    " + name + ": ") === 0 ? line.replace("PENDING", "DONE") : line;
+			}).join("\n");
+			assert(out.source === expected, name + " changes its line only:\n" + out.source);
+		});
+	});
+} finally {
+	files.deleteQuietly(project);
+}
+print("property object source: one entry changed in the panel keeps the expressions of the others OK");

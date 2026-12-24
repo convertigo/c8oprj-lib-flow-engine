@@ -249,6 +249,8 @@
 					return pieces().expression(value, names);
 				}
 				var indent = indentAt(site.at[0]), column = site.at[0] - lineStart(site.at[0]);
+				// an object or a list its author wrote on several lines stays on several lines
+				if (/^[{[][ \t]*\r?\n/.test(code.substring(site.at[0], site.at[1]))) column = Infinity;
 				var text = site.names
 					? pieces().valueWith(node, key, value, names, indent, column)
 					: pieces().value(node, key, value, { locals: names }, indent, column);
