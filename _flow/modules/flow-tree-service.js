@@ -460,7 +460,10 @@
 		if (!written.length) return catalog;
 		var props = Object.assign({}, declared);
 		written.forEach(function (name) {
+			var value = node.props[name];
 			props[name] = Object.assign({ kind: "template", type: "unknown" }, catalog.additionalProperties || {}, { label: name });
+			// a number, a yes or no, or null is typed as such: "3" and "false" would be texts
+			if (value === null || /^(number|boolean)$/.test(typeof value)) props[name].valueEncoding = "typed";
 		});
 		return Object.assign({}, catalog, { props: props });
 	}

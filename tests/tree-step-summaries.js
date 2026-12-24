@@ -100,6 +100,10 @@ same(["field", "errors"].map(function (name) {
 	return [definition.label, definition.category, definition.definitionPath, thrownInfo.propertyOrder.indexOf(name) > thrownInfo.propertyOrder.indexOf("message")];
 }), [["field", "Base properties", "props.field", true], ["errors", "Base properties", "props.errors", true]], "the extra fields of a throw are properties of the step");
 same(thrownInfo.propertyTexts && thrownInfo.propertyTexts.errors, '[{ field: "amount", message: "Too much" }]', "an extra list reads as in the code");
+var typed = JSON.parse(steps(['  throw { code: "INVALID", message: "Too much", max: 3, retry: true, cause: null, field: "3" }'])[0].info).propertyDefinitions;
+same([["max", "4"], ["retry", "false"], ["cause", "null"], ["max", "${local.max}"], ["max", "none"], ["field", "4"]].map(function (change) {
+	return JSON.parse(engine.propertyValue(JSON.stringify({ propertyDefinition: typed[change[0]], text: change[1] }))).value;
+}), [4, false, null, "${local.max}", "none", "4"], "an extra field keeps the type its author wrote");
 same(Object.keys(JSON.parse(steps(['  throw { code: "INVALID", message: "Too much" }'])[0].info).propertyDefinitions).indexOf("errors"), -1, "a throw without them has none");
 
 print("tree-step-summaries OK (" + checks + " checks)");
