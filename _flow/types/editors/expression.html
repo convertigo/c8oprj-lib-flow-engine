@@ -212,6 +212,7 @@
 				}
 				this._value = expressionValue(this._state.value);
 				this._selection = { start: this._value.length, end: this._value.length };
+				this._shownPath = "";
 				this.render();
 			}
 
@@ -249,7 +250,8 @@
 					}
 					var button = event.target && event.target.closest && event.target.closest("button[data-path]");
 					if (button) {
-						this.replaceSelection(button.getAttribute("data-path") || "");
+						this._shownPath = button.getAttribute("data-path") || "";
+						this.replaceSelection(this._shownPath);
 					}
 					return;
 				}
@@ -379,11 +381,12 @@
 				if (picker) {
 					picker.innerHTML = renderPicker(this._state.context, imported, active && active.path);
 					var selected = picker.querySelector(".path.active") || picker.querySelector(".path.imported");
-					if (selected) {
-						setTimeout(function () {
-							selected.scrollIntoView({ block: "center", inline: "nearest" });
-						}, 0);
+					var path = selected ? selected.getAttribute("data-path") : "";
+					// only the list moves, and only for another path: the text being typed stays in sight
+					if (selected && path !== this._shownPath) {
+						picker.scrollTop += selected.getBoundingClientRect().top - picker.getBoundingClientRect().top - 40;
 					}
+					this._shownPath = path;
 				}
 				this.validate();
 			}

@@ -22,6 +22,13 @@ select {
   font-family: inherit;
 }
 
+/* The list of the values stays under the field it completes, both in sight in a short panel. */
+.picker,
+.panel,
+[part="tree"] {
+  max-height: min(420px, max(160px, 100vh - 170px));
+}
+
 /* The ways to edit a value side by side: only the one in use is colored. */
 .modebar button {
   border-color: var(--flow-editor-control-border);

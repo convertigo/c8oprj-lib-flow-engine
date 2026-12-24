@@ -6,7 +6,7 @@ const { JSDOM } = require(process.argv[2] || 'jsdom');
 const fragment = name => fs.readFileSync(path.join(__dirname, '../_flow/types/editors', name + '.html'), 'utf8');
 const dom = new JSDOM('<!doctype html>' + fragment('expression') + fragment('template'), { runScripts: 'dangerously' });
 const { document, Event } = dom.window;
-dom.window.HTMLElement.prototype.scrollIntoView = function () {};
+dom.window.HTMLElement.prototype.scrollIntoView = function () { throw new Error('the field scrolls out of sight'); };
 const context = { scopes: { local: { paths: [{ path: 'local.period', type: 'string' }, { path: 'local.today', type: 'string' }] } } };
 function open(name, value) {
 	const editor = document.createElement(name);

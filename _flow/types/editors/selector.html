@@ -356,7 +356,9 @@
 				var selected = this.shadowRoot.querySelector("button.selected");
 				if (selected) {
 					setTimeout(function () {
-						selected.scrollIntoView({ block: "center", inline: "nearest" });
+						// only the list moves: the field stays in sight
+						var list = selected.closest(".panel");
+						if (list) list.scrollTop += selected.getBoundingClientRect().top - list.getBoundingClientRect().top - 40;
 					}, 0);
 				}
 			}
