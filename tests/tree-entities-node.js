@@ -19,6 +19,16 @@ function describe() {
 	return tree;
 }
 assertTrue(!find(describe(), "entities"), "no model, no Entities node");
+// the label a user reads and the entity a relation refers to; a label that only repeats the name is left out
+files.writeStringToFile(new java.io.File(__flowProjectDir, "_flow/data/model.yaml"), [
+	"version: 2", "entities:", "  Person: { fields: { name: { type: string, label: Name } } }",
+	"  Task:", "    fields:", "      dueDate: { type: date, label: Échéance }", "      owner: { type: int64, label: Responsable, relation: { entity: Person } }", ""
+].join("\n"), "UTF-8");
+var fields = describe();
+assertTrue(find(fields, "entities.Person.fields.name").summary === "name: string", "a label that is the name: " + find(fields, "entities.Person.fields.name").summary);
+assertTrue(find(fields, "entities.Task.fields.dueDate").summary === "dueDate: date (Échéance)", "a field tells its label: " + find(fields, "entities.Task.fields.dueDate").summary);
+assertTrue(find(fields, "entities.Task.fields.owner").summary === "owner: -> Person (Responsable)", "a relation tells its entity: " + find(fields, "entities.Task.fields.owner").summary);
+assertTrue(JSON.parse(find(fields, "entities.Task.fields.owner").info).renameValue === "owner", "a field is renamed by its name, not by what the tree shows");
 files.writeStringToFile(new java.io.File(__flowProjectDir, "_flow/data/model.yaml"), [
 	"version: 2", "imports: { userManager: lib_UserManager }", "entities:",
 	"  User:", "    extends: userManager.User",

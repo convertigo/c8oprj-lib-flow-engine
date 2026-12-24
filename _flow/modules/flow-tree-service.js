@@ -5370,7 +5370,7 @@
 				var properties = entityFieldProperties(field, entities, entityNames);
 				var valuesPath = fieldPath(fieldName) + ".values";
 				var fieldNode = virtualNodeFromPlain(id, "entityField", type || "field", fieldPath(fieldName),
-					fieldName + (type ? ": " + type : ""), field, told(entityNodeInfo(fieldPath(fieldName), fieldName, fieldWritable, Object.assign({
+					entityFieldSummary(fieldName, type, field), field, told(entityNodeInfo(fieldPath(fieldName), fieldName, fieldWritable, Object.assign({
 						// a dry run of its rename tells the usages of the field (entityFieldUsages)
 						renameUsages: "field", traits: ["entity.field"], propertyDefinitions: properties, propertyOrder: Object.keys(properties) },
 						type !== "enum" ? {} : entitySlot(valuesPath, "Values", "entity.value", fieldWritable, { id: "entity.value.create",
@@ -5393,6 +5393,13 @@
 			folder.children.push(entityNode);
 		});
 		out.push(folder);
+	}
+
+	// "dueDate: date (Due date)", "owner: -> User (Owner)": the type or the entity it refers to, and the label unless it is the name
+	function entityFieldSummary(name, type, field) {
+		var target = field.relation && field.relation.entity, label = field.label ? String(field.label) : "";
+		return name + (target ? ": -> " + target : type ? ": " + type : "")
+			+ (label && label.toLowerCase() !== name.toLowerCase() ? " (" + label + ")" : "");
 	}
 
 	function addFragments(out, blocks) {
