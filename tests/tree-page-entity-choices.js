@@ -17,8 +17,9 @@ write(routes + "+page.flow.svelte", [
 	'    <LinkButton $$id="toList" label="List" page="list" />',
 	'    <LinkButton $$id="toGone" label="Gone" page="gone" />',
 	'    <Button $$id="open" label="Open">',
-	'      <Events><OnClick $$id="openList"><Actions><Navigate $$id="goList" page="list" /></Actions></OnClick></Events>',
+	'      <Events><OnClick $$id="openList"><Actions><Navigate $$id="goList" page="list" /><CallSequence $$id="load" requestable=".Load" /></Actions></OnClick></Events>',
 	'    </Button>',
+	'    <Table $$id="table"><Columns><Column $$id="plain" label="Title" path="title" /><Column $$id="old" header="Title" field="title" /></Columns></Table>',
 	'    <Pick $$id="chooser" entity="Equipment" />',
 	'    <Pick $$id="named" entity="Gone" flows={{list:"Sites"}} />',
 	'  </Structure>',
@@ -91,4 +92,9 @@ assertTrue(infoOf("named").calls === undefined, "not when its property names oth
 var order = infoOf("named").propertyOrder.filter(function (name) { return ["entity", "columns", "flows", "class", "style"].indexOf(name) >= 0; });
 assertTrue(JSON.stringify(order) === JSON.stringify(["entity", "columns", "flows", "class", "style"]),
 	"the properties keep the order of the component, whichever are set, and the styling comes last: " + JSON.stringify(order));
+// a synonym (header of label, field and value of path) is no second field to fill: it shows where the source has it
+function fieldsOf(id) { return Object.keys(infoOf(id).propertyDefinitions).filter(function (name) { return ["label", "path", "value", "header", "field", "requestable", "sequence"].indexOf(name) >= 0; }).join(); }
+assertTrue(fieldsOf("plain") === "label,path", "a Column has one label and one path: " + fieldsOf("plain"));
+assertTrue(fieldsOf("old") === "label,path,header,field", "a written synonym stays editable: " + fieldsOf("old"));
+assertTrue(fieldsOf("load") === "requestable", "a call has one Flow to choose: " + fieldsOf("load"));
 print("tree-page-entity-choices OK (" + checks + " checks)");

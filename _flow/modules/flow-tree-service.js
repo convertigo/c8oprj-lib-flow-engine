@@ -3771,7 +3771,7 @@
 			if (node.sourceVersion === 2) return frontendSourceV2PropertyDefinitions(node);
 			var resolved = frontendAuthoringBasePropertyDefinitions(visualNode);
 			Object.keys(extra || {}).forEach(function (key) {
-				resolved[key] = frontendPropertyDefinition(key, extra[key]);
+				if (!unwrittenSynonym(extra[key], props[key])) resolved[key] = frontendPropertyDefinition(key, extra[key]);
 			});
 			// Raw projection data (counts, route flags, paths...) is not an editor
 			// contract. Only the owning provider may declare editable properties.
@@ -3790,6 +3790,11 @@
 		return definitions;
 	}
 
+	// A synonym is only another way to write a property: its field shows where the source has it, never beside an empty one.
+	function unwrittenSynonym(descriptor, value) {
+		return !!(descriptor && descriptor.aliasOf) && (value === undefined || value === null || value === "");
+	}
+
 	function frontendSourceV2PropertyDefinitions(node) {
 		var codec = env.sourceAttributeNameCodec();
 		var extra = node.propertyDefinitions || {};
@@ -3797,6 +3802,7 @@
 		var definitions = {};
 		// in the order of the block, whichever the source sets
 		Object.keys(Object.assign({}, extra, props)).forEach(function (name) {
+			if (unwrittenSynonym(extra[name], props[name])) return;
 			var key = codec.encode("property", name);
 			// An attribute its block does not declare is kept as written, but said unused.
 			var descriptor = extra[name] || { type: typeof props[name] === "boolean" ? "boolean" : "string",
