@@ -97,4 +97,5 @@ function fieldsOf(id) { return Object.keys(infoOf(id).propertyDefinitions).filte
 assertTrue(fieldsOf("plain") === "label,path", "a Column has one label and one path: " + fieldsOf("plain"));
 assertTrue(fieldsOf("old") === "label,path,header,field", "a written synonym stays editable: " + fieldsOf("old"));
 assertTrue(fieldsOf("load") === "requestable", "a call has one Flow to choose: " + fieldsOf("load"));
+assertTrue(infoOf("chooser").targetPath === "entities.Equipment" && infoOf("toList").targetPath === undefined, "a component leads to the entity it names: " + JSON.stringify(infoOf("chooser").targetPath));
 print("tree-page-entity-choices OK (" + checks + " checks)");

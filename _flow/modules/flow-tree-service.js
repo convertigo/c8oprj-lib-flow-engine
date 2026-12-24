@@ -3444,6 +3444,8 @@
 		}
 		if (node.descriptorId) info.descriptorId = String(node.descriptorId);
 		if (called) info.calls = called;
+		var entity = frontendNamedEntity(definitions, node.props || {});
+		if (entity) info.targetPath = "entities." + entity;
 		// the errors and warnings that name this node (tellFrontendNodeDiagnostics)
 		if (node.diagnostics && node.diagnostics.length) info.diagnostics = node.diagnostics;
 		var definition = measureFrontendAuthoring("definition", function () {
@@ -3495,6 +3497,13 @@
 		if (definitions && definitions.calls) return "";
 		var named = Object.keys(definitions || {}).filter(function (key) { return definitions[key] && typeof definitions[key].calls === "string"; })[0];
 		return named && (props[named] === undefined || props[named] === null || props[named] === "") ? definitions[named].calls : "";
+	}
+
+	// The entity a component names (choices: "entities"), of its project or of the one targetProject names: the tree goes to
+	// it rather than to the Flow the component calls by itself
+	function frontendNamedEntity(definitions, props) {
+		var key = Object.keys(definitions || {}).filter(function (name) { return definitions[name] && definitions[name].choices === "entities"; })[0];
+		return key && /^[A-Za-z_]\w*$/.test(String(props[key] || "")) ? String(props[key]) : "";
 	}
 
 	function applyFrontendAuthoringSourcePath(info, node) {
