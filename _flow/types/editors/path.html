@@ -20,7 +20,7 @@
 	</style>
 	<div class="layout">
 		<div data-path-input>
-			<input part="input" spellcheck="false" placeholder="result.value">
+			<input part="input" spellcheck="false">
 			<div class="hint">Pick a known scope path or type a target path.</div>
 			<div role="alert" class="validation"></div>
 		</div>
@@ -235,7 +235,10 @@
 				if (rows.length === 0) {
 					return;
 				}
-				html += "<div class=\"group\">" + esc(group.scope) + "</div>";
+				// named by what its paths start with: a page keeps its variables under several roots
+				var roots = rows.map(function (row) { return objectPathParts(row.fullPath)[0]; });
+				var sameRoot = roots.every(function (root) { return root === roots[0]; });
+				html += "<div class=\"group\">" + esc(sameRoot ? roots[0] : group.scope) + "</div>";
 				rows.forEach(function (row) {
 					var isSelected = dotPath(row.value) === selected;
 					html += "<button class=\"" + (isSelected ? "selected" : "") + "\" data-path=\"" + esc(row.value) + "\">" + esc(row.value)
@@ -345,6 +348,9 @@
 					input.value = this.value;
 				}
 				this.renderValidation();
+				var policy = this._state.context && this._state.context.destinationPolicy
+					|| window.FlowDestinationContract && window.FlowDestinationContract.policy() || {};
+				if (input) input.placeholder = (isDestination(this._state) && (policy.roots || [])[0] || "local") + ".name";
 				var picker = this.shadowRoot.querySelector(".picker");
 				if (picker) {
 					picker.innerHTML = renderPicker(this._state, this.value);

@@ -39,6 +39,10 @@ editor.setState({ propertyDefinition: { kind: 'path', mode: 'write' }, value: 's
   context: { destinationPolicy: { roots: ['state'] }, scopes: { state: { paths: ['state.value'] }, local: { paths: ['local.value'] } } } });
 assert.equal(editor.valid, true);
 assert.deepEqual(paths(), ['state.value'], 'environment policy is consumed, not a frontend/backend name switch');
+editor.setState({ propertyDefinition: { kind: 'path', mode: 'write' }, value: '',
+  context: { destinationPolicy: { roots: ['page', 'local'] }, scopes: { local: { paths: ['page.rows', 'page.note'] } } } });
+assert.deepEqual(Array.from(editor.shadowRoot.querySelectorAll('.group'), group => group.textContent), ['page'], 'a group is named by what its paths start with');
+assert.equal(editor.shadowRoot.querySelector('input').placeholder, 'page.name', 'the example is a destination of this policy');
 editor.setState({propertyDefinition:{kind:'path',mode:'write',targetType:'array',required:true},value:'local.name',
  context:{scopes:{local:{paths:[{path:'local.items',type:'array'},{path:'local.name',type:'string'}]}}}});
 assert.equal(editor.valid,false);assert.deepEqual(paths(),['local.items']);
