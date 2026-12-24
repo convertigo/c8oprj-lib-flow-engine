@@ -4546,14 +4546,18 @@
 		return flowScriptV3RendererService().renderGuarded(renderBlocks, name, definition, request || {}, env);
 	}
 
-	// The definition of a FlowScript v3 text with the places of what it reads (the statement of each node, the
-	// expression of each property); null for another text.
+	// The definition of a FlowScript text with the places of what it reads (the statement of each node, the expression of
+	// each property). A text of sourceVersion 2 has the places the same text of version 3 has; null for another text, and
+	// for one that holds a form of version 2 only.
 	function flowScriptPlaces(blocks, code) {
 		var header = parseFlowScriptTopLevelObjectFromCode(code, "flow");
-		return header && header.sourceVersion === 3 ? parseFlowScript(blocks, code, { positions: true }) : null;
+		if (header && header.sourceVersion === 3) return parseFlowScript(blocks, code, { positions: true });
+		if (!header || header.sourceVersion !== 2) return null;
+		var read = code.replace(/(\bsourceVersion"?\s*:\s*)2\b/, "$13");
+		try { return parseFlowScript(blocks, read, { positions: true }); } catch (refused) { return null; }
 	}
 
-	// A tree mutation on a FlowScript v3 text written by hand: the text of what changed, or of the statement that holds
+	// A tree mutation on a FlowScript text written by hand: the text of what changed, or of the statement that holds
 	// it, and nothing else of the source (flowscript-v3-local-edit.js). Kept only when reading it gives the mutated
 	// definition, as the guard of a rendering (or the definition the answer gives, for a const or a let renamed with
 	// its reads); null when the whole source is to be written again.

@@ -427,6 +427,23 @@ try {
 		check(!/\b(?:old|edited):\s*(?:\/\*.*?\*\/\s*)?const\b/.test(source), "the whole render replaces the legacy declaration");
 	});
 
+	// A text of sourceVersion 2 is edited the same way where both versions read it alike: one rule changed is one line of
+	// the comparison. A form that only version 2 has (try({ … })) is written again, as before.
+	var rules = "const _flow = {\n  sourceVersion: 2,\n  inputs: { note: { type: \"string\" } },\n}\n\nfunction Rules({ input, config, result }) {\n" +
+		"  local.note = typeof input.note === \"string\" ? input.note.trim() : \"\"\n  \n  if (!input.note) throw { code: \"EMPTY\", message: \"No note\" }\n" +
+		"  // the length of the column\n  if (local.note.length > 500) {\n    throw { code: \"LONG\", message: \"Too long\" }\n  }\n  return { note: local.note, size: local.note.length }\n}\n";
+	edited("a rule of a version 2 text", "Rules", rules, { op: "replace", path: "nodes[2].props.condition", value: "local.note.length > 1000" }, "local",
+		["  if (local.note.length > 500) {"], ["  if (local.note.length > 1000) {"]);
+	var rules2 = rules.replace("Rules(", "Rules2(");
+	written("a step added to a version 2 text", "Rules2", rules2, api("applyMutation", { target: "flow", name: "Rules2", flowSource: rules2,
+		mutation: { op: "append", path: "nodes", value: { block: "log", props: { message: "done" } } } }), "local",
+		[], ["  log({ message: \"done\" })"]);
+	var trying = rules.replace("Rules(", "Rules3(").replace("  return {", "  try({\n    $$$$try: function () {\n      log({ message: local.note })\n    },\n    $$$$catch: function () {\n      log({ message: \"failed\" })\n    },\n  })\n  return {");
+	// (a version 2 text only: JavaScript has no try({ … }))
+	var beside = JSON.parse(String(engine.applyMutation(JSON.stringify({ target: "flow", name: "Rules3", flowSource: trying,
+		mutation: { op: "replace", path: "nodes[2].props.condition", value: "local.note.length > 1000" } }))));
+	check(beside.ok && beside.sourceEdit === "whole" && beside.source.indexOf("local.note.length > 1000") > 0, "a rule beside a form of version 2 only: " + brief(beside));
+
 	// 4. The places of the text are read for the edit only: the definition of a validation holds none.
 	check(JSON.stringify(definitionOf("Replay", replay)).indexOf("__flowScriptAt") < 0, "the definition of a validation holds no place");
 

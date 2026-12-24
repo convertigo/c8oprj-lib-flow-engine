@@ -493,6 +493,9 @@ label on a declaration, the whole renderer replaces the legacy form. The whole r
 cannot be read back as the intended tree. The mutation reports the chosen form in `sourceEdit` as `local`,
 `statement` or `whole`.
 
+A source of `sourceVersion: 2` is edited in the same way when version 3 reads its text alike. A text that holds a form
+of version 2 only, such as `try({ … })`, is rendered whole.
+
 ## 15. Changes after the L6 bench (L0′, 18/11/2026)
 
 The L6 bench (v3 form B against v2, ML4, Opus and gpt-6-sol, 120/120 cases in both arms) showed 15 refusals of common
