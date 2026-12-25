@@ -3919,12 +3919,12 @@
 	}
 
 	function frontendAuthoringPropertyOrder(node, definitions) {
-		// what the component is for comes first, its styling last
-		var preferred = node && node.sourceVersion === 2 ? ["$$id", "$$disabled", "$$comment", "$$out"] : ["id"], styling = ["class", "style"];
+		// what the component is for comes first, then its styling, then what every node has
+		var first = node && node.sourceVersion === 2 ? ["$$id"] : ["id"], last = ["class", "style", "$$out", "$$comment", "$$disabled"];
 		function present(name) { return definitions[name] !== undefined; }
-		return preferred.filter(present)
-			.concat(Object.keys(definitions).filter(function (name) { return preferred.indexOf(name) < 0 && styling.indexOf(name) < 0; }))
-			.concat(styling.filter(present));
+		return first.filter(present)
+			.concat(Object.keys(definitions).filter(function (name) { return first.indexOf(name) < 0 && last.indexOf(name) < 0; }))
+			.concat(last.filter(present));
 	}
 
 	function frontendAuthoringIcon(node) {

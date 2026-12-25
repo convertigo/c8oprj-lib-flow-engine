@@ -88,6 +88,10 @@ function entityOf(line) {
 same(entityOf('  local.a = app.store({ entity: "Order" })'), ["choice", ["", "Customer", "Order"], true], "a template property offers the entities of the project");
 same(entityOf('  local.a = app.store({ entity: "Gone" })'), ["choice", ["", "Customer", "Order", "Gone"], true], "a name missing from the model stays");
 same(entityOf("  local.a = app.store({ entity: input.entity })"), ["custom", undefined, undefined], "an expression keeps its editor");
+// what a step is for comes first, then its output, then what every step has
+var orderedInfo = JSON.parse(steps(['  local.a = app.store({ entity: "Order" })'])[0].info);
+same(orderedInfo.propertyOrder.map(function (key) { return orderedInfo.propertyDefinitions[key]; }).filter(function (definition) { return definition.category === "Base properties"; })
+	.map(function (definition) { return definition.definitionPath; }).slice(-3), ["out", "comment", "disabled"], "Output, Comment and Is active come after the properties of the block");
 // "Go to target" of a step leads to the entity it names.
 function targetOf(line) { return JSON.parse(steps([line])[0].info).targetPath; }
 same([targetOf('  local.a = app.store({ entity: "Order" })'), targetOf("  local.a = app.store({ entity: input.entity })"), targetOf("  local.a = 1")],

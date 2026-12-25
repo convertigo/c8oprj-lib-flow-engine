@@ -91,9 +91,9 @@ assertTrue(columnPaths("named") === undefined, "no field for an unknown entity")
 function infoOf(id) { var node = findNode(tree, id); return typeof node.info === "string" ? JSON.parse(node.info) : node.info; }
 assertTrue(infoOf("chooser").calls === ".Gateway" && infoOf("chooser").propertyDefinitions.calls.readOnly === true, "the Flow a component calls by itself: " + JSON.stringify(definitionOf(tree, "chooser", "flows")));
 assertTrue(infoOf("named").calls === undefined, "not when its property names others");
-var order = infoOf("named").propertyOrder.filter(function (name) { return ["entity", "columns", "flows", "class", "style"].indexOf(name) >= 0; });
-assertTrue(JSON.stringify(order) === JSON.stringify(["entity", "columns", "flows", "class", "style"]),
-	"the properties keep the order of the component, whichever are set, and the styling comes last: " + JSON.stringify(order));
+var order = infoOf("named").propertyOrder.filter(function (name) { return ["entity", "columns", "flows", "class", "style", "$$comment", "$$disabled"].indexOf(name) >= 0; });
+assertTrue(JSON.stringify(order) === JSON.stringify(["entity", "columns", "flows", "class", "style", "$$comment", "$$disabled"]),
+	"the properties keep the order of the component, whichever are set, then the styling, then what every component has: " + JSON.stringify(order));
 // a synonym (header of label, field and value of path) is no second field to fill: it shows where the source has it
 function fieldsOf(id) { return Object.keys(infoOf(id).propertyDefinitions).filter(function (name) { return ["label", "path", "value", "header", "field", "requestable", "sequence"].indexOf(name) >= 0; }).join(); }
 assertTrue(fieldsOf("plain") === "label,path", "a Column has one label and one path: " + fieldsOf("plain"));
