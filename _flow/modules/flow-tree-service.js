@@ -7160,6 +7160,39 @@
 		return targets;
 	}
 
+	// The palette begins with what a person adds most; a category that is not named here follows, in the catalog order.
+	var PALETTE_FIRST = ["Flow blocks / Core", "Flow blocks / requestable", "Flow blocks / flow", "Flow blocks / entity", "Flow blocks / sql",
+		"Flow blocks / http", "Flow blocks / list", "Flow blocks / object", "Flow blocks / text", "Flow blocks / number", "Flow blocks / value",
+		"Flow blocks / compare", "Flow blocks / date", "Flow blocks / json", "Svelte / Events", "Svelte / Widgets", "Svelte / Layout",
+		"Svelte / Forms", "Svelte / Data", "Svelte / Actions", "Svelte / Directives", "Project / Components", "Svelte / Display",
+		"Svelte / Feedback", "Svelte / Overlays", "Svelte / Navigation", "Svelte / Lists", "Svelte / Media", "Entities"];
+	var PALETTE_LAST = ["Svelte / FullSync", "Svelte / Variables", "Svelte / State", "Svelte / Lifecycle", "Svelte / Other browser events"];
+
+	// The events the component of the selected node raises, in the order of its props; null when it raises none.
+	function raisedEvents(node, descriptors) {
+		var tag = String(node && node.type || "");
+		var owner = tag && descriptors.filter(function (descriptor) {
+			return String(descriptor.tag || "") === tag && frontendArray(descriptor.handlers).length;
+		})[0];
+		return owner ? frontendArray(owner.handlers) : null;
+	}
+
+	function orderedPalette(items, raised) {
+		function eventRank(item) {
+			if (frontendArray(item.traits).indexOf("ui.event") < 0 || !raised) return -1;
+			return raised.indexOf(String((item.insert || {}).tag || item.name || "").toLowerCase());
+		}
+		return items.map(function (item, index) {
+			var event = eventRank(item);
+			// an event of the browser the component does not declare still reaches it: apart, after the others
+			if (raised && event < 0 && item.category === "Svelte / Events") item.category = "Svelte / Other browser events";
+			var category = String(item.category || ""), first = PALETTE_FIRST.indexOf(category), last = PALETTE_LAST.indexOf(category);
+			return { item: item, index: index, rank: first >= 0 ? first : PALETTE_FIRST.length + 1 + last, event: event };
+		}).sort(function (a, b) {
+			return a.rank - b.rank || a.event - b.event || a.index - b.index;
+		}).map(function (entry) { return entry.item; });
+	}
+
 	function computeAuthoringPalette(request, tree, descriptors, focusInfo) {
 		var position = String(request.position || "inside");
 		var query = String(request.query || request.q || "");
@@ -7271,6 +7304,8 @@
 			}).map(function (entry) {
 				return entry.item;
 			});
+		} else if (!query) {
+			items = orderedPalette(items, raisedEvents(focusInfo.node, descriptors || []));
 		}
 		var requestedLimit = Math.floor(Number(request.limit || 0));
 		var limit = isFinite(requestedLimit) && requestedLimit > 0 ? Math.min(requestedLimit, 100) : 0;

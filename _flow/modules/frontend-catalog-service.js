@@ -497,7 +497,13 @@
 		};
 	}
 
-	function normalizeSvelteComponent(raw, file, builderName, settings, env, providerHint, traitDirs) {
+	// The handlers the component receives among its props (onclick, onchange): the events it raises itself.
+	function raisedHandlers(source) {
+		var props = /\blet\s*\{([\s\S]*?)\}\s*(?::[^=;]+)?=\s*\$props\(\)/.exec(String(source || "").replace(/<script\s+module>[\s\S]*?<\/script>/, ""));
+		return (props ? props[1].match(/(?:^|[\s,{])on[a-z]+(?=\s*[=,}]|\s*$)/g) || [] : []).map(function (name) { return name.replace(/^[^o]*/, ""); });
+	}
+
+	function normalizeSvelteComponent(raw, file, builderName, settings, env, providerHint, traitDirs, handlers) {
 		if (!raw) {
 			return null;
 		}
@@ -550,6 +556,7 @@
 			icon: raw.icon || "mdi:view-module-outline",
 			traits: uiTraits,
 			slots: raw.slots || {},
+			handlers: handlers || [],
 			// the events the component raises (_meta.events: click, selectionChange...), handled by On<Event>
 			events: raw.events && typeof raw.events === "object" && !Array.isArray(raw.events) ? raw.events : {},
 			insert: insert,
@@ -1296,7 +1303,7 @@
 				componentFiles.forEach(function (file) {
 					try {
 						var source = sourceForFile(file, env);
-						addDescriptor(normalizeSvelteComponent(svelteComponentMeta(source, file), file, name, settings, env, providerHint, traitDirs));
+						addDescriptor(normalizeSvelteComponent(svelteComponentMeta(source, file), file, name, settings, env, providerHint, traitDirs, raisedHandlers(source)));
 					} catch (e) {
 						var sourceInfo = sourceMetadataForFile(file, name, env, providerHint);
 						addDescriptor({
@@ -1361,7 +1368,7 @@
 			componentFiles.forEach(function (file) {
 				try {
 					var source = sourceForFile(file, env);
-					addDescriptor(normalizeSvelteComponent(svelteComponentMeta(source, file), file, name, settings, env, providerHint, traitDirs));
+					addDescriptor(normalizeSvelteComponent(svelteComponentMeta(source, file), file, name, settings, env, providerHint, traitDirs, raisedHandlers(source)));
 				} catch (e) {
 					var sourceInfo = sourceMetadataForFile(file, name, env, providerHint);
 					addDescriptor({
