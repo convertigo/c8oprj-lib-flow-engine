@@ -1456,6 +1456,11 @@
 					kind: definition.mode === "write" || definition.kind === "schema" ? definition.kind : "binding",
 					type: String(definition.type || (definition.kind === "path" ? "string" : "unknown"))
 				});
+				// local.items is a variable of a Flow: in a page it would be a text, refused where a list is expected
+				if (definition.mode !== "write" && /^(local|input|config)\./.test(String(definition["default"]))) {
+					delete properties[propertyName]["default"];
+					return;
+				}
 				if (definition["default"] !== undefined) {
 					insert[propertyName] = definition.mode === "write" || definition.kind === "schema" ? definition["default"] : {
 						mode: "literal",
@@ -5772,6 +5777,28 @@
 		})(nodes);
 	}
 
+	// A property the block cannot do without, left empty: told on the step before its first run.
+	function emptyPropertyDiagnostics(nodes, path, blocks) {
+		var found = [];
+		(nodes || []).forEach(function (node, index) {
+			if (!node || typeof node !== "object" || node.disabled === true) return;
+			var at = path + "/" + index, declared = (blockCatalog(blocks && blocks[blockName(node)]) || {}).props || {};
+			Object.keys(declared).forEach(function (name) {
+				var definition = declared[name], value = node.props && node.props[name] !== undefined ? node.props[name] : node[name];
+				if (!definition || definition.required !== true) return;
+				if (value === undefined) value = definition["default"];
+				if (value !== undefined && value !== null && String(value).trim() !== "") return;
+				var label = String(definition.label || name);
+				found.push({ severity: "warning", code: "PROPERTY_REQUIRED", path: at,
+					message: label + " is empty: this step cannot run without it.", hint: "Set " + label + " in the properties of the step." });
+			});
+			childSlotNamesForMutation(blocks, node).forEach(function (slot) {
+				if (Array.isArray(node[slot])) found = found.concat(emptyPropertyDiagnostics(node[slot], at + "/" + slot, blocks));
+			});
+		});
+		return found;
+	}
+
 	function describeTreeRequest(request, blocks) {
 		request = request || {};
 		var target = String(request.target || "flow");
@@ -5788,8 +5815,9 @@
 				? canonicalFlowDefinition(normalizeTree(request.definition))
 				: parseSource(sourceForFlowDescription(request, blocks));
 			var activeBlocks = blocksWithFlowHelpers ? blocksWithFlowHelpers(blocks, definition) : blocks;
-			var diagnostics = env.listPageDiagnostics ? env.listPageDiagnostics(definition, activeBlocks) : [];
-			definition = expandFlowDefinition(activeBlocks, definition);
+			var diagnostics = (env.listPageDiagnostics ? env.listPageDiagnostics(definition, activeBlocks) : [])
+				.concat(emptyPropertyDiagnostics(definition.nodes, "/nodes", activeBlocks));
+			definition = expandFlowDefinition(activeBlocks, definition, { authoring: true });
 			var analysisById = {};
 			if (request.includeAnalysis === true || request.includeProperties === true || request.includeSchema === true) {
 				var analysisRequest = Object.assign({}, request, {
@@ -7625,6 +7653,23 @@
 		return undefined;
 	}
 
+	// A step added from the palette of a FlowScript v3 keeps the value it gives: a variable named as its block receives
+	// it, which the next step proposes. Its author renames it, or empties Output. A comment begins as an empty one.
+	function insertedStep(value, request, blocks) {
+		var node = normalizeTree(value), definition = request.definition || parseSource(sourceForFlowRequest(request, blocks));
+		if (blockName(node) === "comment" && node.comment === undefined) node.comment = "";
+		if (!definition.flow || definition.flow.sourceVersion !== 3 || node.out !== undefined) return node;
+		var output = ((blockCatalog(blocks && blocks[blockName(node)]) || {}).outputs || {}).out;
+		var name = String(blockName(node)).split(".").pop();
+		// a block that declares no output has one of an unknown type, alone
+		var declared = Object.keys(output || {}).some(function (key) { return key !== "type" || output.type !== "unknown"; });
+		if (!declared || output.hidden === true || output.expert === true || !/^[A-Za-z_$][\w$]*$/.test(name)) return node;
+		var text = JSON.stringify([definition.nodes, definition.helpers]), free = name, suffix = 2;
+		while (new RegExp("\\blocal\\." + free.replace(/\$/g, "\\$") + "(?![\\w$])").test(text)) free = name + suffix++;
+		node.out = "local." + free;
+		return node;
+	}
+
 	function authoringActionMutationFromTreeRequest(request, blocks, tree) {
 		request = request || {};
 		var action = request.action || {};
@@ -7703,7 +7748,7 @@
 			}
 			return authoringTransferMutationFromTreeRequest(Object.assign({}, request, { transfer: {
 				targetPath: action.targetPath, targetSlotId: selectedCandidate.targetSlot.id,
-				position: action.position, traits: selectedCandidate.traits, value: selectedCandidate.insert
+				position: action.position, traits: selectedCandidate.traits, value: insertedStep(selectedCandidate.insert, request, blocks)
 			} }), blocks, tree);
 		}
 		var focusInfo = findTreeNode(tree, String(action.targetPath || ""));

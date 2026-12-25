@@ -36,7 +36,7 @@ const _meta = {
   },
   "outputs": {
     "out": {
-      "type": "unknown",
+      "type": "unknown", "description": "First item.",
     },
   },
   "runtime": "rhino",

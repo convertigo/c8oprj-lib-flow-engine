@@ -13,6 +13,7 @@ const _meta = {
       "label": "Flow",
       "kind": "text",
       "type": "string",
+      "required": true,
       "choices": "flows",
       "description": "Project Flow to execute in the Flow engine.",
     },

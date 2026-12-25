@@ -12,6 +12,7 @@ const _meta = {
       "label": "Resource path",
       "kind": "text",
       "type": "string",
+      "required": true,
       "description": "Project-local Flow resource path.",
     },
     "baseHash": {

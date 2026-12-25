@@ -13,6 +13,7 @@ const _meta = {
       "label": "File path",
       "kind": "template",
       "type": "string",
+      "required": true,
       "description": "File path under _private/flow-data. Relative paths resolve from the current project directory.",
     },
     "charset": {

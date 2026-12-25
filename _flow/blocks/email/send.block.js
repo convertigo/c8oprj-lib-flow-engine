@@ -18,6 +18,7 @@ const _meta = {
       "label": "To",
       "kind": "template",
       "type": "string",
+      "required": true,
       "default": "",
       "description": "Recipient addresses, separated by commas (Name <address> accepted).",
     },

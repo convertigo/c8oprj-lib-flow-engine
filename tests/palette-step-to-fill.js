@@ -1,0 +1,49 @@
+// What a person gets when they add a step from the palette: its value goes to a variable of its name, which the next
+// step proposes, and a property the step cannot do without is told on it until it is filled in.
+var engineDir = new java.io.File(arguments.length ? arguments[0] : "_flow").getCanonicalFile();
+var __flowEngineDir = String(engineDir.getAbsolutePath());
+var __flowProjectDir = String(java.nio.file.Files.createTempDirectory("flow-palette-to-fill-").toFile().getAbsolutePath());
+var files = Packages.org.apache.commons.io.FileUtils;
+files.writeStringToFile(new java.io.File(__flowProjectDir, "_flow/fragments/audit.fragment.yaml"), "nodes: []\n", "UTF-8");
+var engine = eval(String(files.readFileToString(new java.io.File(engineDir, "Engine.js"), "UTF-8")));
+var checks = 0;
+function same(actual, expected, message) { checks++; if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error(message + ": " + JSON.stringify(actual)); }
+function api(name, request) { return JSON.parse(String(engine[name](JSON.stringify(Object.assign({ target: "flow", name: "Steps" }, request))))); }
+function source(body, version) { return "const _flow = { sourceVersion: " + (version || 3) + " }\n\nfunction Steps({ input, config, result }) {\n" + body + "}\n"; }
+function add(text, block, targetPath) {
+	var out = api("authoringMutate", { flowSource: text, surface: "virtual", includeTree: false, action: { id: "flow.block." + block, targetPath: targetPath || "nodes", position: "inside" } });
+	if (!out.ok) throw new Error(block + " is not added: " + JSON.stringify(out.error));
+	return out.source;
+}
+function body(text) { return text.substring(text.indexOf("{\n", text.indexOf("function Steps")) + 2, text.lastIndexOf("}")); }
+
+same(body(add(source(""), "json.parse")), "  local.parse = JSON.parse(local.text)\n", "the value of a step has a variable");
+same(body(add(source("  local.parse = 1\n"), "json.parse")), "  local.parse = 1\n  local.parse2 = JSON.parse(local.text)\n", "a variable already used is left alone");
+same(body(add(source("  result.a = local.parse.b\n"), "json.parse")).indexOf("local.parse2 = ") > 0, true, "so is a variable only read");
+same(body(add(source(""), "log")).indexOf("local."), -1, "a step without a value has no variable");
+same(body(add(source(""), "list.sort")), '  local.sort = list.sort({ items: local.items, by: current, direction: "asc" })\n', "a sort is added");
+same(body(add(source("", 2), "json.parse")), "  json.parse({ text: local.text })\n", "a FlowScript v2 is written as before");
+same(body(add(source("  return result\n"), "comment")), "  //\n  return result\n".replace("//\n", "//\n\n"), "a comment is added, empty");
+
+function tree(text) { return api("describeTree", { flowSource: text }); }
+function step(text, block) {
+	var described = tree(text), found = null;
+	if (!described.ok) throw new Error("the Flow is not described: " + JSON.stringify(described.error));
+	(function walk(nodes) { nodes.forEach(function (node) { if (!found && node.type === block) found = node; walk(node.children || []); }); })(described.children);
+	return { info: JSON.parse(found.info), told: (found.diagnostics || []).map(function (diagnostic) { return diagnostic.code + ": " + diagnostic.message; }) };
+}
+var used = add(source(""), "fragment.use");
+same(step(used, "fragment.use").told, ["PROPERTY_REQUIRED: Fragment is empty: this step cannot run without it."], "a fragment still to choose is shown and told");
+var choice = step(used, "fragment.use").info.propertyDefinitions;
+same(Object.keys(choice).filter(function (key) { return choice[key].definitionPath === "props.fragment"; }).map(function (key) { return choice[key]["enum"]; }), [["", "audit"]], "its fragments are proposed");
+var run = JSON.parse(String(engine.flowCodeRun(JSON.stringify({ name: "Steps", code: used, input: {}, includeTrace: false }))));
+same([run.ok, JSON.stringify(run.error).indexOf("fragment.use requires a fragment name.") >= 0], [false, true], "the run refuses it: " + JSON.stringify(run.error));
+same(step(add(source(""), "requestable.call"), "requestable.call").told, ["PROPERTY_REQUIRED: Requestable is empty: this step cannot run without it."], "a call without a requestable is told");
+same(step(source("  if (input.on) {\n    local.page = http.get({ url: \"\" })\n  }\n"), "http.get").told, ["PROPERTY_REQUIRED: URL is empty: this step cannot run without it."], "in a branch too");
+same(step(source('  local.page = http.get({ url: "https://example.org" })\n'), "http.get").told, [], "a filled property is not");
+same(step(source('  // @disabled\n  local.page = http.get({ url: "" })\n'), "http.get").told, [], "nor a step that does not run");
+var comment = step(source("  // Read the orders\n\n  local.a = 1\n"), "comment").info;
+same(comment.propertyOrder.map(function (key) { return comment.propertyDefinitions[key]; }).filter(function (definition) { return definition.readOnly !== true; })
+	.map(function (definition) { return definition.definitionPath; }), ["comment"], "the text of a comment is changed in its properties");
+
+print("palette-step-to-fill OK (" + checks + " checks)");

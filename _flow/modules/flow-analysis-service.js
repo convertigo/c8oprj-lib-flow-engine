@@ -1100,7 +1100,7 @@
 
 		function analyzeFlowDefinition(blocks, definition, request) {
 			var activeBlocks = blocksWithFlowHelpers ? blocksWithFlowHelpers(blocks, definition) : blocks;
-			definition = expandFlowDefinition(activeBlocks, definition);
+			definition = expandFlowDefinition(activeBlocks, definition, { authoring: true });
 			var ctx = createAnalysisContext(activeBlocks, request || {}, definition);
 			ctx.visitNodes(definition.nodes || []);
 			var analysis = {

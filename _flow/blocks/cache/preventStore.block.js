@@ -14,6 +14,7 @@ const _meta = {
     "out": {
       "type": "boolean",
       "description": "Always false, matching the cache-enabled flag after this action.",
+      "hidden": true,
     },
   },
   "runtime": "rhino",

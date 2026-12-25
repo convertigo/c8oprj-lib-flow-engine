@@ -6205,6 +6205,8 @@
 			var node = normalizeTree(sourceNode || {});
 			if (blockName(node) === "fragment.use") {
 				var fragmentName = fragmentNameForNode(node);
+				// shown so that its author can choose the fragment; the run refuses it
+				if (!fragmentName && options.authoring === true) return node;
 				if (!fragmentName) {
 					raise("MISSING_FRAGMENT_NAME", "fragment.use requires a fragment name.", node);
 				}
@@ -6242,9 +6244,9 @@
 		});
 	}
 
-	function expandFlowDefinition(blocks, definition) {
+	function expandFlowDefinition(blocks, definition, options) {
 		var out = normalizeTree(definition || {});
-		out.nodes = expandFragmentNodes(blocks, out.nodes || [], []);
+		out.nodes = expandFragmentNodes(blocks, out.nodes || [], [], options);
 		return out;
 	}
 

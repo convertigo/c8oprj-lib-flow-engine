@@ -101,8 +101,9 @@ check(JSON.stringify(entry("demo.pick").insert.fields) === '["id"]' && entry("de
 // Every block of the palette, at the root: insert with the palette value, append with the definition of the
 // prototype (before the return of the Flow, a return after it), and the Studio action. The text read back shows the
 // block at its place with its default properties.
-// Three blocks stay out, each for a reason of its own: comment has no text to write, fragment.use needs the name of
-// a fragment (as in a v2 Flow), and a list.sort without a destination is a statement the v3 reader refuses.
+// The Studio action takes them all: it gives a text to a comment and a destination to a value (palette-step-to-fill.js).
+// Given as they are, two blocks stay out: a comment without text, and a list.sort without a destination, a statement
+// the v3 reader refuses.
 var refused = {}, inserted = 0;
 palette.items.forEach(function (item) {
 	var block = item.insert.block, prototype = JSON.parse(item.virtualPrototype.definition);
@@ -114,11 +115,12 @@ palette.items.forEach(function (item) {
 		var label = block + " " + attempt.way, out = attempt.out;
 		if (!out.ok) {
 			var code = String(out.error && out.error.code);
+			check(attempt.way !== "action", label + " is accepted: " + brief(out));
 			check(refused[block] === undefined || refused[block] === code, label + " is refused as the other ways: " + brief(out));
 			refused[block] = code;
 			return;
 		}
-		check(refused[block] === undefined, label + " is accepted as the other ways");
+		check(attempt.way === "action" || refused[block] === undefined, label + " is accepted as the other ways");
 		check(/sourceVersion: 3/.test(out.source), label + " stays v3:\n" + out.source);
 		var node = readNode("Born", out.source, attempt.path);
 		check(node && node.type === block, label + " is read back at " + attempt.path + ": " + brief(node) + "\n" + out.source);
@@ -134,9 +136,9 @@ palette.items.forEach(function (item) {
 	});
 });
 check(JSON.stringify(Object.keys(refused).sort().map(function (block) { return [block, refused[block]]; })) === JSON.stringify([
-	["comment", "FLOWSCRIPT_V3_RENDER_CHANGED_PROGRAM"], ["fragment.use", "MISSING_FRAGMENT_NAME"], ["list.sort", "FLOWSCRIPT_V3_RENDER_CHANGED_PROGRAM"]
+	["comment", "FLOWSCRIPT_V3_RENDER_CHANGED_PROGRAM"], ["list.sort", "FLOWSCRIPT_V3_RENDER_CHANGED_PROGRAM"]
 ]), "the blocks of the palette a v3 Flow cannot receive yet: " + JSON.stringify(refused));
-check(inserted === 3 * (palette.items.length - 3), "every other block is inserted by the three ways: " + inserted + " of " + palette.items.length + " blocks");
+check(inserted === 3 * palette.items.length - 4, "every other block is inserted by the three ways: " + inserted + " of " + palette.items.length + " blocks");
 
 // The text of the usual blocks, with their default properties. A default that is an expression (true, 60000, null)
 // is written as one, and a property named as a generic slot (fields) is a property. A block with slots and no child
@@ -229,9 +231,9 @@ build("assignment in the loop", "set", "nodes[2]", "inside", "", ['  for (const 
 build("second assignment in the loop", "set", "nodes[2].nodes[0]", "after", "", ['  for (const item of local.items) {\n    result.value = ""\n    result.value = ""\n  }\n  return result\n']);
 build("try after the loop", "try", "nodes[2]", "after", "", ['  }\n  flow.try({ error: "local.error" })\n  return result\n']);
 build("request in the try", "http.get", "nodes[3]", "inside", "try",
-	['  flow.try({\n    error: "local.error",\n    $$try: function () {\n      http.get({ allowFileUrl: false, url: "" })\n    },\n  })\n  return result\n']);
+	['  flow.try({\n    error: "local.error",\n    $$try: function () {\n      local.get = http.get({ allowFileUrl: false, url: "" })\n    },\n  })\n  return result\n']);
 var last = build("block without property in the Catch", "cache.preventStore", "nodes[3]", "inside", "catch",
-	['  try {\n    http.get({ allowFileUrl: false, url: "" })\n  } catch (error) {\n    cache.preventStore({})\n  }\n  return result\n']);
+	['  try {\n    local.get = http.get({ allowFileUrl: false, url: "" })\n  } catch (error) {\n    cache.preventStore({})\n  }\n  return result\n']);
 check(last.selectionMutationPath === "nodes[3].catch[0]", "the new block is selected: " + brief(last.selectionMutationPath));
 check(readNode("Built", step, "nodes[0]").definition.props.level === "info" && readNode("Built", step, "nodes[1].then[1]").type === "log"
 	&& readNode("Built", step, "nodes[2].nodes[1]").definition.props.path === "result.value" && readNode("Built", step, "nodes[3]").type === "try"

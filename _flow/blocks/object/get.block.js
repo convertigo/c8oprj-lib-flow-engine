@@ -46,7 +46,7 @@ const _meta = {
   },
   "outputs": {
     "out": {
-      "type": "unknown",
+      "type": "unknown", "description": "Value of the field.",
     },
   },
   "runtime": "rhino",

@@ -20,6 +20,7 @@ const _meta = {
       "label": "Fragment",
       "kind": "text",
       "type": "string",
+      "required": true,
       "choices": "fragments",
       "description": "Project Flow fragment to expand inline.",
     },

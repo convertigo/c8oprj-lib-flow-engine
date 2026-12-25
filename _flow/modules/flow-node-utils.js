@@ -12,7 +12,8 @@
 	Object.keys(engineProperties).forEach(function (key) { Object.freeze(engineProperties[key]); });
 	Object.freeze(engineProperties);
 	function enginePropertiesFor(node, outputs) {
-		if (node && node.block === "comment") return {};
+		// a comment is its text
+		if (node && node.block === "comment") return { comment: Object.assign({}, engineProperties.comment, { description: "Text of this comment." }) };
 		var fields = {};
 		Object.keys(engineProperties).forEach(function (name) {
 			fields[name] = Object.assign({}, engineProperties[name]);

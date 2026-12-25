@@ -214,7 +214,7 @@
 			var out = Object.assign({}, node);
 			// "Is active" checked again and a comment emptied leave nothing in the text
 			if (out.disabled === false) delete out.disabled;
-			if (out.comment === "") delete out.comment;
+			if (out.comment === "" && blockOf(out) !== "comment") delete out.comment;
 			// a call that takes or loses a slot is written in the form the renderer chooses (flow.if({ … }) with a first child is an if)
 			var kept = from && blockOf(from) === blockOf(node) && (from.__flowScriptForm !== "call" || slots(from).join() === slots(node).join());
 			if (kept) FORMS.forEach(function (key) { if (from[key] !== undefined) out[key] = from[key]; });
@@ -267,7 +267,7 @@
 
 			function commentLines(node) {
 				var lines = [];
-				if (node.comment !== undefined && node.comment !== null && String(node.comment) !== "") {
+				if (node.comment !== undefined && node.comment !== null && (String(node.comment) !== "" || blockOf(node) === "comment")) {
 					String(node.comment).split("\n").forEach(function (line) { lines.push("//" + (line ? " " + line : "")); });
 				}
 				if (node.disabled === true) lines.push("// @disabled");
@@ -434,6 +434,8 @@
 					}
 				});
 				if (text === null) text = statementsText(insert.nodes.map(function (node) { return withForms(node, null); }), insert.names, insert.loop, insert.indent);
+				// a comment right above a statement would be the comment of that statement
+				if (insert.before && blockOf(insert.nodes[insert.nodes.length - 1]) === "comment") text += eol;
 				ops.push({ start: insert.at, end: insert.at, text: insert.before ? text + eol + insert.indent : eol + insert.indent + text });
 			});
 			if (!ops.length) return null;

@@ -22,7 +22,7 @@ const _meta = {
   },
   "outputs": {
     "out": {
-      "type": "unknown",
+      "type": "unknown", "description": "Value kept in the session.",
     },
   },
   "runtime": "rhino",

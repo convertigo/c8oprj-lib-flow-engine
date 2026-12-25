@@ -25,7 +25,7 @@ const _meta = {
   },
   "outputs": {
     "out": {
-      "type": "unknown",
+      "type": "unknown", "description": "Value read from the YAML text.",
     },
   },
   "runtime": "rhino",

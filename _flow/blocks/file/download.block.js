@@ -15,6 +15,7 @@ const _meta = {
     "url": {
       "kind": "value",
       "type": "string",
+      "required": true,
       "label": "HTTP(S) URL, absolute or relative to the page",
       "default": "",
       "description": "HTTP(S) URL, absolute or relative to the page. Fetched with same-origin credentials.",

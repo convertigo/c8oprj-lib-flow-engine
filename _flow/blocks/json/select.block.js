@@ -39,7 +39,7 @@ const _meta = {
   },
   "outputs": {
     "out": {
-      "type": "unknown",
+      "type": "unknown", "description": "Value found at the path.",
     },
   },
   "runtime": "rhino",

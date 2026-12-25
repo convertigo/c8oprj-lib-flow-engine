@@ -19,6 +19,7 @@ const _meta = {
       "label": "Requestable",
       "kind": "requestable",
       "type": "requestable",
+      "required": true,
       "default": "",
       "description": "Target requestable: project.sequence, project.flow, project.connector.transaction, .sequence or .connector.transaction. Current-project calls start with a dot.",
     },

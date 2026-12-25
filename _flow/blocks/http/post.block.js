@@ -37,6 +37,7 @@ const _meta = {
       "label": "URL",
       "kind": "template",
       "type": "string",
+      "required": true,
       "default": "",
       "description": "HTTP URL template to call.",
     },

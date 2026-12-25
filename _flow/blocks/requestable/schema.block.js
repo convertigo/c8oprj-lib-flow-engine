@@ -19,6 +19,7 @@ const _meta = {
       "label": "Requestable",
       "kind": "requestable",
       "type": "requestable",
+      "required": true,
       "description": "Target requestable, for example .RSSConnector.GetFeed, .MyFlow or Project.Connector.Transaction.",
     },
     "project": {
