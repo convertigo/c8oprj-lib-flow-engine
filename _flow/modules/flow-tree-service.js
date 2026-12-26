@@ -9017,6 +9017,8 @@
 		eachList(definition.nodes, function (nodes, node) {
 			var names = fieldsOf(node), value = node.props && node.props.value;
 			if (!names.length) return;
+			// the steps that fill result would run, though the Return is off
+			if (node.disabled) raise("FLOW_RETURN_DISABLED", "This Return is not active: it takes no object.", null, "Check Is active first, then give it its object.");
 			if (filled) {
 				raise("FLOW_RESULT_MIXED", "This Flow already fills " + filled + " in another step: this object would leave it out.", null,
 					"Keep Return on result, and give each value to result in a step (set result." + names[0] + "), or remove the steps that fill result first.");
@@ -9474,6 +9476,21 @@
 			});
 	}
 
+	// The comments of a FlowScript text that another one, written from its tree, no longer holds
+	function lostComments(before, after) {
+		function comments(code) {
+			return (String(code).match(/"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|`(?:\\[\s\S]|[^`\\])*`|\/\*[\s\S]*?\*\/|\/\/[^\r\n]*/g) || []).filter(function (token) {
+				return token.charAt(0) === "/";
+			}).map(function (token) { return token.replace(/^\/[*\/]+|\*+\/$/g, "").replace(/\s*[\r\n]\s*\*?\s*/g, " ").trim(); }).filter(Boolean);
+		}
+		var kept = comments(after);
+		return comments(before).filter(function (comment) {
+			var at = kept.indexOf(comment);
+			if (at >= 0) kept.splice(at, 1);
+			return at < 0;
+		});
+	}
+
 	function applyMutationRequest(request, blocks) {
 		request = request || {};
 		var target = String(request.target || "flow");
@@ -9548,6 +9565,15 @@
 			? headerSource || localEdit && localEdit.code
 				|| renderFlowScript(blocks, String(request.name || request.flowName || "Flow"), yamlSource, { includeHeader: false })
 			: yamlSource;
+		// a move keeps all the author wrote, or is refused
+		if (written && !headerSource && !localEdit && mutations.some(function (mutation) { return mutation && mutation.op === "move"; })) {
+			var lost = lostComments(request.flowSource, source);
+			if (lost.length) {
+				raise("INVALID_AUTHORING_TRANSFER_TARGET", "This step does not move there: the whole Flow would be written again and lose "
+					+ (lost.length > 1 ? lost.length + " comments, the first one " : "the comment ") + "\"" + lost[0].substring(0, 60) + "\".", null,
+					"Move it in the Code tab, or keep these comments in the Comment of a step.");
+			}
+		}
 		// the whole source written again keeps the line ends of the text it replaces
 		if (written && !headerSource && !localEdit && request.flowSource.indexOf("\r\n") >= 0) source = String(source).replace(/\r?\n/g, "\r\n");
 		var tree = request.includeTree === false ? { children: [] } : describeTreeRequest({

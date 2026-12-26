@@ -123,4 +123,22 @@ var object = returned(source("  local.a = 1\n  return result\n"), { orders: "${l
 same([object.ok, body(object.source || "")], [true, "  local.a = 1\n  result.orders = local.a\n  result.count = 3\n  return result\n"], "an object is returned: " + JSON.stringify(object.error));
 var mixed = returned(source("  result.a = 1\n  return result\n"), { orders: 1 });
 same([mixed.ok, mixed.error.code], [false, "FLOW_RESULT_MIXED"], "not where another step fills result");
+// a Return that is off fills nothing: its object would be written in steps that run
+var off = api("applyMutation", { flowSource: source("  // @disabled\n  return result\n"), mutation: { op: "replace", path: "nodes[0].props.value", value: { a: 1 } } });
+same([off.ok, (off.error || {}).code], [false, "FLOW_RETURN_DISABLED"], "a disabled Return takes no object: " + off.source);
+var around = api("applyMutation", { flowSource: source("  // @disabled\n  if (true) {\n    return result\n  }\n  return result\n"),
+	mutation: { op: "replace", path: "nodes[0].then[0].props.value", value: { a: 1 } } });
+same([around.ok, body(around.source || "")], [true, "  // @disabled\n  if (true) {\n    result.a = 1\n    return result\n  }\n  return result\n"],
+	"inside a branch that is off, all of it is off: " + JSON.stringify(around.error));
+// a move that would write the whole Flow again is refused where a comment of its author would be lost
+function moved(text, from, to) { return api("authoringMutate", { target: "flow", surface: "virtual", name: "Reads", flowSource: text,
+	transfer: { traits: ["flow.node"], sourcePath: from, targetPath: to, move: true, position: "inside" } }); }
+var authored = "// module note\nconst _flow = { sourceVersion: 3, inputs: { items: { type: \"array\" } } }\n\n// function note\nfunction Reads({ input, config, result }) {\n" +
+	"  log({ message: \"first\" })\n  // unchanged\n  const open = input.items.filter(row => row.open)\n  if (input.items.length) {\n  }\n  return { count: input.items.length, ok: true }\n}\n";
+["\n", "\r\n"].forEach(function (end) {
+	var lost = moved(authored.replace(/\n/g, end), "nodes[1]", "nodes[2].else");
+	same([lost.ok, (lost.error || {}).code, /module note/.test((lost.error || {}).message)], [false, "INVALID_AUTHORING_TRANSFER_TARGET", true], "the notes of the author stay: " + lost.source);
+	var kept = moved(authored.replace(/\n/g, end), "nodes[0]", "nodes[2].else");
+	same([kept.ok, /module note/.test(kept.source), /function note/.test(kept.source), /else \{\r?\n    log/.test(kept.source)], [true, true, true, true], "a move written in place is done: " + JSON.stringify(kept.error));
+});
 print("palette-step-to-fill OK (" + checks + " checks)");
