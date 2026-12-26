@@ -39,5 +39,7 @@ var button = front("authoringPalette", { focusPath: pathOf(/\.structure\.open$/)
 same([groups(button)[0], inCategory(button, "Svelte / Events")], ["Svelte / Events", ["OnClick"]], "a button begins with the events it raises");
 same(inCategory(button, "Svelte / Other browser events").indexOf("OnClick"), -1, "once");
 same(groups(button).pop(), "Svelte / Other browser events", "the other events come last");
+var events = front("authoringPalette", { focusPath: pathOf(/\.structure\.open\.events$/), position: "inside" });
+same([groups(events)[0], inCategory(events, "Svelte / Events")], ["Svelte / Events", ["OnClick"]], "and so do its Events");
 same(groups(front("authoringPalette", { focusPath: pathOf(/\.openList$/), position: "inside" }))[0], "Svelte / Actions", "an event begins with the actions");
 print("palette-order OK (" + checks + " checks)");

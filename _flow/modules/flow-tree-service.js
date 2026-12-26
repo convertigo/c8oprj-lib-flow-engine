@@ -7312,8 +7312,10 @@
 		"Svelte / Feedback", "Svelte / Overlays", "Svelte / Navigation", "Svelte / Lists", "Svelte / Media", "Entities"];
 	var PALETTE_LAST = ["Svelte / FullSync", "Svelte / Variables", "Svelte / State", "Svelte / Lifecycle", "Svelte / Other browser events"];
 
-	// The events the component of the selected node raises, in the order of its props; null when it raises none.
-	function raisedEvents(node, descriptors) {
+	// The events the component of the selected node, or of the selected Events, raises, in the order of its props; null
+	// when it raises none.
+	function raisedEvents(info, descriptors) {
+		var node = info.node && info.node.kind === "frontendEvents" ? info.parent : info.node;
 		var tag = String(node && node.type || "");
 		var owner = tag && descriptors.filter(function (descriptor) {
 			return String(descriptor.tag || "") === tag && frontendArray(descriptor.handlers).length;
@@ -7449,7 +7451,7 @@
 				return entry.item;
 			});
 		} else if (!query) {
-			items = orderedPalette(items, raisedEvents(focusInfo.node, descriptors || []));
+			items = orderedPalette(items, raisedEvents(focusInfo, descriptors || []));
 		}
 		var requestedLimit = Math.floor(Number(request.limit || 0));
 		var limit = isFinite(requestedLimit) && requestedLimit > 0 ? Math.min(requestedLimit, 100) : 0;
