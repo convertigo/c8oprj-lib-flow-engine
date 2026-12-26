@@ -11,6 +11,7 @@ const _meta = {
       "kind": "text",
       "type": "string",
       "default": "FLOW_THROW",
+      "suggestions": ["VALIDATION_FAILED", "NOT_FOUND", "FORBIDDEN", "CONFLICT", "UNAVAILABLE"],
       "description": "Code by which the caller recognizes this error, e.g. VALIDATION_FAILED: error.code of the answer, unless a try catches the error. FLOW_THROW is the one of an error that has no code of its own.",
     },
     "message": {
@@ -24,6 +25,7 @@ const _meta = {
       "label": "Status code",
       "kind": "expression",
       "type": "number",
+      "suggestions": [400, 401, 403, 404, 409, 422, 429, 500, 503],
       "description": "Optional HTTP status, rarely needed: the SDK and the frontbuilder expect 200 with the error envelope. Set it only when a client outside the SDK requires one; standard REST codes belong to URL mapper operations.",
     },
     "details": {
