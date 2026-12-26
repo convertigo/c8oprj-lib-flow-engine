@@ -103,4 +103,10 @@ same(branches(fresh), [["Then", "nodes[0].then", 0], ["Else", "nodes[0].else", 0
 var thrown = add(fresh, "throw", "nodes[0].then"), logged = add(thrown, "log", "nodes[0].else");
 same(branches(logged), [["Then", "nodes[0].then", 1], ["Else", "nodes[0].else", 1]], "each takes its steps: " + logged);
 same(/if \(.*\) \{\n    throw .*\n  \} else \{\n    log/.test(body(logged)), true, "written as an author writes them: " + body(logged));
+// an object given to Return in its properties: one field of result each, as its source is read
+function returned(text, value) { return api("applyMutation", { flowSource: text, mutation: { op: "replace", path: "nodes[" + (text.match(/\n  \S/g).length - 1) + "].props.value", value: value } }); }
+var object = returned(source("  local.a = 1\n  return result\n"), { orders: "${local.a}", count: 3 });
+same([object.ok, body(object.source || "")], [true, "  local.a = 1\n  result.orders = local.a\n  result.count = 3\n  return result\n"], "an object is returned: " + JSON.stringify(object.error));
+var mixed = returned(source("  result.a = 1\n  return result\n"), { orders: 1 });
+same([mixed.ok, mixed.error.code], [false, "FLOW_RESULT_MIXED"], "not where another step fills result");
 print("palette-step-to-fill OK (" + checks + " checks)");

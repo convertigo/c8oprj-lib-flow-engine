@@ -338,9 +338,9 @@
 			// A v3 definition is written in v3, and only when reading the text back gives the same definition.
 			var v3 = env.renderFlowScriptV3(blocks, name, definition, request);
 			if (!v3.ok) {
-				var refusal = new Error("This Flow cannot be written as FlowScript v3 without changing its definition: " + v3.reason);
+				var refusal = new Error("This change cannot be written in the source of this Flow: read back, it gives other steps. Nothing was written.");
 				refusal.code = "FLOWSCRIPT_V3_RENDER_CHANGED_PROGRAM";
-				refusal.hint = "Nothing was written. Edit the FlowScript v3 text with code-patch or code-set.";
+				refusal.hint = "Edit the text of the Flow: the Code tab of the Studio, code-patch or code-set. Technical reason: " + v3.reason;
 				refusal.details = { reason: v3.reason };
 				throw refusal;
 			}

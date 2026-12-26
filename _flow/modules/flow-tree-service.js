@@ -8987,6 +8987,39 @@
 		});
 	}
 
+	// return { orders: …, count: 3 } of a v3 text is read as one field of result per key: an object given to a return in
+	// its properties is written result.orders = …, result.count = 3, return result. Refused where other steps fill result, which such a return leaves out.
+	function returnedFields(definition, blocks) {
+		var filled = "";
+		function eachList(nodes, visit) {
+			(nodes || []).slice().forEach(function (node) {
+				if (!node || typeof node !== "object") return;
+				childSlotNamesForMutation(blocks, node).forEach(function (slot) { if (Array.isArray(node[slot])) eachList(node[slot], visit); });
+				visit(nodes, node);
+			});
+		}
+		function fieldsOf(node) {
+			var value = blockName(node) === "return" && node.props && node.props.value;
+			var names = value && typeof value === "object" && !Array.isArray(value) ? Object.keys(value) : [];
+			return names.length && names.every(function (name) { return /^[A-Za-z_$][\w$]*$/.test(name); }) ? names : [];
+		}
+		eachList(definition.nodes, function (_nodes, node) {
+			[node.out, blockName(node) === "set" && node.props && node.props.path].forEach(function (path) { if (/^result\./.test(String(path || ""))) filled = String(path); });
+		});
+		eachList(definition.nodes, function (nodes, node) {
+			var names = fieldsOf(node), value = node.props && node.props.value;
+			if (!names.length) return;
+			if (filled) {
+				raise("FLOW_RESULT_MIXED", "This Flow already fills " + filled + " in another step: this object would leave it out.", null,
+					"Keep Return on result, and give each value to result in a step (set result." + names[0] + "), or remove the steps that fill result first.");
+			}
+			var steps = names.map(function (name) { return { block: "set", props: { path: "result." + name, value: value[name] } }; });
+			steps.forEach(function (step) { toReadShape(step, blocks); });
+			node.props.value = "${result}";
+			nodes.splice.apply(nodes, [nodes.indexOf(node), 0].concat(steps));
+		});
+	}
+
 	function childSlotNamesForMutation(blocks, node) {
 		return childSlotNames(blocks, node, blockName, blockCatalog);
 	}
@@ -9473,6 +9506,7 @@
 			}
 			applyOneMutation(definition, mutation, blocks, returned);
 		});
+		if (target === "flow" && definition.flow && definition.flow.sourceVersion === 3) returnedFields(definition, blocks);
 		var native = target === "flow" && env.nativeFlowMetadata ? env.nativeFlowMetadata(definition.flow || {}) : null;
 		if (native) definition.flow = native.value;
 		if (target === "engine" && env.validateConfigurations) env.validateConfigurations(definition, request, configNamesBefore);
