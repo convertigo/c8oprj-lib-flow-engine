@@ -9214,6 +9214,12 @@
 		return broken;
 	}
 
+	// The steps a definition holds, in one order for it and its copy.
+	function stepsOf(value) {
+		if (!value || typeof value !== "object") return [];
+		return Object.keys(value).reduce(function (steps, key) { return steps.concat(stepsOf(value[key])); }, value.block !== undefined ? [value] : []);
+	}
+
 	function applyOneMutation(root, mutation, blocks, returned) {
 		mutation = mutation || {};
 		var op = String(mutation.op || "replace");
@@ -9578,6 +9584,7 @@
 		// the definition of the FlowScript text the request holds, before the mutations: what they change is written there
 		var written = target === "flow" && renderFlowScript && env.flowScriptLocalEdit && requestFlowScript(request)
 			? JSON.parse(JSON.stringify(definition)) : null;
+		var steps = written ? stepsOf(definition) : [];
 		var returned = target === "flow" ? returnStatementIndex(request, blocks) : null;
 		var broken = target === "flow" ? brokenChains(definition) : [];
 		mutations.forEach(function (mutation) {
@@ -9623,7 +9630,9 @@
 		// of a property or of a statement ("local"), or the statement written again ("statement"); else the whole source
 		// is written from the definition ("whole").
 		var headerSource = target === "flow" && renderFlowScript ? flowInputsHeaderSource(request, definition, mutations, blocks) : null;
-		var localEdit = !headerSource && written ? env.flowScriptLocalEdit(blocks, request.flowSource, written, definition) : null;
+		var staying = written ? stepsOf(definition) : [];
+		var localEdit = !headerSource && written ? env.flowScriptLocalEdit(blocks, request.flowSource, written, definition,
+			stepsOf(written).filter(function (step, at) { return staying.indexOf(steps[at]) < 0; })) : null;
 		// a const or a let renamed with its reads: the local has the new name in the tree as in the text
 		if (localEdit && localEdit.definition) {
 			definition = localEdit.definition;

@@ -52,6 +52,34 @@ var laid = "  const n = input.items\n    .filter(row => row.open) // open ones\n
 removed("the first, on its line", laid, 0, laid.replace("\n    .filter(row => row.open) // open ones", ""), { n: [7, 8] });
 removed("the second, on its line", laid, 1, laid.replace("\n    /* keep map */ .map(row => row.id)", ""), { n: [{ id: 7, open: true }] });
 removed("the last, on its line", laid, 2, laid.replace("\n    // two at most\n    .slice(0, 2)", ""), { n: [7] });
+// two steps that say the same: the one asked for leaves, with its own comment
+var first = "\n    /* first */ .filter(row => row.open)", second = "\n    /* second */ .filter(row => row.open) // end";
+var twice = "  const n = input.items" + first + second + "\n    .map(row => row.id)\n  return { n }";
+removed("the first of the same", twice, 0, twice.replace(first, ""), { n: [7] });
+removed("the second of the same", twice, 1, twice.replace(second, ""), { n: [7] });
+removed("both of the same", twice, [1, 0], twice.replace(first + second, ""), { n: [7, 8] });
+var ended = "  const n = input.items" + first + second + "\n  return { n }";
+removed("the first of the same, no other step", ended, 0, ended.replace(first, ""), { n: [{ id: 7, open: true }] });
+// (what ends the line of the statement is the comment of the statement)
+removed("the last of the same", ended, 1, ended.replace(second, " // end"), { n: [{ id: 7, open: true }] });
+var thrice = "  const n = input.items" + first + second + "\n    /* third */ .filter(row => row.open)\n  return { n }";
+removed("the last two of the same", thrice, [2, 1], thrice.replace(second + "\n    /* third */ .filter(row => row.open)", ""), { n: [{ id: 7, open: true }] });
+removed("the first and the last of the same", thrice, [2, 0], thrice.replace(first, "").replace("\n    /* third */ .filter(row => row.open)", ""), { n: [{ id: 7, open: true }] });
+// a comment a blank line parts from the step is not its own
+var apart = twice.replace(first, "\n    // general\n    /* over\n\n    lines */\n" + first);
+removed("the first, after a comment apart", apart, 0, apart.replace(first, ""), { n: [7] });
+removed("the second, after a comment apart", apart, 1, apart.replace(second, ""), { n: [7] });
+// the comment that ends the line of the step before stays there, whatever follows the statement
+var noted = "  // above\n  const n = input.items\n    .filter(row => row.open) // open ones\n    .map(row => row.id)\n  return { n }";
+[noted, noted.replace("  return", "  // answer\n  return"), noted.replace("  return", "\n  // answer\n  return")].forEach(function (body) {
+	removed("the last, after a comment that ends a line", body, 1, body.replace("\n    .map(row => row.id)", ""), { n: [{ id: 7, open: true }] });
+});
+removed("the last, both with a comment", noted.replace("row.id)", "row.id) // ids"), 1, noted.replace("\n    .map(row => row.id)", " // ids"), { n: [{ id: 7, open: true }] });
+var within = "  if (input.items) {\n    result.n = input.items\n      .filter(row => row.open) // open ones\n      .map(row => row.id)\n  }\n  return result";
+var inner = api("applyMutation", { target: "flow", name: "Example", flowSource: program(within), mutation: { op: "delete", path: "nodes[0].then[1]" } });
+same([inner.ok, inner.source], [true, program(within.replace("\n      .map(row => row.id)", ""))], "the last, at the end of a condition");
+var both = api("applyMutation", { target: "flow", name: "Example", flowSource: program(noted), mutations: [{ op: "delete", path: "nodes[1]" }, { op: "replace", path: "nodes[0].comment", value: "new" }] });
+same([both.ok, both.source.indexOf("// new") >= 0, both.source.indexOf("// above")], [true, true, -1], "a comment changed with it is written");
 removed("text that looks like a step", "  const n = input.items.filter(row => row.id !== \").map(\").map(row => row.id)\n  return { n }", 0,
 	"  const n = input.items.map(row => row.id)\n  return { n }", { n: [7, 8] });
 // the last one, over more than the step before: what it worked on takes its place

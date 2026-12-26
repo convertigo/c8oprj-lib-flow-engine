@@ -4643,8 +4643,8 @@
 	// A tree mutation on a FlowScript text written by hand: the text of what changed, or of the statement that holds
 	// it, and nothing else of the source (flowscript-v3-local-edit.js). Kept only when reading it gives the mutated
 	// definition, as the guard of a rendering (or the definition the answer gives, for a const or a let renamed with
-	// its reads); null when the whole source is to be written again.
-	function flowScriptLocalEdit(blocks, code, before, after) {
+	// its reads); null when the whole source is to be written again. gone: the steps of before that left the tree.
+	function flowScriptLocalEdit(blocks, code, before, after, gone) {
 		var places = flowScriptPlaces(blocks, code);
 		if (!places) return null;
 		var env = flowScriptV3RendererEnv(blocks), v3 = flowScriptV3RendererService();
@@ -4668,8 +4668,32 @@
 		var expected = compared(after);
 		return loadEngineModule("flowscript-v3-local-edit.js").edit(code, places, before, after, {
 			comparable: env.comparableDefinition,
+			gone: gone || [],
 			declarable: v3.declarable,
 			pieces: function (definition, options) { return v3.create(renderBlocks, definition, Object.assign({ declare: true }, options), env); },
+			// the definition of a text that says the same with its comments read at another step (one that ends a line belongs
+			// to the step after it), when the mutation changes no comment itself; null for another text
+			regrouped: function (text) {
+				function parts(definition) {
+					var comments = [];
+					function bare(value) {
+						if (Array.isArray(value)) return value.filter(function (item) { return !item || item.block !== "comment" || !comments.push(item.props); }).map(bare);
+						if (!value || typeof value !== "object") return value;
+						var out = {};
+						Object.keys(value).forEach(function (key) {
+							if (key === "comment" && value.block !== undefined) comments.push(value[key]);
+							else out[key] = bare(value[key]);
+						});
+						return out;
+					}
+					return [JSON.stringify(bare(JSON.parse(compared(definition)))), JSON.stringify(comments)];
+				}
+				try {
+					var read = readFlowScriptV3Definition(blocks, text), wanted = parts(after);
+					if (parts(read)[0] !== wanted[0] || parts(before)[1] !== wanted[1]) return null;
+					return Object.assign({}, after, { nodes: read.nodes }, read.helpers ? { helpers: read.helpers } : {});
+				} catch (refused) { return null; }
+			},
 			reads: function (text, definition) {
 				try { return compared(readFlowScriptV3Definition(blocks, text)) === (definition ? compared(definition) : expected); }
 				catch (refused) { return false; }
