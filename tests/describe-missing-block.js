@@ -39,7 +39,7 @@ try {
 	] } }), ["nodes[1].then[0]", "nodes[1].else[0]", "nodes[2].body[0]"]);
 
 	var source = [
-		'const _flow = { sourceVersion: 2 }',
+		'const _flow = { sourceVersion: 2, inputs: { flag: { type: "boolean" } } }',
 		'function Example({ input, config, result }) {',
 		'  local.before = 1',
 		'  if (input.flag) {',
