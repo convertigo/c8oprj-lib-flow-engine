@@ -32,6 +32,8 @@
 		return ["nodes", "do", "then", "else", "catch", "finally"].map(normalizeSlotDefinition);
 	}
 
+	// The branches of a step: those that hold steps, and the empty ones that accept some (the Then and the Else of a new
+	// if), without which nothing could be added to them.
 	function activeSlots(node, catalog) {
 		var active = [];
 		slotDefinitions(catalog).forEach(function (definition) {
@@ -45,8 +47,11 @@
 						name: name,
 						nodes: nodes
 					}));
-					break;
+					return;
 				}
+			}
+			if (!definition.inline && (definition.accepts !== undefined || definition.acceptsFrom !== undefined)) {
+				active.push(Object.assign({}, definition, { id: definition.name, nodes: [] }));
 			}
 		});
 		return active;

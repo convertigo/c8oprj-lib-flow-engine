@@ -29,11 +29,13 @@
 			<div class="toolbar">
 				<button class="secondary" data-action="format-json">Format JSON</button>
 				<button class="secondary" data-action="nullish">??</button>
-				<button class="secondary" data-insert=" && ">&&</button>
-				<button class="secondary" data-insert=" || ">||</button>
-				<button class="secondary" data-insert=" >= ">&gt;=</button>
-				<button class="secondary" data-insert=" <= ">&lt;=</button>
-				<button class="secondary" data-insert=" ?  : ">?:</button>
+				<button class="secondary" data-insert=" == " title="Is equal to">==</button>
+				<button class="secondary" data-insert=" != " title="Is different from">!=</button>
+				<button class="secondary" data-insert=" && " title="And">&&</button>
+				<button class="secondary" data-insert=" || " title="Or">||</button>
+				<button class="secondary" data-insert=" >= " title="Is at least">&gt;=</button>
+				<button class="secondary" data-insert=" <= " title="Is at most">&lt;=</button>
+				<button class="secondary" data-insert=" ?  : " title="Condition ? value when true : value when false">?:</button>
 			</div>
 			<label class="simpleLabel">Expression
 				<textarea part="input" spellcheck="false" rows="1"></textarea>

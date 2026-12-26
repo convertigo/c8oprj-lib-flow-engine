@@ -92,4 +92,15 @@ var unread = api("describeTree", { target: "flow", flowSource: "const _flow = { 
 var told = [];
 (function walk(nodes) { (nodes || []).forEach(function (node) { (node.diagnostics || []).forEach(function (entry) { told.push([node.path, entry.code, /Did you mean local\.orders\?/.test(entry.message), entry.severity]); }); walk(node.children); }); })(unread.children);
 same(told, [["nodes[1].then[0]", "FLOWSCRIPT_LOCAL_NOT_ASSIGNED", true, "warning"]], "a variable nobody assigns is told on its reader");
+// the branches of a new if are shown empty, as those of the If Then Else step: a block goes in each of them
+var fresh = add(source("  return result\n"), "if");
+function branches(text) {
+	var found = [];
+	(function walk(nodes) { nodes.forEach(function (node) { if (node.kind === "slot") found.push([node.summary, node.path, (node.children || []).length]); walk(node.children || []); }); })(tree(text).children);
+	return found;
+}
+same(branches(fresh), [["Then", "nodes[0].then", 0], ["Else", "nodes[0].else", 0]], "the branches of a new if");
+var thrown = add(fresh, "throw", "nodes[0].then"), logged = add(thrown, "log", "nodes[0].else");
+same(branches(logged), [["Then", "nodes[0].then", 1], ["Else", "nodes[0].else", 1]], "each takes its steps: " + logged);
+same(/if \(.*\) \{\n    throw .*\n  \} else \{\n    log/.test(body(logged)), true, "written as an author writes them: " + body(logged));
 print("palette-step-to-fill OK (" + checks + " checks)");
