@@ -1387,13 +1387,21 @@
 			} finally { activation.leave(); }
 		}
 
+		// A step that is not active does not run; in a chain, its list goes through, as if the step was absent.
+		function passOver(ctx, node) {
+			var passed = env.passedOver ? env.passedOver(node) : null;
+			if (passed) ctx.write(passed.props.path, ctx.expr(passed.props.value.slice(2, -1)));
+			return undefined;
+		}
+
 		function prepareNodeExecutor(node, block, name, out, writer, runner) {
 			if (!block) {
 				return null;
 			}
 			// No participant transport on this engine: retain the ordinary runner, without a signal read.
 			if (!blockDebugSignal) return function (ctx) {
-				if (ctx.stopped || node.disabled) return undefined;
+				if (ctx.stopped) return undefined;
+				if (node.disabled) return passOver(ctx, node);
 				ensureCanContinue(ctx, node);
 				var result = runner ? runner(ctx, node) : block.run(ctx, node);
 				ensureCanContinue(ctx, node);
@@ -1402,9 +1410,8 @@
 				return result;
 			};
 			return function (ctx) {
-				if (ctx.stopped || node.disabled) {
-					return undefined;
-				}
+				if (ctx.stopped) return undefined;
+				if (node.disabled) return passOver(ctx, node);
 				ensureCanContinue(ctx, node);
 				var result = blockDebugSignal.active ? invokeDebugBlock(ctx, node, block, runner)
 					: runner ? runner(ctx, node) : block.run(ctx, node);
@@ -1535,7 +1542,8 @@
 		}
 
 		function executeAttributedNode(ctx, node) {
-			if (ctx.stopped || !node || node.disabled) return undefined;
+			if (ctx.stopped || !node) return undefined;
+			if (node.disabled) return passOver(ctx, node);
 			var ordinal = ctx.allocationNodeIds.get(node);
 			if (ordinal === undefined) { ordinal = ctx.allocationNodeCount++; ctx.allocationNodeIds.set(node, ordinal); }
 			var allocation = ctx.allocationTrace.open("node", String(ctx.request.flowQName || ctx.request.flowName || "") + ":" + ordinal + ":" + String(node.id || nodePath(node) || ""), blockName(node));
@@ -1586,9 +1594,8 @@
 		}
 
 		function executeNodeBody(ctx, node) {
-			if (ctx.stopped || !node || node.disabled) {
-				return undefined;
-			}
+			if (ctx.stopped || !node) return undefined;
+			if (node.disabled) return passOver(ctx, node);
 			var prepareStarted = ctx.profile ? nanoTime() : 0;
 			var direct = ensurePreparedNode(ctx, node);
 			profileAdd(ctx, "executeNodePrepareMs", prepareStarted);

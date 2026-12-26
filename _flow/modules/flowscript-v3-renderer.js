@@ -290,7 +290,7 @@
 				if (node.comment !== undefined && plan[index - 1] || node.disabled !== undefined || (node.id && node.id !== node.__flowImplicitId)) return;
 				if (countOccurrences(definitionText, String(target)) !== 2) return;
 				var consumer = nodes[index + 1];
-				if (!consumer || countOccurrences(JSON.stringify(consumer.props || {}), String(target)) !== 1 || consumer.__flowBlankBefore || consumer.comment !== undefined) return;
+				if (!consumer || countOccurrences(JSON.stringify(consumer.props || {}), String(target)) !== 1 || consumer.__flowBlankBefore || consumer.comment !== undefined || consumer.disabled !== undefined) return;
 				if (countOccurrences(JSON.stringify(Object.assign({}, consumer, { props: null })), String(target)) !== 0) return;
 				plan[index] = { target: String(target) };
 			});
@@ -309,7 +309,7 @@
 		// on a negated filter, .length == 0.
 		function idiom(producer, consumer, target, ctx, key) {
 			if (blockOf(producer) !== "list.filter" || blockOf(consumer) !== "set" || !sameKeys(consumer.props || {}, ["path", "value"])
-				|| consumer.out !== undefined || consumer.disabled !== undefined || consumer.__flowScriptForm || consumer.__flowScriptDeclare
+				|| consumer.out !== undefined || consumer.disabled !== undefined || consumer.__flowScriptForm
 				|| !/^(local|result|parent)(\.[A-Za-z_$][\w$]*)+$/.test(String(consumer.props.path))
 				|| (consumer.id && consumer.id !== consumer.__flowImplicitId && !isIdentifier(consumer.id))) return null;
 			var read = expressionOf(consumer.props.value, env), props = effectiveProps(producer);
@@ -394,6 +394,10 @@
 				if (skip) { skip--; return; }
 				var key = path + "." + index;
 				var stepCtx = pending ? ctx.withLocals(withLocal(ctx.locals, pending.expression, pending.target)) : ctx;
+				// a condition reads a chain in brackets, (local.__chain1).length > 1, which its text does not have
+				if (pending && node.props && typeof node.props.condition === "string") {
+					node = Object.assign({}, node, { props: Object.assign({}, node.props, { condition: node.props.condition.replace("(" + pending.target + ")", pending.target) }) });
+				}
 				pending = null;
 				if (chains[index]) {
 					if (!chains[index - 1]) lead = node.comment === undefined ? null : { comment: node.comment, __flowBlankBefore: node.__flowBlankBefore };
@@ -461,22 +465,19 @@
 			}
 			if (plain && type === "set" && keys.length === 2 && hasOwn(effective, "path") && hasOwn(effective, "value")
 				&& /^(local|result|parent)(\.[A-Za-z_$][\w$]*)+$/.test(props.path) && choose(key, "set")) {
-				if (joined !== null && joined !== undefined) {
-					var joinedPath = expression(String(props.path), ctx.locals);
-					push(joinedPath + " = " + joined);
-					return;
-				}
-				var compoundText = node.__flowScriptForm && choose(key, "compound") ? compound(node, ctx) : null;
+				var isJoined = joined !== null && joined !== undefined;
+				var compoundText = !isJoined && node.__flowScriptForm && choose(key, "compound") ? compound(node, ctx) : null;
 				if (compoundText !== null) { push(compoundText); return; }
 				var declared = node.__flowScriptDeclare === "const" || node.__flowScriptDeclare === "let" ? simpleLocal(props.path) : "";
 				if (declared && isIdentifier(declared) && !RESERVED_NAMES.test(declared) && !BLOCK_NAMESPACES.test(declared) && !ctx.visible[declared]
-					&& node.disabled === undefined && choose(key, "declare")) {
+					&& choose(key, "declare")) {
 					ctx.declare(declared, props.path);
-					var initial = props.value === undefined || props.value === "${undefined}" ? "" : " = " + value(node, "value", props.value, ctx, indent, (indent + label + node.__flowScriptDeclare + " " + declared + " = ").length);
+					var initial = isJoined ? " = " + joined : props.value === undefined || props.value === "${undefined}" ? "" : " = " + value(node, "value", props.value, ctx, indent, (indent + label + node.__flowScriptDeclare + " " + declared + " = ").length);
 					push(node.__flowScriptDeclare + " " + declared + initial);
 					return;
 				}
 				var written = expression(String(props.path), ctx.locals);
+				if (isJoined) { push(written + " = " + joined); return; }
 				push(written + " = " + value(node, "value", props.value, ctx, indent, (indent + label + written + " = ").length));
 				return;
 			}

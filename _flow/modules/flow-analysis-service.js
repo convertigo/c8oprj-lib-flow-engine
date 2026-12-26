@@ -1044,6 +1044,7 @@
 		}
 
 		function analyzeNode(ctx, node) {
+			if (node && node.disabled && env.passedOver) node = env.passedOver(node);
 			if (!node || node.disabled) {
 				return;
 			}
@@ -1178,6 +1179,7 @@
 		}
 
 		function analyzeNodeShallow(ctx, node, path) {
+			if (node && node.disabled && env.passedOver) node = env.passedOver(node);
 			if (!node || node.disabled) {
 				return null;
 			}
