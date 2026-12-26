@@ -1863,6 +1863,25 @@
 		});
 	}
 
+	// An input read by a step and declared nowhere, by path read: nobody sends it, so it is empty when the Flow runs.
+	function undeclaredInputDiagnostics(analysis, definition) {
+		var declared = Object.keys(inputDefinitionsFromDefinition(definition)), told = Object.create(null);
+		(analysis && analysis.nodes || []).forEach(function (node) {
+			(node.reads || []).forEach(function (path) {
+				var name = (/^input\.([A-Za-z_$][\w$]*)/.exec(String(path)) || [])[1];
+				if (!name || declared.indexOf(name) >= 0 || told[path]) return;
+				var nearest = nearestLocalName(name, declared);
+				told[path] = {
+					severity: "warning", code: "FLOWSCRIPT_INPUT_NOT_DECLARED", path: path,
+					message: "input." + name + " is read but it is not one of the Inputs of this Flow" +
+						(nearest ? ". Did you mean input." + nearest + "?" : "."),
+					next: (nearest ? "Read input." + nearest + " instead, or add " : "Add ") + name + " to the Inputs of the Flow."
+				};
+			});
+		});
+		return Object.keys(told).map(function (path) { return told[path]; });
+	}
+
 	function maxDiagnostics(request) {
 		request = request || {};
 		var value = request.maxDiagnostics !== undefined && request.maxDiagnostics !== null && request.maxDiagnostics !== ""
@@ -2010,6 +2029,7 @@
 	return {
 		listPageDiagnostics: listPageDiagnostics,
 		unassignedLocalDiagnostics: unassignedLocalDiagnostics,
+		undeclaredInputDiagnostics: undeclaredInputDiagnostics,
 		listPageContract: listPageContract,
 		inputVariablesFromDefinition: inputVariablesFromDefinition,
 		unknownBlockDiagnostic: unknownBlockDiagnostic,

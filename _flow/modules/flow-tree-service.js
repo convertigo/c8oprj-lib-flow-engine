@@ -5921,14 +5921,14 @@
 		return found;
 	}
 
-	// A diagnostic on a variable is told on each step that reads it.
+	// A diagnostic on a variable or an input is told on each step that reads it, once.
 	function readerDiagnostics(nodes, path, blocks, analysisById, diagnostics) {
 		var found = [];
 		(nodes || []).forEach(function (node, index) {
 			if (!node || typeof node !== "object") return;
 			var at = path + "/" + index, reads = (analysisById[env.nodePath(node)] || {}).reads || [];
 			diagnostics.forEach(function (diagnostic) {
-				if (reads.indexOf(diagnostic.path) >= 0) {
+				if (reads.indexOf(diagnostic.path) >= 0 && !found.some(function (other) { return other.path === at && other.message === diagnostic.message; })) {
 					found.push({ severity: diagnostic.severity, code: diagnostic.code, path: at, message: diagnostic.message, hint: diagnostic.next });
 				}
 			});
@@ -5967,9 +5967,9 @@
 				try {
 					var analysis = analyzeFlowDefinition(activeBlocks, definition, analysisRequest);
 					if (shown) analysisById = analysisByNodeId(analysis);
-					if (analysis.unassignedLocals && env.unassignedLocalDiagnostics) {
-						diagnostics = diagnostics.concat(readerDiagnostics(definition.nodes, "/nodes", activeBlocks, analysisByNodeId(analysis), env.unassignedLocalDiagnostics(analysis)));
-					}
+					var unread = analysis.unassignedLocals && env.unassignedLocalDiagnostics ? env.unassignedLocalDiagnostics(analysis) : [];
+					if (env.undeclaredInputDiagnostics) unread = unread.concat(env.undeclaredInputDiagnostics(analysis, definition));
+					if (unread.length) diagnostics = diagnostics.concat(readerDiagnostics(definition.nodes, "/nodes", activeBlocks, analysisByNodeId(analysis), unread));
 				} catch (error) {
 					if (error.code !== "UNKNOWN_BLOCK" && error.code !== "BLOCK_DEPENDENCY_MISSING") throw error;
 				}

@@ -7000,6 +7000,9 @@
 			unassignedLocalDiagnostics: function (analysis) {
 				return flowScriptValidationService().unassignedLocalDiagnostics(analysis, "");
 			},
+			undeclaredInputDiagnostics: function (analysis, definition) {
+				return flowScriptValidationService().undeclaredInputDiagnostics(analysis, definition);
+			},
 			listPageDiagnostics: function (definition, blocks) {
 				return flowScriptValidationService().listPageDiagnostics(definition, blocks, listPageEnv());
 			},
