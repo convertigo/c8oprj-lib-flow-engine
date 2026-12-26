@@ -33,6 +33,8 @@ var paths = [];
 (function walk(nodes) { (nodes || []).forEach(function (node) { paths.push(node.path); walk(node.children); }); })(front("authoringTree", { detail: "full" }).children);
 function pathOf(pattern) { return paths.filter(function (path) { return pattern.test(path); })[0]; }
 same(groups(front("authoringPalette", { focusPath: pathOf(/routes.*\.structure$/), position: "inside" })).slice(0, 3), ["Svelte / Widgets", "Svelte / Layout", "Svelte / Forms"], "a page begins with the widgets");
+var offered = front("authoringPalette", { focusPath: pathOf(/routes.*\.structure$/), position: "inside", limit: 500 }).items.map(function (item) { return item.label; });
+same(offered.filter(function (label, index) { return label === "FlowComponent" || offered.indexOf(label) !== index; }), [], "a page offers each component once, and not the root every page has");
 var button = front("authoringPalette", { focusPath: pathOf(/\.structure\.open$/), position: "inside" });
 same([groups(button)[0], inCategory(button, "Svelte / Events")], ["Svelte / Events", ["OnClick"]], "a button begins with the events it raises");
 same(inCategory(button, "Svelte / Other browser events").indexOf("OnClick"), -1, "once");
