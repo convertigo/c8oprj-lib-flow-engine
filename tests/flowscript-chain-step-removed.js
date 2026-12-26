@@ -80,6 +80,22 @@ var inner = api("applyMutation", { target: "flow", name: "Example", flowSource: 
 same([inner.ok, inner.source], [true, program(within.replace("\n      .map(row => row.id)", ""))], "the last, at the end of a condition");
 var both = api("applyMutation", { target: "flow", name: "Example", flowSource: program(noted), mutations: [{ op: "delete", path: "nodes[1]" }, { op: "replace", path: "nodes[0].comment", value: "new" }] });
 same([both.ok, both.source.indexOf("// new") >= 0, both.source.indexOf("// above")], [true, true, -1], "a comment changed with it is written");
+// what a property holds is data, even when it looks like a step with a comment
+var data = noted.replace("  return { n }", "  const b = [{ block: \"comment\", text: \"old\", comment: \"old\" }]\n  return { n, b }");
+[["nodes[1].props.value[0].text", "new", { block: "comment", text: "new", comment: "old" }], ["nodes[1].props.value[0].comment", "new", { block: "comment", text: "old", comment: "new" }],
+	["nodes[1].props.value", [{ block: "comment", text: "new" }], { block: "comment", text: "new" }]].forEach(function (change) {
+	var out = api("applyMutation", { target: "flow", name: "Example", flowSource: program(data), mutations: [{ op: "delete", path: "nodes[1]" }, { op: "replace", path: change[0], value: change[1] }] });
+	same([out.ok, result(out.source)], [true, { n: [{ id: 7, open: true }], b: [change[2]] }], "a step removed and the data " + change[0] + " changed");
+});
+removed("the last, after a comment on two lines", noted.replace("// open ones", "/* open\n    ones */"), 1, noted.replace("// open ones", "/* open\n    ones */").replace("\n    .map(row => row.id)", ""), { n: [{ id: 7, open: true }] });
+var twoNotes = noted.replace("// open ones", "/* open */ // ones");
+removed("the last, after two comments on a line", twoNotes, 1, twoNotes.replace("\n    .map(row => row.id)", ""), { n: [{ id: 7, open: true }] });
+removed("the first, with two comments on its line", twoNotes, 0, twoNotes.replace("\n    .filter(row => row.open) /* open */ // ones", ""), { n: [7, 8] });
+// many at once, in one chain and in two
+var five = [1, 2, 3, 4, 5].map(function (n) { return "\n    /* f" + n + " */ .filter(row => row.open)"; });
+removed("four of five", "  const n = input.items" + five.join("") + "\n  return { n }", [4, 3, 1, 0], "  const n = input.items" + five[2] + "\n  return { n }", { n: [{ id: 7, open: true }] });
+var pair = noted.replace("  return { n }", "  const m = input.items\n    .filter(row => !row.open) // closed ones\n    .map(row => row.id)\n  return { n, m }");
+removed("one in each of two statements", pair, [3, 1], pair.replace(/\n    \.map\(row => row\.id\)/g, ""), { n: [{ id: 7, open: true }], m: [{ id: 8, open: false }] });
 removed("text that looks like a step", "  const n = input.items.filter(row => row.id !== \").map(\").map(row => row.id)\n  return { n }", 0,
 	"  const n = input.items.map(row => row.id)\n  return { n }", { n: [7, 8] });
 // the last one, over more than the step before: what it worked on takes its place

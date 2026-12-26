@@ -4675,18 +4675,20 @@
 			// to the step after it), when the mutation changes no comment itself; null for another text
 			regrouped: function (text) {
 				function parts(definition) {
-					var comments = [];
-					function bare(value) {
-						if (Array.isArray(value)) return value.filter(function (item) { return !item || item.block !== "comment" || !comments.push(item.props); }).map(bare);
-						if (!value || typeof value !== "object") return value;
-						var out = {};
-						Object.keys(value).forEach(function (key) {
-							if (key === "comment" && value.block !== undefined) comments.push(value[key]);
-							else out[key] = bare(value[key]);
+					var comments = [], copy = JSON.parse(compared(definition));
+					// the steps only: what their properties hold is data
+					function bare(nodes) {
+						return (nodes || []).filter(function (node) {
+							if (!node || typeof node !== "object") return true;
+							if (node.block === "comment") { comments.push(node.props); return false; }
+							if (node.comment !== undefined) { comments.push(node.comment); delete node.comment; }
+							Object.keys(node).forEach(function (key) { if (key !== "props" && Array.isArray(node[key])) node[key] = bare(node[key]); });
+							return true;
 						});
-						return out;
 					}
-					return [JSON.stringify(bare(JSON.parse(compared(definition)))), JSON.stringify(comments)];
+					copy.nodes = bare(copy.nodes);
+					(copy.helpers || []).forEach(function (helper) { helper.nodes = bare(helper.nodes); });
+					return [JSON.stringify(copy), JSON.stringify(comments)];
 				}
 				try {
 					var read = readFlowScriptV3Definition(blocks, text), wanted = parts(after);

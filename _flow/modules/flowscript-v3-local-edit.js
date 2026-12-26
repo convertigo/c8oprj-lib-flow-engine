@@ -200,6 +200,7 @@
 	// not the one that ends the line above nor those a blank line parts from it, and the one that ends its own line.
 	function callsOf(code, from, to) {
 		var found = [], open = [], dot = null, last = from - 1;
+		var lineEnd = /^(?:[ \t]*\/\*(?:(?!\*\/)[\s\S])*\*\/)*[ \t]*(?:\/\/[^\r\n]*|(?=\r?\n))/;
 		for (var i = from; i < to; i++) {
 			var c = code.charAt(i), two = code.substring(i, i + 2), prior = last < from ? "" : code.charAt(last);
 			if (/\s/.test(c)) continue;
@@ -217,8 +218,8 @@
 			} else if (/[)\]}]/.test(c)) {
 				var call = open.pop();
 				if (call) {
-					var above = /^[ \t]*(?:\/\/[^\r\n]*|\/\*[^\n]*?\*\/[ \t]*(?=\r?\n))/.exec(code.substring(call.after, call.at));
-					var beside = /^[ \t]*(?:\/\/[^\r\n]*|\/\*[^\n]*?\*\/[ \t]*(?=\r?\n))/.exec(code.substring(i + 1, to));
+					var above = lineEnd.exec(code.substring(call.after, call.at));
+					var beside = lineEnd.exec(code.substring(i + 1, to));
 					var apart = /^[\s\S]*\S[ \t]*\r?\n(?=[ \t]*\r?\n)/.exec(code.substring(call.after, call.at)
 						.replace(/\/\*[\s\S]*?\*\/|\/\/[^\r\n]*/g, function (comment) { return new Array(comment.length + 1).join("x"); }));
 					found.push({ start: call.after + Math.max(above ? above[0].length : 0, apart ? apart[0].length : 0), close: i + 1, end: i + 1 + (beside ? beside[0].length : 0) });
@@ -246,7 +247,27 @@
 	// Steps removed from a chain leave the text of the others, with the comments between them: the calls are cut out of the
 	// statement, for a step whose text is known the one it ends with. Null when no cut gives the definition back.
 	function cutCalls(code, positioned, before, after, env) {
-		var cut = null, lighter, regrouped;
+		var cut = null, lighter, regrouped, known = [];
+		function without(calls) {
+			var text = code, chosen = calls.slice().sort(function (x, y) { return x.start - y.start; });
+			if (chosen.some(function (call, i) { return i && call.start < chosen[i - 1].end; })) return;
+			chosen.reverse().forEach(function (call) { text = text.substring(0, call.start) + text.substring(call.end); });
+			if (env.reads(text)) cut = { code: text, kind: "local" };
+			else if ((lighter = lighter === undefined ? withoutUnreadItems(after) : lighter) && env.reads(text, lighter)) cut = { code: text, kind: "local", definition: lighter };
+			else if (regrouped = env.regrouped(text)) cut = { code: text, kind: "local", definition: regrouped };
+		}
+		// the call a step that left ends with, undefined when its text is not known
+		function callOf(P) {
+			var span = (P.__flowScriptAt || {}).span, chain = P.__flowScriptChain, start = span && chain ? code.indexOf(chain, span[0]) : -1;
+			return start < 0 ? undefined : callsOf(code, span[0], span[1]).filter(function (call) { return call.close === start + chain.length; })[0];
+		}
+		function gather(P, B) {
+			if (!Array.isArray(P) || !Array.isArray(B) || P.length !== B.length) return;
+			B.forEach(function (node, i) {
+				if (env.gone.indexOf(node) >= 0) known.push(callOf(P[i]));
+				slots(node).forEach(function (slot) { gather(P[i][slot], node[slot]); });
+			});
+		}
 		function visit(P, B, A) {
 			if (cut || !Array.isArray(P) || !Array.isArray(B) || !Array.isArray(A) || P.length !== B.length) return;
 			var gone = B.length - A.length, at = 0;
@@ -254,19 +275,9 @@
 			// (what a step worked on may have taken its place)
 			if (gone > 0 && gone < 4 || !gone && at < A.length && /^list\./.test(blockOf(B[at])) && blockOf(A[at]) === "set") {
 				var span = P[at] && (P[at].__flowScriptAt || {}).span, calls = span ? callsOf(code, span[0], span[1]) : [];
-				var ends = B.map(function (node, i) {
-					var chain = span && env.gone.indexOf(node) >= 0 && P[i].__flowScriptChain, start = chain ? code.indexOf(chain, span[0]) : -1;
-					return start < 0 ? -1 : start + chain.length;
-				}).filter(function (end) { return end >= 0; });
 				if (calls.length <= 12) (function choose(from, chosen) {
 					if (chosen.length === (gone || 1)) {
-						var text = code;
-						if (!ends.every(function (end) { return chosen.some(function (call) { return call.close === end; }); })) return;
-						if (chosen.some(function (call, i) { return i && call.start < chosen[i - 1].end; })) return;
-						chosen.slice().reverse().forEach(function (call) { text = text.substring(0, call.start) + text.substring(call.end); });
-						if (env.reads(text)) cut = { code: text, kind: "local" };
-						else if ((lighter = lighter === undefined ? withoutUnreadItems(after) : lighter) && env.reads(text, lighter)) cut = { code: text, kind: "local", definition: lighter };
-						else if (regrouped = env.regrouped(text)) cut = { code: text, kind: "local", definition: regrouped };
+						if (known.every(function (one) { return !one || chosen.some(function (call) { return call.close === one.close; }); })) without(chosen);
 						return;
 					}
 					for (var i = from; i < calls.length && !cut; i++) choose(i + 1, chosen.concat(calls[i]));
@@ -275,6 +286,10 @@
 				slots(node).forEach(function (slot) { visit(P[i][slot], node[slot], A[i][slot]); });
 			});
 		}
+		var helpers = positioned.helpers || [];
+		gather(positioned.nodes, before.nodes);
+		(before.helpers || []).forEach(function (helper, h) { gather((helpers[h] || {}).nodes, helper.nodes); });
+		if (known.length && known.every(Boolean)) without(known);
 		visit(positioned.nodes, before.nodes || [], after.nodes || []);
 		(before.helpers || []).forEach(function (helper, h) { visit(((positioned.helpers || [])[h] || {}).nodes, helper.nodes || [], ((after.helpers || [])[h] || {}).nodes); });
 		return cut;
