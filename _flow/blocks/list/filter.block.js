@@ -26,7 +26,7 @@ const _meta = {
       "kind": "expression",
       "type": "array",
       "default": "local.items",
-      "description": "Array to filter, for example local.pods.items after k8s.pod.get.",
+      "description": "List to filter, for example the rows a call returned: local.orders.items.",
     },
     "where": {
       "label": "Keep when",
@@ -35,7 +35,8 @@ const _meta = {
       "current": "item",
       "sourceProperty": "items",
       "default": "true",
-      "description": "Boolean expression evaluated for each item. Use current to read the item, for example current.phase == \"Running\" or current.name.includes(\"api\").",
+      "suggestions": ["true", "false"],
+      "description": "Condition an item meets to stay in the list. current is the item, for example current.status == \"open\" or current.name.includes(\"api\").",
     },
   },
   "runtime": "rhino",

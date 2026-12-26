@@ -5899,6 +5899,24 @@
 		return found;
 	}
 
+	// A diagnostic on a variable is told on each step that reads it.
+	function readerDiagnostics(nodes, path, blocks, analysisById, diagnostics) {
+		var found = [];
+		(nodes || []).forEach(function (node, index) {
+			if (!node || typeof node !== "object") return;
+			var at = path + "/" + index, reads = (analysisById[env.nodePath(node)] || {}).reads || [];
+			diagnostics.forEach(function (diagnostic) {
+				if (reads.indexOf(diagnostic.path) >= 0) {
+					found.push({ severity: diagnostic.severity, code: diagnostic.code, path: at, message: diagnostic.message, hint: diagnostic.next });
+				}
+			});
+			childSlotNamesForMutation(blocks, node).forEach(function (slot) {
+				if (Array.isArray(node[slot])) found = found.concat(readerDiagnostics(node[slot], at + "/" + slot, blocks, analysisById, diagnostics));
+			});
+		});
+		return found;
+	}
+
 	function describeTreeRequest(request, blocks) {
 		request = request || {};
 		var target = String(request.target || "flow");
@@ -5918,14 +5936,18 @@
 			var diagnostics = (env.listPageDiagnostics ? env.listPageDiagnostics(definition, activeBlocks) : [])
 				.concat(emptyPropertyDiagnostics(definition.nodes, "/nodes", activeBlocks));
 			definition = expandFlowDefinition(activeBlocks, definition, { authoring: true });
-			var analysisById = {};
-			if (request.includeAnalysis === true || request.includeProperties === true || request.includeSchema === true) {
+			var analysisById = {}, shown = request.includeAnalysis === true || request.includeProperties === true || request.includeSchema === true;
+			if (shown || env.unassignedLocalDiagnostics) {
 				var analysisRequest = Object.assign({}, request, {
 					allowRequestableSchema: false
 				});
 				analysisRequest.flowSource = sourceFromDefinition(definition);
 				try {
-					analysisById = analysisByNodeId(analyzeFlowDefinition(activeBlocks, definition, analysisRequest));
+					var analysis = analyzeFlowDefinition(activeBlocks, definition, analysisRequest);
+					if (shown) analysisById = analysisByNodeId(analysis);
+					if (analysis.unassignedLocals && env.unassignedLocalDiagnostics) {
+						diagnostics = diagnostics.concat(readerDiagnostics(definition.nodes, "/nodes", activeBlocks, analysisByNodeId(analysis), env.unassignedLocalDiagnostics(analysis)));
+					}
 				} catch (error) {
 					if (error.code !== "UNKNOWN_BLOCK" && error.code !== "BLOCK_DEPENDENCY_MISSING") throw error;
 				}

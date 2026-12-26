@@ -1478,7 +1478,9 @@
 
 		function normalizeInclude(include) {
 			if (include === undefined || include === null || include === "") {
-				return scopeNames.slice(0);
+				// what a step reads most comes first in a picker: the item of a loop, the variables, the inputs
+				var first = ["current", "local", "input"];
+				return first.concat(scopeNames.filter(function (scope) { return first.indexOf(scope) < 0; }));
 			}
 			if (typeof include === "string") {
 				include = [include];

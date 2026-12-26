@@ -6976,6 +6976,9 @@
 			unknownBlockDiagnostic: function (name) {
 				return flowScriptValidationService().unknownBlockDiagnostic(name);
 			},
+			unassignedLocalDiagnostics: function (analysis) {
+				return flowScriptValidationService().unassignedLocalDiagnostics(analysis, "");
+			},
 			listPageDiagnostics: function (definition, blocks) {
 				return flowScriptValidationService().listPageDiagnostics(definition, blocks, listPageEnv());
 			},

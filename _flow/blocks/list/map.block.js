@@ -26,7 +26,7 @@ const _meta = {
       "kind": "expression",
       "type": "array",
       "default": "local.items",
-      "description": "Array to transform, for example local.pods.items after k8s.pod.get.",
+      "description": "List to transform, for example the rows a call returned: local.orders.items.",
     },
     "select": {
       "label": "Select value",

@@ -2009,6 +2009,7 @@
 
 	return {
 		listPageDiagnostics: listPageDiagnostics,
+		unassignedLocalDiagnostics: unassignedLocalDiagnostics,
 		listPageContract: listPageContract,
 		inputVariablesFromDefinition: inputVariablesFromDefinition,
 		unknownBlockDiagnostic: unknownBlockDiagnostic,

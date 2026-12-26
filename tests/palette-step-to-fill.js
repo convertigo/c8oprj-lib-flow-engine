@@ -83,7 +83,15 @@ same(fieldsOf(filled, "parameters"), { today: { type: "date" }, owner: { type: "
 same(fieldsOf(filled, "key"), { id: {} }, "the identity of the entity");
 same(fieldsOf(filled, "values"), { label: { type: "string", description: "Name of the order" }, state: { type: "enum", "enum": ["OPEN", "DONE"] } },
 	"its fields, without the computed ones");
-same(fieldsOf(filled, "options").orderBy["enum"], ["label", "state", "total"], "a field named among the options is chosen");
+same(fieldsOf(filled, "options").orderBy["enum"], ["id", "label", "state", "total"], "a field named among the options is chosen");
 same(fieldsOf('  local.rows = demo.rows({ query: input.query, entity: "Gone" })\n', "parameters"), null, "nothing is told of what is not known");
 same(fieldsOf('  local.rows = demo.rows({ query: input.query, entity: "Gone" })\n', "values"), null, "nor of an entity that is gone");
+// a variable nobody assigns is told on the step that reads it, in a branch too, with the one its author may have meant
+var unread = api("describeTree", { target: "flow", flowSource: "const _flow = { sourceVersion: 3 }\n\nfunction Reads({ input, config, result }) {\n  local.orders = [1, 2]\n" +
+	"  if (input.all) {\n    local.open = list.filter({ items: local.order, where: current > 1 })\n  }\n  return { orders: local.orders, open: local.open }\n}\n" });
+var told = [];
+(function walk(nodes) { (nodes || []).forEach(function (node) { (node.diagnostics || []).forEach(function (entry) { told.push([node.path, entry.code, /Did you mean local\.orders\?/.test(entry.message), entry.severity]); }); walk(node.children); }); })(unread.children);
+same(told, [["nodes[1].then[0]", "FLOWSCRIPT_LOCAL_NOT_ASSIGNED", true, "warning"]], "a variable nobody assigns is told on its reader");
+var picked = api("context", { flowSource: "const _flow = { sourceVersion: 3, inputs: { all: { type: \"boolean\" } } }\n\nfunction Reads({ input, config, result }) {\n  local.orders = [1]\n  return { orders: local.orders }\n}\n" });
+same(Object.keys(picked.scopes).slice(0, 3), ["current", "local", "input"], "a picker begins with what a step reads most");
 print("palette-step-to-fill OK (" + checks + " checks)");
