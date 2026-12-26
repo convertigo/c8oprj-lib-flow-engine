@@ -42,37 +42,37 @@ var lines = [
 	var placeKeys = ["__flowScriptAt", "__flowScriptImports", "__flowScriptOtherBindings", "__flowScriptLabelledDeclaration"];
 	var bare = JSON.parse(JSON.stringify(placed.definition, function (key, value) { return placeKeys.indexOf(key) >= 0 ? undefined : value; }));
 	check(JSON.stringify(bare) === JSON.stringify(plain.definition), label + ": the places change nothing else of the definition");
-	check(nodes.map(function (node) { return node.block; }).join() === "list.filter,set,set,forEach,if,text.trim,set,set,set,return", label + ": the nodes: " + brief(nodes));
+	check(nodes.map(function (node) { return node.block; }).join() === "list.filter,set,forEach,if,text.trim,set,set,set,return", label + ": the nodes: " + brief(nodes));
 	check(JSON.stringify(placed.definition.__flowScriptImports) === '{"clean":"text.trim"}', label + ": the imports and their names: " + brief(placed.definition.__flowScriptImports));
 	check(JSON.stringify(placed.definition.__flowScriptOtherBindings) === '["Orders","big"]', label + ": the function and label names are available to the editor");
 
 	// a statement ends where its text ends: its semicolon is in it, the line end that follows is not
-	check(text(at(nodes[0]).span) === "const orders = input.rows.filter(order => order.total >= input.minTotal);" && JSON.stringify(at(nodes[1]).span) === JSON.stringify(at(nodes[0]).span),
-		label + ": the statement of a filter and of the declaration it fills: " + brief(at(nodes[0])));
-	check(text(at(nodes[2]).span) === "let total = 0", label + ": a statement without semicolon: " + JSON.stringify(text(at(nodes[2]).span)));
-	check(text(at(nodes[3].nodes[0]).span) === "total += order.amount" && at(nodes[3].nodes[0]).loop === true, label + ": a statement in a loop: " + brief(at(nodes[3].nodes[0])));
-	check(text(at(nodes[4].then[0]).span) === "throw { code: \"TOO_BIG\", message: `total ${total}` }", label + ": a throw: " + JSON.stringify(text(at(nodes[4].then[0]).span)));
-	check(text(at(nodes[4]).span).indexOf("big: if (total > 1000) {") === 0 && text(at(nodes[4]).label) === "big" && nodes[4].id === "big", label + ": a label: " + brief(at(nodes[4])));
-	check(/^return \{[^\n]*\}$/.test(text(at(nodes[9]).span)) && [6, 7, 8].every(function (index) { return JSON.stringify(at(nodes[index]).span) === JSON.stringify(at(nodes[9]).span); }),
+	check(text(at(nodes[0]).span) === "const orders = input.rows.filter(order => order.total >= input.minTotal);" && text(at(nodes[0]).props.$$out.at) === "orders" && at(nodes[0]).props.$$out.declares === true,
+		label + ": the statement of a filter, with the declaration it fills: " + brief(at(nodes[0])));
+	check(text(at(nodes[1]).span) === "let total = 0", label + ": a statement without semicolon: " + JSON.stringify(text(at(nodes[1]).span)));
+	check(text(at(nodes[2].nodes[0]).span) === "total += order.amount" && at(nodes[2].nodes[0]).loop === true, label + ": a statement in a loop: " + brief(at(nodes[2].nodes[0])));
+	check(text(at(nodes[3].then[0]).span) === "throw { code: \"TOO_BIG\", message: `total ${total}` }", label + ": a throw: " + JSON.stringify(text(at(nodes[3].then[0]).span)));
+	check(text(at(nodes[3]).span).indexOf("big: if (total > 1000) {") === 0 && text(at(nodes[3]).label) === "big" && nodes[3].id === "big", label + ": a label: " + brief(at(nodes[3])));
+	check(/^return \{[^\n]*\}$/.test(text(at(nodes[8]).span)) && [5, 6, 7].every(function (index) { return JSON.stringify(at(nodes[index]).span) === JSON.stringify(at(nodes[8]).span); }),
 		label + ": the fields of a returned object share its statement");
 
 	// the comment above a statement is its comment, with its place
-	check(nodes[3].comment === "the sum\nof the amounts" && text(at(nodes[3]).comment) === "// the sum" + eol + "  // of the amounts", label + ": the comment of a statement: " + brief(nodes[3].comment) + brief(at(nodes[3])));
+	check(nodes[2].comment === "the sum\nof the amounts" && text(at(nodes[2]).comment) === "// the sum" + eol + "  // of the amounts", label + ": the comment of a statement: " + brief(nodes[2].comment) + brief(at(nodes[2])));
 
 	// by property, the expression that gives it, and the names it is written with
-	var where = at(nodes[0]).props.where, added = at(nodes[3].nodes[0]).props.value;
+	var where = at(nodes[0]).props.where, added = at(nodes[2].nodes[0]).props.value;
 	check(text(where.at) === "order.total >= input.minTotal" && where.names.order === "current" && text(at(nodes[0]).props.items.at) === "input.rows", label + ": the test of a filter, with the name of its item: " + brief(at(nodes[0]).props));
-	check(text(added.at) === "order.amount" && JSON.stringify(added.wrap) === '["${local.total + (",")}"]' && at(nodes[3].nodes[0]).names.total === "local.total"
-		&& at(nodes[3].nodes[0]).names.order === "current", label + ": the operand of a +=, and what is around it in the stored value: " + brief(at(nodes[3].nodes[0])));
-	check(text(at(nodes[3]).props.items.at) === "orders" && text(at(nodes[4]).props.condition.at) === "total > 1000" && text(at(nodes[4].then[0]).props.message.at) === "`total ${total}`",
+	check(text(added.at) === "order.amount" && JSON.stringify(added.wrap) === '["${local.total + (",")}"]' && at(nodes[2].nodes[0]).names.total === "local.total"
+		&& at(nodes[2].nodes[0]).names.order === "current", label + ": the operand of a +=, and what is around it in the stored value: " + brief(at(nodes[2].nodes[0])));
+	check(text(at(nodes[2]).props.items.at) === "orders" && text(at(nodes[3]).props.condition.at) === "total > 1000" && text(at(nodes[3].then[0]).props.message.at) === "`total ${total}`",
 		label + ": the list of a loop, a condition, a property of a throw");
-	check(text(at(nodes[5]).props.text.at) === "input.name" && text(at(nodes[5]).props.$$comment.at) === '"trimmed"' && at(nodes[5]).props.$$comment.literal === true
-		&& text(at(nodes[5]).props.$$out.at) === "who" && at(nodes[5]).props.$$out.declares === true, label + ": the properties, an attribute and the declared output of a call: " + brief(at(nodes[5]).props));
-	check(text(at(nodes[2]).props.path.at) === "total" && at(nodes[2]).props.path.declares === true && text(at(nodes[2]).props.value.at) === "0", label + ": a declaration and its value: " + brief(at(nodes[2]).props));
-	check(text(at(nodes[6]).props.path.at) === "orders" && at(nodes[6]).props.path.key === "alone" && text(at(nodes[7]).props.path.at) === "count" && at(nodes[7]).props.path.key === "named"
-		&& text(at(nodes[7]).props.value.at) === "orders.length" && at(nodes[8]).props.value.key === "total", label + ": the fields of a returned object, named or alone: " + brief([at(nodes[6]).props, at(nodes[7]).props, at(nodes[8]).props]));
+	check(text(at(nodes[4]).props.text.at) === "input.name" && text(at(nodes[4]).props.$$comment.at) === '"trimmed"' && at(nodes[4]).props.$$comment.literal === true
+		&& text(at(nodes[4]).props.$$out.at) === "who" && at(nodes[4]).props.$$out.declares === true, label + ": the properties, an attribute and the declared output of a call: " + brief(at(nodes[4]).props));
+	check(text(at(nodes[1]).props.path.at) === "total" && at(nodes[1]).props.path.declares === true && text(at(nodes[1]).props.value.at) === "0", label + ": a declaration and its value: " + brief(at(nodes[1]).props));
+	check(text(at(nodes[5]).props.path.at) === "orders" && at(nodes[5]).props.path.key === "alone" && text(at(nodes[6]).props.path.at) === "count" && at(nodes[6]).props.path.key === "named"
+		&& text(at(nodes[6]).props.value.at) === "orders.length" && at(nodes[7]).props.value.key === "total", label + ": the fields of a returned object, named or alone: " + brief([at(nodes[5]).props, at(nodes[6]).props, at(nodes[7]).props]));
 	// the names of the statement: what is declared above it, not what it declares
-	check(at(nodes[2]).names.orders === "local.orders" && at(nodes[2]).names.total === undefined && at(nodes[9]).names.who === "local.who" && at(nodes[9]).names.clean === undefined,
-		label + ": the names in scope of a statement: " + brief(at(nodes[2]).names) + brief(at(nodes[9]).names));
+	check(at(nodes[1]).names.orders === "local.orders" && at(nodes[1]).names.total === undefined && at(nodes[8]).names.who === "local.who" && at(nodes[8]).names.clean === undefined,
+		label + ": the names in scope of a statement: " + brief(at(nodes[1]).names) + brief(at(nodes[8]).names));
 });
 print("flowscript-v3-reader-places: " + checks + " checks passed");
