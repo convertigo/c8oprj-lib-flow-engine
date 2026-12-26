@@ -4643,8 +4643,9 @@
 	// A tree mutation on a FlowScript text written by hand: the text of what changed, or of the statement that holds
 	// it, and nothing else of the source (flowscript-v3-local-edit.js). Kept only when reading it gives the mutated
 	// definition, as the guard of a rendering (or the definition the answer gives, for a const or a let renamed with
-	// its reads); null when the whole source is to be written again. gone: the steps of before that left the tree.
-	function flowScriptLocalEdit(blocks, code, before, after, gone) {
+	// its reads); null when the whole source is to be written again. gone: the steps of before that left the tree;
+	// onlyRemoved: the mutation removes, and changes nothing else.
+	function flowScriptLocalEdit(blocks, code, before, after, gone, onlyRemoved) {
 		var places = flowScriptPlaces(blocks, code);
 		if (!places) return null;
 		var env = flowScriptV3RendererEnv(blocks), v3 = flowScriptV3RendererService();
@@ -4672,8 +4673,9 @@
 			declarable: v3.declarable,
 			pieces: function (definition, options) { return v3.create(renderBlocks, definition, Object.assign({ declare: true }, options), env); },
 			// the definition of a text that says the same with its comments read at another step (one that ends a line belongs
-			// to the step after it), when the mutation changes no comment itself; null for another text
+			// to the step after it), for a mutation that only removes steps; null for another text
 			regrouped: function (text) {
+				if (!onlyRemoved) return null;
 				function parts(definition) {
 					var comments = [], copy = JSON.parse(compared(definition));
 					// the steps only: what their properties hold is data

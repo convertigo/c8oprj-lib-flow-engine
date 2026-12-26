@@ -9632,7 +9632,8 @@
 		var headerSource = target === "flow" && renderFlowScript ? flowInputsHeaderSource(request, definition, mutations, blocks) : null;
 		var staying = written ? stepsOf(definition) : [];
 		var localEdit = !headerSource && written ? env.flowScriptLocalEdit(blocks, request.flowSource, written, definition,
-			stepsOf(written).filter(function (step, at) { return staying.indexOf(steps[at]) < 0; })) : null;
+			stepsOf(written).filter(function (step, at) { return staying.indexOf(steps[at]) < 0; }),
+			mutations.every(function (mutation) { return mutation && /^(delete|remove)$/.test(mutation.op); })) : null;
 		// a const or a let renamed with its reads: the local has the new name in the tree as in the text
 		if (localEdit && localEdit.definition) {
 			definition = localEdit.definition;

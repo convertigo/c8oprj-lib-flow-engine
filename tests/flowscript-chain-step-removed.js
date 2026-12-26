@@ -91,6 +91,11 @@ removed("the last, after a comment on two lines", noted.replace("// open ones", 
 var twoNotes = noted.replace("// open ones", "/* open */ // ones");
 removed("the last, after two comments on a line", twoNotes, 1, twoNotes.replace("\n    .map(row => row.id)", ""), { n: [{ id: 7, open: true }] });
 removed("the first, with two comments on its line", twoNotes, 0, twoNotes.replace("\n    .filter(row => row.open) /* open */ // ones", ""), { n: [7, 8] });
+// a note given to another step in the same request goes to that one
+var moved = "  // note B\n  const a = input.items.filter(row => row.open).map(row => row.id)\n  const b = input.items.filter(row => row.open).map(row => row.id)\n  return { a, b }";
+var noteMoved = api("applyMutation", { target: "flow", name: "Example", flowSource: program(moved), mutations: [{ op: "delete", path: "nodes[3]" }, { op: "delete", path: "nodes[1]" },
+	{ op: "replace", path: "nodes[0].comment", value: "" }, { op: "replace", path: "nodes[1].comment", value: "note B" }] });
+same([noteMoved.ok, /\n  const a = [^\n]*\n  \/\/ note B\n  const b = /.test(noteMoved.source), noteMoved.source.split("note B").length], [true, true, 2], "a note moved to the other chain");
 // many at once, in one chain and in two
 var five = [1, 2, 3, 4, 5].map(function (n) { return "\n    /* f" + n + " */ .filter(row => row.open)"; });
 removed("four of five", "  const n = input.items" + five.join("") + "\n  return { n }", [4, 3, 1, 0], "  const n = input.items" + five[2] + "\n  return { n }", { n: [{ id: 7, open: true }] });
