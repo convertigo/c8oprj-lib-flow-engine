@@ -9214,6 +9214,19 @@
 		return broken;
 	}
 
+	// Whether some of the mutations of a request remove, and whether they do only that; those of a batch count one by one.
+	function removals(mutations) {
+		var some = false, others = false;
+		(function each(list) {
+			(list || []).forEach(function (mutation) {
+				if (mutation && mutation.op === "batch") each(mutation.mutations);
+				else if (mutation && /^(delete|remove)$/.test(mutation.op)) some = true;
+				else others = true;
+			});
+		})(mutations);
+		return { some: some, only: some && !others };
+	}
+
 	// The steps a definition holds, in one order for it and its copy.
 	function stepsOf(value) {
 		if (!value || typeof value !== "object") return [];
@@ -9603,7 +9616,7 @@
 			applyOneMutation(definition, mutation, blocks, returned);
 		});
 		if (target === "flow" && definition.flow && definition.flow.sourceVersion === 3) returnedFields(definition, blocks);
-		if (target === "flow" && mutations.some(function (mutation) { return mutation && mutation.op === "delete"; })
+		if (target === "flow" && removals(mutations).some
 				&& brokenChains(definition).some(function (name) { return broken.indexOf(name) < 0; })) {
 			raise("FLOW_STEP_READ", "The next step works on the value of this one: it would have none.", null, "Remove the next step first, or change what it reads.");
 		}
@@ -9633,7 +9646,7 @@
 		var staying = written ? stepsOf(definition) : [];
 		var localEdit = !headerSource && written ? env.flowScriptLocalEdit(blocks, request.flowSource, written, definition,
 			stepsOf(written).filter(function (step, at) { return staying.indexOf(steps[at]) < 0; }),
-			mutations.every(function (mutation) { return mutation && /^(delete|remove)$/.test(mutation.op); })) : null;
+			removals(mutations).only) : null;
 		// a const or a let renamed with its reads: the local has the new name in the tree as in the text
 		if (localEdit && localEdit.definition) {
 			definition = localEdit.definition;

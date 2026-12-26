@@ -91,6 +91,14 @@ removed("the last, after a comment on two lines", noted.replace("// open ones", 
 var twoNotes = noted.replace("// open ones", "/* open */ // ones");
 removed("the last, after two comments on a line", twoNotes, 1, twoNotes.replace("\n    .map(row => row.id)", ""), { n: [{ id: 7, open: true }] });
 removed("the first, with two comments on its line", twoNotes, 0, twoNotes.replace("\n    .filter(row => row.open) /* open */ // ones", ""), { n: [7, 8] });
+// the same, however the request groups its removals
+var last = { op: "delete", path: "nodes[1]" }, renamed = { op: "replace", path: "nodes[0].comment", value: "new" };
+[[{ op: "remove", path: "nodes[1]" }], [{ op: "batch", mutations: [last] }], [{ op: "batch", mutations: [{ op: "batch", mutations: [{ op: "remove", path: "nodes[1]" }] }] }]].forEach(function (mutations) {
+	var out = api("applyMutation", { target: "flow", name: "Example", flowSource: program(noted), mutations: mutations });
+	same([out.ok, out.source], [true, program(noted.replace("\n    .map(row => row.id)", ""))], "removed by " + JSON.stringify(mutations));
+});
+var grouped = api("applyMutation", { target: "flow", name: "Example", flowSource: program(noted), mutations: [{ op: "batch", mutations: [last, renamed] }] });
+same([grouped.ok, /\/\/ new/.test(grouped.source), /above/.test(grouped.source)], [true, true, false], "a batch that also changes a comment");
 // a note given to another step in the same request goes to that one
 var moved = "  // note B\n  const a = input.items.filter(row => row.open).map(row => row.id)\n  const b = input.items.filter(row => row.open).map(row => row.id)\n  return { a, b }";
 var noteMoved = api("applyMutation", { target: "flow", name: "Example", flowSource: program(moved), mutations: [{ op: "delete", path: "nodes[3]" }, { op: "delete", path: "nodes[1]" },
@@ -127,6 +135,10 @@ same([inside.source, result(inside.source)], [program(looped.replace(".filter(ro
 // a step that makes the value the next one reads, a call for instance, is not left out alone
 var called = "  const n = date.today({}).slice(0, 1)\n  return { n }", alone = without(called, 0);
 same([alone.ok, (alone.error || {}).code], [false, "FLOW_STEP_READ"], "a call the next step reads");
+[{ op: "remove", path: "nodes[0]" }, { op: "batch", mutations: [{ op: "delete", path: "nodes[0]" }] }].forEach(function (mutation) {
+	var out = api("applyMutation", { target: "flow", name: "Example", flowSource: program(called), mutation: mutation });
+	same([out.ok, (out.error || {}).code], [false, "FLOW_STEP_READ"], "the same, by " + mutation.op);
+});
 // a move is no removal
 var moved = api("applyMutation", { target: "flow", name: "Example", flowSource: program("  const a = 1\n" + two), mutation: { op: "move", from: "nodes[0]", path: "nodes", index: 2 } });
 same([moved.ok, result(moved.source)], [true, { open: [7] }], "a move leaves the chain as it is: " + moved.source);
