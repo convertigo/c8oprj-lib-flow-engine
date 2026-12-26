@@ -286,7 +286,8 @@
 			(nodes || []).forEach(function (node, index) {
 				var target = node && (node.out !== undefined ? node.out : blockOf(node) === "set" ? (node.props || {}).path : undefined);
 				if (!HIDDEN_LOCAL.test(String(target || "")) || index + 1 >= nodes.length) return;
-				if (node.comment !== undefined || node.disabled !== undefined || (node.id && node.id !== node.__flowImplicitId)) return;
+				// (the comment above a statement is the one of the first step of its chain)
+				if (node.comment !== undefined && plan[index - 1] || node.disabled !== undefined || (node.id && node.id !== node.__flowImplicitId)) return;
 				if (countOccurrences(definitionText, String(target)) !== 2) return;
 				var consumer = nodes[index + 1];
 				if (!consumer || countOccurrences(JSON.stringify(consumer.props || {}), String(target)) !== 1 || consumer.__flowBlankBefore || consumer.comment !== undefined) return;
@@ -388,17 +389,19 @@
 		}
 
 		function renderNodes(nodes, depth, lines, ctx, path) {
-			var skip = 0, chains = planChains(nodes), pending = null;
+			var skip = 0, chains = planChains(nodes), pending = null, lead = null;
 			(nodes || []).forEach(function (node, index) {
 				if (skip) { skip--; return; }
 				var key = path + "." + index;
 				var stepCtx = pending ? ctx.withLocals(withLocal(ctx.locals, pending.expression, pending.target)) : ctx;
 				pending = null;
 				if (chains[index]) {
+					if (!chains[index - 1]) lead = node.comment === undefined ? null : { comment: node.comment, __flowBlankBefore: node.__flowBlankBefore };
 					var consumer = nodes[index + 1], consumerKey = path + "." + (index + 1), target = chains[index].target;
 					var joined = forced[consumerKey + ":set"] ? null : idiom(node, consumer, target, stepCtx, key);
 					if (joined !== null) {
-						renderStatement(consumer, depth, lines, stepCtx, consumerKey, joined, nodes, index + 1, function () {});
+						renderStatement(Object.assign({}, consumer, lead), depth, lines, stepCtx, consumerKey, joined, nodes, index + 1, function () {});
+						lead = null;
 						skip = 1;
 						return;
 					}
@@ -408,7 +411,8 @@
 						return;
 					}
 				}
-				renderStatement(node, depth, lines, stepCtx, key, null, nodes, index, function (count) { skip = count; });
+				renderStatement(chains[index] && !chains[index - 1] ? node : Object.assign({}, node, lead), depth, lines, stepCtx, key, null, nodes, index, function (count) { skip = count; });
+				lead = null;
 			});
 		}
 

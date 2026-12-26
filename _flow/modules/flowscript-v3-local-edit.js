@@ -36,9 +36,17 @@
 		}
 		var match = B.map(function () { return -1; });
 		function gap(fromB, toB, fromA, toA) {
-			if (toB - fromB !== toA - fromA) return;
+			if (toB - fromB !== toA - fromA) { renamed(fromB, toB, fromA, toA); return; }
 			for (var k = 0; k < toB - fromB; k++) if (blockOf(B[fromB + k]) !== blockOf(A[fromA + k])) return;
 			for (k = 0; k < toB - fromB; k++) match[fromB + k] = fromA + k;
+		}
+		// the last step of a chain that left it: the one before has its name
+		function renamed(fromB, toB, fromA, toA) {
+			for (var b = fromB, a = fromA; b < toB; b++) for (var to = a; to < toA; to++) {
+				if (B[b].id && B[b].id === A[to].id && blockOf(B[b]) !== blockOf(A[to]) && b > 0 && /^__chain\d+$/.test(String(B[b - 1].id)) && blockOf(B[b - 1]) === blockOf(A[to])) {
+					match[b] = to; a = to + 1; break;
+				}
+			}
 		}
 		var lastB = 0, lastA = 0;
 		i = 0; j = 0;
@@ -381,7 +389,12 @@
 					if (!group.span) { ok = false; return; }
 					// the statement written again, from the nodes it now gives
 					var forms = {}, nodes = [];
-					matched.forEach(function (index) { forms[match[index]] = P[index]; });
+					matched.forEach(function (index) {
+						var step = A[match[index]];
+						// the step before took its place: its own form, declared as the statement was
+						forms[match[index]] = blockOf(P[index]) === blockOf(step) ? P[index]
+							: Object.assign({}, P[index - 1], { __flowScriptDeclare: P[index].__flowScriptDeclare });
+					});
 					for (j = fromA; j <= toA; j++) nodes.push(withForms(A[j], forms[j]));
 					// return { … } stays an object while each of its fields is a plain result field
 					var last = nodes[nodes.length - 1];

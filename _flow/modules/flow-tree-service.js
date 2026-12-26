@@ -9151,6 +9151,61 @@
 		return target;
 	}
 
+	// The steps of a chain, input.items.filter(…).map(…), hand their value over in a local no author names.
+	var CHAINED = /\blocal\.__chain\d+\b/g;
+
+	function outputOf(node) {
+		return String(node && (node.out !== undefined ? node.out : blockName(node) === "set" && node.props && node.props.path) || "");
+	}
+
+	// (a || b), and not (a) || (b)
+	function bracketed(text) {
+		if (!/^\([^"'`]*\)$/.test(text)) return false;
+		for (var i = 0, depth = 0; i < text.length - 1; i++) {
+			depth += text.charAt(i) === "(" ? 1 : text.charAt(i) === ")" ? -1 : 0;
+			if (!depth) return false;
+		}
+		return true;
+	}
+
+	function isChained(path) { return path.replace(CHAINED, "") === "" && path !== ""; }
+
+	function chainedReads(value, name) {
+		return (JSON.stringify(value === undefined ? null : value).match(CHAINED) || []).filter(function (read) { return !name || read === name; });
+	}
+
+	// A step removed from a chain leaves the others joined: the next one reads what it read, and when it was the last one,
+	// the one before gives its value under its name.
+	function leaveChain(root, list, index) {
+		var node = list[index], props = node && node.props || {}, out = outputOf(node), next = list[index + 1], before = list[index - 1];
+		var source = /^list\./.test(blockName(node)) && typeof props.items === "string" ? props.items.replace(/^\$\{([\s\S]*)\}$/, "$1")
+			: blockName(node) === "set" ? (/^(?:\$\{)?(local\.__chain\d+)\b/.exec(String(props.value)) || [])[1] : undefined;
+		if (!source) return;
+		if (isChained(out)) {
+			var key = next && blockName(next) === "set" ? "value" : "items", read = next && next.props && next.props[key];
+			if (typeof read !== "string" || chainedReads(read, out).length !== 1 || chainedReads(root, out).length !== 2) return;
+			// the comment above the statement is the one of its first step
+			["comment", "__flowBlankBefore"].forEach(function (name) { if (node[name] !== undefined && next[name] === undefined) next[name] = node[name]; });
+			next.props[key] = read.replace(out, function () { return /^[\w$.]+$/.test(source) || bracketed(source) ? source : "(" + source + ")"; });
+		} else if (out && before && isChained(source) && outputOf(before) === source && chainedReads(root, source).length === 2) {
+			if (before.out === undefined) before.props.path = out;
+			else before.out = out;
+			if (before.id === before.__flowImplicitId) { before.id = node.id; before.__flowImplicitId = node.__flowImplicitId; }
+		}
+	}
+
+	// The names handed over in a chain that a step reads while no step gives them
+	function brokenChains(definition) {
+		var given = {}, broken = [];
+		(function walk(value) {
+			if (!value || typeof value !== "object") return;
+			if (value.block !== undefined) given[outputOf(value)] = true;
+			Object.keys(value).forEach(function (key) { walk(value[key]); });
+		})(definition);
+		chainedReads(definition).forEach(function (name) { if (!given[name] && broken.indexOf(name) < 0) broken.push(name); });
+		return broken;
+	}
+
 	function applyOneMutation(root, mutation, blocks, returned) {
 		mutation = mutation || {};
 		var op = String(mutation.op || "replace");
@@ -9255,7 +9310,7 @@
 				}
 			}
 			if (op === "move") {
-				applyOneMutation(root, { op: "delete", path: fromPath }, blocks);
+				applyOneMutation(root, { op: "delete", path: fromPath, moved: true }, blocks);
 			}
 			var moveArray = op === "move" ? arrayAt(root, parts, true) : valueAt(root, parts);
 			if (Object.prototype.toString.call(moveArray) !== "[object Array]") {
@@ -9303,6 +9358,7 @@
 		if (Object.prototype.toString.call(parent) === "[object Array]") {
 			var arrayIndex = asArrayIndex(parent, key, false);
 			if (op === "delete") {
+				if (!mutation.moved) leaveChain(root, parent, arrayIndex);
 				parent.splice(arrayIndex, 1);
 			} else if (op === "merge") {
 				parent[arrayIndex] = mergeObjects(parent[arrayIndex], mutation.value);
@@ -9516,6 +9572,7 @@
 		var written = target === "flow" && renderFlowScript && env.flowScriptLocalEdit && requestFlowScript(request)
 			? JSON.parse(JSON.stringify(definition)) : null;
 		var returned = target === "flow" ? returnStatementIndex(request, blocks) : null;
+		var broken = target === "flow" ? brokenChains(definition) : [];
 		mutations.forEach(function (mutation) {
 			if (target === "engine") refuseEntityModelMutation(mutation);
 			var value = mutation.value;
@@ -9532,6 +9589,10 @@
 			applyOneMutation(definition, mutation, blocks, returned);
 		});
 		if (target === "flow" && definition.flow && definition.flow.sourceVersion === 3) returnedFields(definition, blocks);
+		if (target === "flow" && mutations.some(function (mutation) { return mutation && mutation.op === "delete"; })
+				&& brokenChains(definition).some(function (name) { return broken.indexOf(name) < 0; })) {
+			raise("FLOW_STEP_READ", "The next step works on the value of this one: it would have none.", null, "Remove the next step first, or change what it reads.");
+		}
 		var native = target === "flow" && env.nativeFlowMetadata ? env.nativeFlowMetadata(definition.flow || {}) : null;
 		if (native) definition.flow = native.value;
 		if (target === "engine" && env.validateConfigurations) env.validateConfigurations(definition, request, configNamesBefore);
