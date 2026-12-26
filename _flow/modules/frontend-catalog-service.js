@@ -2062,6 +2062,7 @@
 			bindingSourceKey: bindingSourceKey,
 			bindingValueSourceKeys: bindingValueSourceKeys,
 			bindingSchemaContext: bindingSchemaContext,
+			bindingItemPaths: bindingItemPaths,
 			enrichBindingDefinition: enrichBindingDefinition,
 			enrichBindingSources: enrichBindingSources
 		};

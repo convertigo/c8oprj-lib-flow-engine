@@ -365,13 +365,40 @@
 		return out;
 	}
 
+	function itemFieldNames(value) {
+		var source = value && value.mode === "source" && value.source || {};
+		if (source.category !== "requestable" || !source.actionId || !env.resultItemFields) return null;
+		var key = "items:" + JSON.stringify([source.actionId, value.path || []]);
+		if (Object.prototype.hasOwnProperty.call(choiceLists, key)) return choiceLists[key];
+		var names = null;
+		try { names = env.resultItemFields(value); } catch (unreadable) {}
+		return choiceLists[key] = names && names.length ? names : null;
+	}
+
 	// definitions: the resolved property definitions of one object; values: its business properties (props)
 	function withChoices(definitions, values) {
 		definitions = withEntityFields(definitions, values);
 		var out = definitions;
 		Object.keys(definitions || {}).forEach(function (key) {
 			var definition = definitions[key];
-			if (!definition || !definition.choices || definition.readOnly === true || Array.isArray(definition["enum"])) return;
+			if (!definition || definition.readOnly === true || Array.isArray(definition["enum"])) return;
+			// Usual values the descriptor proposes (a time zone, a size): picked in a list, and any other text typed. A color
+			// has its own editor, which shows them.
+			if (Array.isArray(definition.suggestions) && definition.literalType !== "color") {
+				if (out === definitions) out = Object.assign({}, definitions);
+				out[key] = Object.assign({}, definition, { "enum": definition.suggestions.map(String), freeText: true });
+				if (String(definition.editorMode || "text") === "text") out[key].editorMode = "choice";
+				return;
+			}
+			// A field of the items a call gives, which a sibling property holds; the provider knows those of a State.
+			if (definition.current === "item" && definition.sourceProperty && String(definition.editorMode || "text") === "text") {
+				var fields = itemFieldNames(values && values[definition.sourceProperty]);
+				if (!fields) return;
+				if (out === definitions) out = Object.assign({}, definitions);
+				out[key] = Object.assign({}, definition, { "enum": fields, editorMode: "choice", freeText: true });
+				return;
+			}
+			if (!definition.choices) return;
 			var list = choiceValues(String(definition.choices));
 			if (!list) return;
 			var name = String(definition.definitionPath || "").replace(/^props\./, "") || key;
@@ -4281,7 +4308,7 @@
 		if (value.catalogProperty === true) {
 			definition.catalogProperty = true;
 		}
-		["mode", "targetType", "required", "editorContext", "choices", "calls", "freeText", "enumLabels"].forEach(function (key) {
+		["mode", "targetType", "required", "editorContext", "choices", "calls", "freeText", "enumLabels", "current", "sourceProperty"].forEach(function (key) {
 			if (value[key] !== undefined) definition[key] = normalizeTree(value[key]);
 		});
 		return resolvedPlainPropertyDefinition(definition);

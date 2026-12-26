@@ -6,8 +6,24 @@ var __flowEngineDir = engineDir;
 var resourceRoot = String(Packages.java.lang.System.getenv("FLOW_FRONTBUILDER_RESOURCE_ROOT") || "");
 if (!resourceRoot) throw new Error("FLOW_FRONTBUILDER_RESOURCE_ROOT is required");
 var FileUtils = Packages.org.apache.commons.io.FileUtils;
-var engine = eval(String(FileUtils.readFileToString(new java.io.File(engineDir, "Engine.js"), "UTF-8")));
 var root = java.nio.file.Files.createTempDirectory("flow-page-entity-choices-").toFile().getCanonicalFile();
+// Standalone there are no Convertigo objects: the Flow a page calls is given from its source.
+function __requestableByQName(qname) {
+	var name = String(qname).split(".")[1], file = new java.io.File(root, "_flow/flows/" + name + ".flow.js");
+	if (!file.isFile()) return null;
+	return {
+		getClass: function () { return { getName: function () { return "com.twinsoft.convertigo.beans.flow.Flow"; } }; },
+		getProject: function () { return { getName: function () { return "Choices"; }, getDirPath: function () { return String(root); } }; },
+		getName: function () { return name; },
+		getFlowSource: function () { return String(FileUtils.readFileToString(file, "UTF-8")); },
+		getAllVariables: function () { return new java.util.ArrayList(); },
+		getAccessibility: function () { return "Public"; }
+	};
+}
+var engineCode = String(FileUtils.readFileToString(new java.io.File(engineDir, "Engine.js"), "UTF-8"));
+var anchor = "context: typeof context === \"undefined\" ? null : context\n\t\t};\n\t}\n";
+if (engineCode.split(anchor).length !== 2) throw new Error("Anchor changed: the environment of the requestable service");
+var engine = eval(engineCode.replace(anchor, "requestableByQName: __requestableByQName, " + anchor));
 function write(relative, lines) { FileUtils.writeStringToFile(new java.io.File(root, relative), lines.join("\n") + "\n", "UTF-8"); }
 var routes = "_flow/frontbuilder/svelte/model/Choices/src/routes/";
 write(routes + "+page.flow.svelte", [
@@ -24,9 +40,15 @@ write(routes + "+page.flow.svelte", [
 	'    <Pick $$id="chooser" entity="Equipment" />',
 	'    <Pick $$id="listed" columns={[{path:"label",sent:"label"}]} />',
 	'    <Pick $$id="named" entity="Gone" flows={{list:"Sites"}} />',
+	'    <Select $$id="country" options="@.Countries.countries" labelField="name" />',
+	'    <Select $$id="unknown" options="@.Nowhere.rows" />',
+	'    <Image $$id="photo" fit="cover" />',
 	'  </Structure>',
 	'</FlowComponent>'
 ]);
+write("c8oProject.yaml", ["↓Choices [core.Project]:"]);
+write("_flow/flows/Countries.flow.js", ["const _flow = { sourceVersion: 3 }", "", "function Countries({ input, config, result }) {",
+	'  result.countries = [{ code: "FR", name: "France", capital: { city: "Paris" } }]', "  return result", "}"]);
 write(routes + "list/+page.flow.svelte", [
 	'<script module>export const _flow = { sourceVersion: 2, page: { id: "list", title: "List" } };</script>',
 	'<FlowComponent $$id="listPage" label="List"><Structure><Text $$id="listText" text="List" /></Structure></FlowComponent>'
@@ -36,6 +58,8 @@ write("_flow/frontbuilder/svelte/components/Pick.flow.svelte", [
 	'  export const _meta = {"sourceVersion": 2, "id": "pick", "kind": "widget", "runtime": "svelte", "tag": "Pick", "label": "Pick",',
 	'    "props": {"entity": {"type": "string", "choices": "entities", "default": "", "description": "Declared model entity name."},',
 	'      "columns": {"type": "array", "default": [], "items": {"type": "object", "properties": {"path": {"kind": "path", "current": "item", "sourceProperty": "entity"}, "sent": {"kind": "path", "current": "item", "sourceProperty": "entity", "computed": false}}}},',
+	'      "zone": {"type": "string", "default": "", "suggestions": ["Europe/Paris", "UTC"], "description": "Time zone."},',
+	'      "tint": {"type": "string", "default": "", "literalType": "color", "suggestions": ["primary"], "description": "Color."},',
 	'      "flows": {"type": "object", "default": null, "calls": ".Gateway", "description": "Flows called instead of Gateway."}},',
 	'    "defaults": {"entity": ""}};',
 	'</script>',
@@ -112,4 +136,12 @@ assertTrue(columnsText === '[{ path: "label", sent: "label" }]', "the columns re
 function typed(text) { return JSON.parse(engine.propertyValue(JSON.stringify({ propertyDefinition: columnsDefinition, text: text }))); }
 assertTrue(JSON.stringify(typed(columnsText).value) === '[{"path":"label","sent":"label"}]', "typed as shown, the same columns: " + JSON.stringify(typed(columnsText)));
 assertTrue(typed("[{ label: page.title }]").ok === false, "a list of a page holds no expression");
+var label = definitionOf(tree, "country", "labelField");
+assertTrue(JSON.stringify(label["enum"]) === JSON.stringify(["code", "name", "capital"]) && label.freeText === true && label.editorMode === "choice",
+	"the label of an option is one of the fields of the list the call gives: " + JSON.stringify(label));
+assertTrue(definitionOf(tree, "unknown", "labelField")["enum"] === undefined, "a call that says nothing of its result leaves the field typed");
+var zone = definitionOf(tree, "chooser", "zone"), tint = definitionOf(tree, "chooser", "tint");
+assertTrue(JSON.stringify(zone["enum"]) === '["Europe/Paris","UTC"]' && zone.freeText === true && zone.editorMode === "choice",
+	"the usual values are proposed, another is typed: " + JSON.stringify(zone));
+assertTrue(tint["enum"] === undefined, "a color keeps its own editor: " + JSON.stringify(tint));
 print("tree-page-entity-choices OK (" + checks + " checks)");

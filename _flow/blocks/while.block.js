@@ -14,6 +14,7 @@ const _meta = {
       "type": "boolean",
       "required": true,
       "default": "true",
+      "suggestions": ["true", "false"],
       "description": "Evaluated before every iteration, including the first. False completes the loop."
     },
     "maxIterations": {

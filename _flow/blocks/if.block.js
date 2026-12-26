@@ -30,6 +30,7 @@ const _meta = {
       "kind": "expression",
       "type": "boolean",
       "default": "true",
+      "suggestions": ["true", "false"],
       "description": "Boolean expression deciding which branch runs.",
     },
   },

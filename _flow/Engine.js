@@ -6075,6 +6075,14 @@
 		return note;
 	}
 
+	// The fields of one item of the list a page reads in the result of a call (".Countries#marker" and its path).
+	function resultItemFields(value) {
+		var actionId = String(value.source.actionId), service = frontendCatalogService(), schemas = {};
+		schemas[actionId] = requestableResultSchema(actionId.split("#")[0], {}).schema;
+		var paths = schemas[actionId] && service.bindingItemPaths(value, [], service.bindingSchemaContext({}, schemas), frontendBindingEnv(), false);
+		return (paths || []).map(function (entry) { return entry.path; });
+	}
+
 	function requestableResultSchema(requestable, request) {
 		var root = projectDir();
 		return frontendCallResult(requestable, currentProjectName(request || {}) || projectNameForRoot(root), root);
@@ -6992,6 +7000,7 @@
 			sourcePaths: sourcePaths(),
 			detachVirtualDefinitions: detachVirtualDefinitions,
 			resolveVirtualDefinitions: resolveVirtualDefinitions,
+			resultItemFields: resultItemFields,
 			nodeEngineProperties: nodeEngineProperties,
 			nodeOutputPath: nodeOutputPath,
 			sourceAttributeNameCodec: sourceAttributeNameCodec,
