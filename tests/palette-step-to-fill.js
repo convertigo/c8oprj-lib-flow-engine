@@ -5,6 +5,14 @@ var __flowEngineDir = String(engineDir.getAbsolutePath());
 var __flowProjectDir = String(java.nio.file.Files.createTempDirectory("flow-palette-to-fill-").toFile().getAbsolutePath());
 var files = Packages.org.apache.commons.io.FileUtils;
 files.writeStringToFile(new java.io.File(__flowProjectDir, "_flow/fragments/audit.fragment.yaml"), "nodes: []\n", "UTF-8");
+files.writeStringToFile(new java.io.File(__flowProjectDir, "_flow/engine.yaml"),
+	["version: 1", "config:", "  data:", "    sources:", "      orders: { table: ORDERS, url: hidden }", "      clients: { table: CLIENTS }", ""].join("\n"), "UTF-8");
+files.writeStringToFile(new java.io.File(__flowProjectDir, "_flow/blocks/demo/rows.block.js"), [
+	'const _meta = { "sourceVersion": 2, "version": 1, "description": "Rows of a source.", "runtime": "rhino", "properties": {',
+	'  "source": { "label": "Source", "kind": "template", "type": "string", "choices": "config.data.sources", "description": "Source." },',
+	'  "other": { "label": "Other", "kind": "value", "type": "string", "choices": "config.data.sources", "description": "Source." },',
+	'  "missing": { "label": "Missing", "kind": "template", "type": "string", "choices": "config.data.nothing", "description": "Source." }',
+	'}, "outputs": { "out": { "type": "array" } } };', "(function () { return { run: function () { return []; } }; }())", ""].join("\n"), "UTF-8");
 var engine = eval(String(files.readFileToString(new java.io.File(engineDir, "Engine.js"), "UTF-8")));
 var checks = 0;
 function same(actual, expected, message) { checks++; if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error(message + ": " + JSON.stringify(actual)); }
@@ -46,4 +54,13 @@ var comment = step(source("  // Read the orders\n\n  local.a = 1\n"), "comment")
 same(comment.propertyOrder.map(function (key) { return comment.propertyDefinitions[key]; }).filter(function (definition) { return definition.readOnly !== true; })
 	.map(function (definition) { return definition.definitionPath; }), ["comment"], "the text of a comment is changed in its properties");
 
+function named(text) {
+	var info = step(source(text), "demo.rows").info.propertyDefinitions;
+	return ["source", "other", "missing"].map(function (name) {
+		return Object.keys(info).filter(function (key) { return info[key].definitionPath === "props." + name; }).map(function (key) { return info[key]["enum"] || null; })[0];
+	});
+}
+same(named('  local.rows = demo.rows({ source: "orders", other: "old" })\n'), [["", "clients", "orders"], ["", "clients", "orders", "old"], [""]],
+	"a source is chosen among the names the configuration declares, one that is gone stays");
+same(named("  local.rows = demo.rows({ source: input.source, other: input.source })\n").slice(0, 2), [null, null], "an expression keeps its editor");
 print("palette-step-to-fill OK (" + checks + " checks)");

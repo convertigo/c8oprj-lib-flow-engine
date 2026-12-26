@@ -6076,6 +6076,16 @@
 	}
 
 	// The fields of one item of the list a page reads in the result of a call (".Countries#marker" and its path).
+	// The names declared under a branch of the configuration of the project and of the projects it references
+	function configNames(path) {
+		var env = projectConfigEnv(), service = projectConfigService();
+		return service.parentConfigs(env).list.map(function (parent) { return parent.config; })
+			.concat(service.projectConfig({}, loadProjectEngineDefinition(), env)).reduce(function (names, config) {
+				var branch = service.pathValue(config, path);
+				return branch && typeof branch === "object" && !Array.isArray(branch) ? names.concat(Object.keys(branch)) : names;
+			}, []);
+	}
+
 	function resultItemFields(value) {
 		var actionId = String(value.source.actionId), service = frontendCatalogService(), schemas = {};
 		schemas[actionId] = requestableResultSchema(actionId.split("#")[0], {}).schema;
@@ -7001,6 +7011,7 @@
 			detachVirtualDefinitions: detachVirtualDefinitions,
 			resolveVirtualDefinitions: resolveVirtualDefinitions,
 			resultItemFields: resultItemFields,
+			configNames: configNames,
 			nodeEngineProperties: nodeEngineProperties,
 			nodeOutputPath: nodeOutputPath,
 			sourceAttributeNameCodec: sourceAttributeNameCodec,

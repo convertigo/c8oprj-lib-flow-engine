@@ -268,6 +268,7 @@
 	// objects as its choice editor, in both Studios: a human picks a Flow, a fragment or an entity instead of typing its
 	// exact name. The value stays the bare name, so sources do not change, and a value missing from the list (a removed
 	// Flow) is kept in it. The Pages of an application ("pages") are listed by its frontend provider, which knows them.
+	// "config.sql.queries" lists the names declared under this branch of the project configuration, never their values.
 	var choiceLists = {};
 	function choiceValues(source) {
 		if (Object.prototype.hasOwnProperty.call(choiceLists, source)) return choiceLists[source];
@@ -283,6 +284,7 @@
 			}
 			else if (source === "fragments") values = (listProjectFragments().fragments || []).map(function (fragment) { return String(fragment.name); });
 			else if (source === "entities") values = projectEntityNames();
+			else if (source.indexOf("config.") === 0 && env.configNames) values = env.configNames(source.substring(7));
 		} catch (unreadable) {
 			values = null;
 		}
@@ -403,9 +405,9 @@
 			if (!list) return;
 			var name = String(definition.definitionPath || "").replace(/^props\./, "") || key;
 			var current = values && Object.prototype.hasOwnProperty.call(values, name) ? values[name] : undefined;
-			// a template keeps its own editor while it holds an expression
+			// a template or a value keeps its own editor while it holds an expression
 			var mode = String(definition.editorMode || "text");
-			if (mode !== "text" && mode !== "choice" && (definition.kind !== "template" || env.templateSyntax.hasExpression(current))) return;
+			if (mode !== "text" && mode !== "choice" && (["template", "value"].indexOf(definition.kind) < 0 || env.templateSyntax.hasExpression(current))) return;
 			var choices = [""].concat(list);
 			if (typeof current === "string" && choices.indexOf(current) < 0) choices.push(current);
 			if (out === definitions) out = Object.assign({}, definitions);

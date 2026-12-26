@@ -510,6 +510,7 @@
 		resolveTaggedConfig: resolveTaggedConfig,
 		effectiveConfigTrace: effectiveConfigTrace,
 		parentConfigs: parentConfigs,
+		pathValue: pathValue,
 		projectConfig: projectConfig,
 		taggedReferences: taggedReferences,
 		inheritedConfig: inheritedConfig,
