@@ -489,18 +489,40 @@
 		});
 	}
 
+	// The icons of the pages: the Ionicons package of the frontend builder, in the project that carries it. The sharp
+	// ones, a third of it, are typed by name.
+	function collectIonicons(icons, env) {
+		var roots = [env.projectDir()].concat(typeof env.iconReferenceRoots === "function" ? env.iconReferenceRoots() : []);
+		for (var i = 0; i < roots.length && !icons.length; i++) {
+			var dir = roots[i] ? new env.File(new env.File(roots[i], env.sourcePaths.path("frontbuilder/svelte")), "node_modules/ionicons/dist/svg") : null;
+			var files = dir && dir.listFiles();
+			(files ? env.Arrays.asList(files).toArray() : []).forEach(function (file) {
+				var name = String(file.getName());
+				if (!/\.svg$/.test(name) || /-sharp\.svg$/.test(name)) return;
+				name = name.replace(/\.svg$/, "");
+				var text = String(env.FileUtils.readFileToString(file, "UTF-8")).replace("<svg ", '<svg fill="' + STUDIO_TINT + '" ')
+					.replace(/currentColor/g, STUDIO_TINT);
+				icons.push({ id: name, provider: "ionicons", name: name, origin: "reference", iconData: "data:image/svg+xml;base64,"
+					+ env.Base64.getEncoder().encodeToString(new Packages.java.lang.String(text).getBytes("UTF-8")) });
+			});
+		}
+	}
+
 	function iconCatalogRequest(request, env) {
 		request = request || {};
 		var provider = String(request.provider || "mdi").trim();
 		var query = String(request.query || "").trim().toLowerCase();
-		var limit = Math.max(1, Math.min(Number(request.limit || 200), 500));
+		var limit = Math.max(1, Math.min(Number(request.limit || 200), provider === "ionicons" ? 1500 : 500));
 		var icons = [];
 		var seen = {};
-		collectIconifyIcons(env.projectDir(), "project", provider, icons, seen, env);
-		(typeof env.iconReferenceRoots === "function" ? env.iconReferenceRoots() : []).forEach(function (root) {
-			collectIconifyIcons(root, "reference", provider, icons, seen, env);
-		});
-		collectIconifyIcons(env.engineDir().getParentFile(), "core", provider, icons, seen, env);
+		if (provider === "ionicons") collectIonicons(icons, env);
+		else {
+			collectIconifyIcons(env.projectDir(), "project", provider, icons, seen, env);
+			(typeof env.iconReferenceRoots === "function" ? env.iconReferenceRoots() : []).forEach(function (root) {
+				collectIconifyIcons(root, "reference", provider, icons, seen, env);
+			});
+			collectIconifyIcons(env.engineDir().getParentFile(), "core", provider, icons, seen, env);
+		}
 		icons.sort(function (a, b) {
 			return String(a.id).localeCompare(String(b.id));
 		});

@@ -39,6 +39,7 @@
 				this._filter = "";
 				this._icons = [];
 				this._loaded = false;
+				this._ionicons = false;
 			}
 
 			connectedCallback() {
@@ -48,11 +49,18 @@
 					this.shadowRoot.addEventListener("input", this);
 					this.shadowRoot.addEventListener("click", this);
 				}
-				this.loadIcons();
 				this.render();
 			}
 
 			setState(state) {
+				// the icons of a page are Ionicons, those of a block the MDI ones
+				var definition = state && state.propertyDefinition || {};
+				var ionicons = definition.literalType === "ionicon" || definition.kind === "ionicon";
+				if (ionicons !== this._ionicons) {
+					this._ionicons = ionicons;
+					this._loaded = false;
+					this._icons = [];
+				}
 				this._value = state && state.value != null ? String(state.value) : "";
 				this.loadIcons();
 				this.render();
@@ -73,12 +81,12 @@
 				this._loaded = true;
 				var request = this.host().request;
 				if (request) {
-					var response = request("icons", { provider: "mdi", limit: 500 });
+					var response = request("icons", this._ionicons ? { provider: "ionicons", limit: 1500 } : { provider: "mdi", limit: 500 });
 					if (response && response.icons) {
 						this._icons = response.icons;
 					}
 				}
-				if (!this._icons.length) {
+				if (!this._icons.length && !this._ionicons) {
 					this._icons = ["mdi:puzzle-outline", "mdi:source-branch", "mdi:language-javascript", "mdi:tools", "mdi:email-outline", "mdi:web", "mdi:database-arrow-right-outline"].map(function (id) {
 						return { id: id, origin: "fallback" };
 					});
@@ -158,13 +166,18 @@
 				var filter = this.shadowRoot.querySelector("[part=filter]");
 				var list = this.shadowRoot.querySelector("[part=list]");
 				var meta = this.shadowRoot.querySelector("[part=meta]");
+				if (value) value.placeholder = this._ionicons ? "heart, heart-outline" : "mdi:power, relative file, or URL";
+				if (filter) filter.placeholder = this._ionicons ? "find an icon" : "filter cached mdi icons";
 				if (value && value.value !== this.value) {
 					value.value = this.value;
 				}
 				if (filter && filter.value !== this._filter) {
 					filter.value = this._filter;
 				}
-				var rows = this._icons.filter((icon) => !this._filter || String(icon.id).toLowerCase().indexOf(this._filter) !== -1).slice(0, 120);
+				var found = this._icons.filter((icon) => !this._filter || String(icon.id).toLowerCase().indexOf(this._filter) !== -1);
+				// the icon in place is seen first, whatever the length of the list
+				if (this._ionicons && !this._filter) found = found.filter((icon) => icon.id === this.value).concat(found.filter((icon) => icon.id !== this.value));
+				var rows = found.slice(0, 120);
 				if (list) {
 					list.innerHTML = rows.map((icon) => {
 						var image = this.iconImage(icon);
@@ -175,7 +188,11 @@
 						return "<button title=\"" + icon.id + "\" class=\"" + (icon.id === this.value ? "active" : "") + "\" data-icon=\"" + icon.id + "\"><span class=\"icon\">" + preview + "</span><span class=\"name\">" + label + "</span></button>";
 					}).join("");
 				}
-				if (meta) {
+				if (meta && this._ionicons) {
+					meta.textContent = !this._icons.length ? "The list of the icons is not available here: type the name of an icon."
+						: found.length > rows.length ? rows.length + " icons of " + found.length + ": type a word to find the others."
+						: found.length + (found.length === 1 ? " icon." : " icons.");
+				} else if (meta) {
 					var q = encodeURIComponent(this._filter || this.value.replace(/^mdi:/, "") || "");
 					var url = "https://icon-sets.iconify.design/mdi/?query=" + q;
 					meta.innerHTML = rows.length + " cached icon(s) shown. Type any icon id directly, or <button class=\"link\" data-open-url=\"" + url + "\">find more on Iconify</button>.";

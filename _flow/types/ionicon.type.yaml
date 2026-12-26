@@ -1,0 +1,13 @@
+version: 1
+name: "ionicon"
+label: "Ionicon"
+icon: "mdi:palette-outline"
+type: "string"
+description: "Icon of a page, by its Ionicons name, such as heart or heart-outline."
+editor:
+  valueEncoding: text
+  label: "Icon picker"
+  kind: "webcomponent"
+  component: "flow-icon-editor"
+  file: "editors/icon.html"
+  icon: "mdi:application-brackets-outline"
