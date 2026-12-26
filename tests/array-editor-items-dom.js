@@ -70,7 +70,7 @@ const chips = editor => all(editor, '[data-add-field]').map(button => button.tex
   assert.equal(field(editor, 0, 'path').value, 'id');
   assert.equal(field(editor, 0, 'label').value, 'Order');
   assert.equal(field(editor, 1, 'path').value, 'customer');
-  assert.equal(one(editor, 'input[readonly]').value, 'total', 'an item that is no object is shown and kept');
+  assert.equal(one(editor, 'input[data-text]').value, 'total', 'an item that is a text is shown in one box');
   assert.equal(field(editor, 0, 'path').getAttribute('list'), 'flow-array-list-0');
   assert.deepEqual(all(editor, '#flow-array-list-0 option').map(option => option.value), paths.map(entry => entry.path),
     'the path of an item is typed with the fields of the source as suggestions');
@@ -394,6 +394,22 @@ const chips = editor => all(editor, '[data-add-field]').map(button => button.tex
   one(editor, '[data-add]').click();
   choose(one(editor, '[data-index="0"][data-add-name]'), 'due');
   assert.deepEqual(last(), [{ label: 'Main', fields: ['values.state', { field: 'title' }, 'due'] }, {}], 'an empty section of the value stays, the one just added is not saved');
+}
+
+// --- the options of a list may be plain texts: each is edited in place, beside options with a value and a label --------
+{
+  const options = { label: 'Options', kind: 'binding', type: 'array', literalType: 'array', items: { type: 'object', properties: {
+    value: { label: 'Value' }, label: { label: 'Label', labelOf: 'value' }, tone: { label: 'Tone', optional: true, enum: ['info', 'danger'] }
+  } } };
+  const { editor, last } = mount('flow-array-editor');
+  editor.setState({ value: JSON.stringify(['Open', { value: 'done', label: 'Done' }, 7]), propertyDefinition: options });
+  type(one(editor, '[data-text][data-index="0"]'), 'Opened');
+  assert.deepEqual(last(), ['Opened', { value: 'done', label: 'Done' }, 7]);
+  assert.equal(one(editor, 'input[readonly]').value, '7', 'an item that is neither a text nor an object is kept as written');
+  one(editor, '[data-add]').click();
+  type(field(editor, 3, 'value'), 'late');
+  assert.equal(field(editor, 3, 'label').value, 'Late', 'the label is read from the value');
+  assert.deepEqual(last(), ['Opened', { value: 'done', label: 'Done' }, 7, { value: 'late', label: 'Late' }]);
 }
 
 // --- a field listed by two items is said, and kept ----------------------------------------------------------------

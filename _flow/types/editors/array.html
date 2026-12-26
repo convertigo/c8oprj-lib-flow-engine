@@ -222,7 +222,7 @@
 					this.changed('[data-add-name][data-index="' + index + '"]');
 					return;
 				}
-				if (fields) {
+				if (fields && !target.matches("[data-text]")) {
 					this.editField(index, String(target.getAttribute("data-field")), target, fields);
 					return;
 				}
@@ -557,6 +557,10 @@
 						+ '<button type="button" class="secondary" title="Move down" data-move="1" data-index="' + index + '"'
 						+ (index === last ? " disabled" : "") + '>&#8595;</button>'
 						+ '<button type="button" class="danger" title="Remove" data-remove="' + index + '">&#215;</button></span>';
+					if (typeof item === "string") {
+						return '<input data-text data-index="' + index + '" aria-label="Text of item ' + (index + 1) + '" style="grid-column: span ' + main.length
+							+ '" value="' + esc(item) + '" title="This item is a text, its value and its label at once.">' + actions;
+					}
 					if (!record) {
 						return '<input readonly style="grid-column: span ' + main.length + '" value="' + esc(valueText(item))
 							+ '" title="This item is not an object: it is kept as written.">' + actions;
