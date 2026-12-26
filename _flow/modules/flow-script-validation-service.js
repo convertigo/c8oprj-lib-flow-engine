@@ -1850,7 +1850,7 @@
 				code: "FLOWSCRIPT_LOCAL_NOT_ASSIGNED",
 				line: line,
 				path: entry.path,
-				message: "local." + entry.name + " is read (" + entry.path + ") but never assigned in this Flow: it is null when it runs" +
+				message: "local." + entry.name + " is read" + (entry.path === "local." + entry.name ? "" : " (" + entry.path + ")") + " but never assigned in this Flow: it is null when it runs" +
 					(nearest ? ". Did you mean local." + nearest + "?" : "."),
 				next: nearest
 					? "Read local." + nearest + " instead, or assign local." + entry.name + " before reading it."
