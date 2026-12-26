@@ -121,9 +121,33 @@
 			}
 			try {
 				var parsed = JSON.parse(text);
-				return Array.isArray(parsed) ? parsed : null;
+				return Array.isArray(parsed) && exact(text, parsed) ? parsed : null;
 			} catch (e) {
 				return null;
+			}
+		}
+
+		// JSON that JavaScript writes back as it read it: not two keys of a name, 1.0 or a number of twenty digits
+		function exact(text, value) {
+			return JSON.stringify(value) === text.replace(/"(?:\\.|[^"\\])*"|\s+/g, function (token) { return token.charAt(0) === "\"" ? token : ""; });
+		}
+
+		// The text of a list its rows would not write back as it is ([...names], a number among the texts); null for another value
+		function keptText(value, fields) {
+			var text = valueText(value), list = listOf(value);
+			if (fields) return list ? null : text;
+			if (!/^\s*\[/.test(text)) return null;
+			return list && list.every(function (entry) { return typeof entry === "string"; }) ? null : text;
+		}
+
+		// A text typed over a value that is no text keeps its kind: 8 over 7, true over false
+		function typedAs(text, held) {
+			if (held === undefined || typeof held === "string") return text;
+			try {
+				var value = JSON.parse(text);
+				return typeof value === typeof held && Array.isArray(value) === Array.isArray(held) && value !== null && exact(text, value) ? value : text;
+			} catch (e) {
+				return text;
 			}
 		}
 
@@ -180,19 +204,27 @@
 			setState(state) {
 				this._state = state || {};
 				var value = this._state.value;
-				if (!describedFields(this._state)) {
-					this._kept = null;
-					this._items = parseItems(value);
+				var fields = describedFields(this._state);
+				if (!fields) {
+					this.keep(keptText(value, null));
+					this._items = this._kept === null ? parseItems(value) : [];
 				}
 				// Its own value given back by its host: the rows being edited (an empty one, the open options) stay.
 				else if (this._emitted === undefined || valueText(value) !== this._emitted) {
-					var list = listOf(value);
-					this._kept = list ? null : valueText(value);
-					this._items = list || [];
+					this.keep(keptText(value, fields));
+					this._items = listOf(value) || [];
+					this._held = this._items.map(function (item) { return { item: item, values: isRecord(item) ? Object.assign({}, item) : {} }; });
 					this._open = -1;
 				}
 				this.render();
 				this._emitted = this.value;
+			}
+
+			// A value that is no list its rows can write is edited as its text, until this text is one
+			keep(text) {
+				if (text !== null) this._mode = "json";
+				else if (this._kept !== null) this._mode = "list";
+				this._kept = text;
 			}
 
 			get value() {
@@ -242,8 +274,11 @@
 				};
 				var index = Number(attribute("data-index"));
 				var pathName = fields ? itemPathField(fields) : "";
+				if (this._kept !== null) {
+					if (attribute("data-mode") === "list") this.status("This text is no list its rows can show: it stays edited as a text.", true);
+					return;
+				}
 				if (attribute("data-add")) {
-					this._kept = null;
 					this._items.push(fields ? {} : "");
 					if (fields) this._blank = (this._blank || []).concat([this._items[this._items.length - 1]]);
 					this.changed('[data-index="' + (this._items.length - 1) + '"]');
@@ -263,14 +298,12 @@
 				}
 				var path = attribute("data-add-field");
 				if (path !== null && pathName) {
-					this._kept = null;
 					this._items.push(this.itemForPath(fields, pathName, path));
 					this.changed("[data-add-field]", "[data-add]");
 					return;
 				}
 				if (attribute("data-add-all") && pathName) {
 					var self = this;
-					this._kept = null;
 					// a field that holds one value is a column; an object is listed by its own fields
 					pathsOf(fields[pathName]).forEach(function (entry) {
 						if (entry.type !== "object" && entry.type !== "array") {
@@ -316,7 +349,6 @@
 						this._items = parseItems(json && json.value);
 					} else if (typed) {
 						this._items = typed;
-						this._kept = null;
 					}
 					this._open = -1;
 					this.render();
@@ -367,7 +399,11 @@
 				} else {
 					var text = String(target.value).trim();
 					var invalid = false;
-					if (text === "") {
+					var written = (this._held || []).filter(function (entry) { return entry.item === item; })[0];
+					var held = written ? written.values[name] : undefined;
+					if (held !== undefined && valueText(held) === target.value) {
+						value = held;
+					} else if (text === "") {
 						value = undefined;
 					} else if (field.type === "number") {
 						value = Number(text);
@@ -380,7 +416,7 @@
 						}
 						invalid = invalid || (field.type === "array" ? !Array.isArray(value) : !isRecord(value));
 					} else {
-						value = text;
+						value = typedAs(text, held);
 					}
 					target.classList.toggle("invalid", invalid);
 					if (invalid) {
@@ -421,18 +457,19 @@
 			}
 
 			typedJson(target, fields) {
-				if (!fields) {
+				if (!fields && this._kept === null) {
 					this._items = parseItems(target.value);
 					this.emit();
 					return;
 				}
 				var list = listOf(target.value);
-				if (!list) {
+				if (!list || !fields && keptText(target.value, null) !== null) {
 					this.status("This text is not a JSON array: the list keeps its last value.", true);
 					return;
 				}
 				this._items = list;
 				this._kept = null;
+				this.renderAdd();
 				this.renderStatus();
 				this.emit();
 			}
@@ -489,8 +526,7 @@
 
 			renderStatus() {
 				if (this._kept !== null) {
-					this.status("This value is not a list: " + (this._kept.length > 80 ? this._kept.substring(0, 80) + "…" : this._kept)
-						+ ". It stays as it is until an item is added.", false);
+					this.status("This value is edited as a text: its rows would not write it back as it is. Type a JSON array, such as [], to edit rows.", false);
 					return;
 				}
 				var fields = describedFields(this._state), pathName = fields ? itemPathField(fields) : "", seen = {}, twice = [];
@@ -636,10 +672,15 @@
 					+ (this._items.length ? "" : '<button type="button" data-add-all="true">Add all fields</button>');
 			}
 
+			renderAdd() {
+				this.shadowRoot.querySelector("[data-add]").disabled = this._kept !== null;
+			}
+
 			render() {
 				if (!this.shadowRoot) {
 					return;
 				}
+				this.renderAdd();
 				var fields = describedFields(this._state);
 				var rows = this.shadowRoot.querySelector("[part=rows]");
 				var json = this.shadowRoot.querySelector("textarea");

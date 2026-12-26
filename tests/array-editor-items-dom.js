@@ -211,12 +211,21 @@ const chips = editor => all(editor, '[data-add-field]').map(button => button.tex
   type(field(editor, 0, 'path'), 'customer');
   assert.deepEqual(last(), [{ path: 'customer', label: 'Customer' }]);
 
-  // A value that is no list is said and kept, until an item is added.
+  // A value that is no list is said and kept: it opens as its text, and only a list typed there replaces it.
   editor.setState({ value: 'id, customer', propertyDefinition: columns(false) });
   assert.equal(editor.value, 'id, customer');
-  assert.match(one(editor, '[part=status]').textContent, /This value is not a list: id, customer\. It stays as it is until an item is added\./);
+  assert.match(one(editor, '[part=status]').textContent, /This value is edited as a text/);
+  assert.equal(one(editor, 'textarea').value, 'id, customer');
+  assert.ok(one(editor, '[data-add]').disabled);
   one(editor, '[data-add]').click();
+  one(editor, '[data-mode=list]').click();
+  assert.equal(editor.value, 'id, customer');
+  type(one(editor, 'textarea'), '[]');
   assert.equal(editor.value, '[]');
+  assert.ok(!one(editor, '[data-add]').disabled);
+  one(editor, '[data-mode=list]').click();
+  one(editor, '[data-add]').click();
+  assert.equal(all(editor, '[data-field="path"]').length, 1);
   editor.remove();
 }
 
@@ -410,6 +419,41 @@ const chips = editor => all(editor, '[data-add-field]').map(button => button.tex
   type(field(editor, 3, 'value'), 'late');
   assert.equal(field(editor, 3, 'label').value, 'Late', 'the label is read from the value');
   assert.deepEqual(last(), ['Opened', { value: 'done', label: 'Done' }, 7, { value: 'late', label: 'Late' }]);
+}
+
+// --- a list written another way than its rows would write it is kept as its text, and an edit keeps the types ---------
+{
+  const options = { kind: 'binding', type: 'array', literalType: 'array', items: { type: 'object', properties: { value: { label: 'Value' }, label: { label: 'Label' } } } };
+  for (const text of ['[...options]', '[{"value":1,"value":2}]', '[{"value":12345678901234567890}]', '[{"b":1,"2":1,"1":1}]', '[{"value":1.0}]']) {
+    const { editor, values } = mount('flow-array-editor');
+    editor.setState({ value: text, propertyDefinition: options });
+    one(editor, '[data-add]').click();
+    one(editor, '[data-mode=list]').click();
+    assert.equal(editor.value, text);
+    assert.deepEqual(values, [], 'nothing is written: ' + text);
+    assert.equal(one(editor, 'textarea').value, text);
+    editor.remove();
+  }
+  for (const [held, other, written] of [[7, '8', 8], [false, 'true', true], [null, 'x', 'x'], [' x ', 'y', 'y'], ['7', '8', '8'], [7, 'seven', 'seven'], [7, '08', '08'], [{ a: 1 }, '{"a":2}', { a: 2 }]]) {
+    const { editor, last } = mount('flow-array-editor');
+    editor.setState({ value: JSON.stringify([{ value: held, label: 'One' }]), propertyDefinition: options });
+    const input = field(editor, 0, 'value'), text = input.value;
+    type(input, other);
+    assert.deepEqual(last()[0].value, written, 'typed over ' + JSON.stringify(held));
+    type(input, '');
+    type(input, text);
+    assert.deepEqual(last(), [{ label: 'One', value: held }], 'back to ' + JSON.stringify(held));
+    editor.remove();
+  }
+  // a list of texts: a value that is no list of texts is kept too
+  for (const text of ['[...names]', '["a",7]']) {
+    const { editor, values } = mount('flow-array-editor');
+    editor.setState({ value: text, propertyDefinition: { type: 'array', items: { type: 'string' } } });
+    one(editor, '[data-add]').click();
+    assert.equal(editor.value, text);
+    assert.deepEqual(values, []);
+    editor.remove();
+  }
 }
 
 // --- a field listed by two items is said, and kept ----------------------------------------------------------------

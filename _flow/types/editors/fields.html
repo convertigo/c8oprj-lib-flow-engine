@@ -98,9 +98,11 @@
 				}
 				this._text = this._state.value == null ? "" : String(this._state.value);
 				// an object of a page that reads sources is kept as an expression: its fields are those of this expression
+				var definition = this._state.propertyDefinition || {};
 				try {
 					var stored = JSON.parse(this._text);
-					if (stored && stored.mode === "expression" && typeof stored.expression === "string") this._text = stored.expression;
+					if ((definition.kind || definition.type) === "object" && stored && stored.mode === "expression" && typeof stored.expression === "string"
+							&& Object.keys(stored).length === 2) this._text = stored.expression;
 				} catch (error) { /* a text as its author writes it */ }
 				this._fields = window.FlowObjectFields.read(this._text) || [];
 				this._written = JSON.stringify(this._fields);
@@ -292,7 +294,7 @@
 					if (this._refused) {
 						whole.innerHTML = "<div class=\"status error\">This text is no list of fields: it stays edited as a text.</div>";
 					}
-					var editor = document.createElement(this._state.fieldsOf || "flow-expression-editor");
+					var editor = document.createElement(!this._state.fieldsOf || this._state.fieldsOf === "flow-fields-editor" ? "flow-expression-editor" : this._state.fieldsOf);
 					whole.append(editor);
 					editor.flowHost = this.flowHost;
 					editor.setState(Object.assign({}, this._state, { value: this._text }));

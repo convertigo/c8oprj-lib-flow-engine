@@ -15,6 +15,7 @@ const written = ['{}', '{ limit: 200, orderBy: "id", search: input.status }', '{
   '{\n  note: local.note,\n  filter: {\n    and: [local.somethingVeryLong, local.somethingEvenLonger]\n  }\n}'];
 for (const text of written) assert.equal(fields.write(fields.read(text)), text, 'written back as it was: ' + text);
 for (const text of ['local.row', '{ a: 1, // one\n b: 2 }', '{ a: [1 /* one */] }', '{ ...row }', '{ [name]: 1 }', '{ a: 1, a: 2 }', '{ a: }',
+  '{" k ":2,"limit":1}', '{ " k ": 2, limit: 1 }', '{ "": 1 }', '{"k":1,"k":2,"limit":1}', '{"b":1,"2":1,"1":1}', '{"a":12345678901234567890}', '{"a":1.0}',
   '{ a() { return 1 } }', '{ a: 1 } + 1', '[1]', '"text"', '{"a":"\\\\${x"}', '{ a: "', '{ a: 1']) {
   assert.equal(fields.read(text), null, 'left as a text: ' + text);
 }
@@ -125,6 +126,20 @@ assert.equal(one(editor, 'flow-value-editor').value, '{ ...local.row }');
 {
   const page = open(JSON.stringify({ mode: 'expression', expression: '{item:route.params.id}' }), { kind: 'object', editorClass: 'flow-fields-editor' });
   assert.deepEqual(all(page, '[data-row]').map(row => [row.querySelector('[data-name]').value, row.querySelector('[data-value]').value]), [['item', 'route.params.id']]);
+}
+// An object of a step with these names, or this envelope with another key, is an object as any other
+for (const [text, kind, names] of [['{"mode":"expression","expression":"{ a: 1 }","extra":false}', 'expression', ['mode', 'expression', 'extra']],
+  ['{"mode":"expression","expression":"{ a: 1 }"}', 'expression', ['mode', 'expression']],
+  ['{"mode":"expression","expression":"{ a: 1 }","extra":false}', 'object', ['mode', 'expression', 'extra']]]) {
+  const step = open(text, { kind, editorClass: 'flow-fields-editor' });
+  assert.deepEqual(all(step, '[data-name]').map(input => input.value), names, kind + ' ' + text);
+}
+// An object the fields would not write back as it reads opens as its text, which nothing changes
+for (const text of ['{ " k ": 2, limit: 1 }', '{"k":1,"k":2,"limit":1}', '{"a":12345678901234567890,"b":1}']) {
+  const kept = open(text, { kind: 'object', editorClass: 'flow-fields-editor' });
+  assert.equal(all(kept, '[data-row]').length, 0, text);
+  assert.equal(kept.value, text);
+  assert.deepEqual(messages, [], 'opening it changes nothing');
 }
 // What the object it goes with declares is told, none included
 assert.equal(one(open('', { kind: 'template', properties: {} }), '[part=add] .hint').textContent, 'None is declared.');

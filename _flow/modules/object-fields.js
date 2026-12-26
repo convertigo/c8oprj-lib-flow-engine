@@ -1,6 +1,6 @@
 // The fields of an object as its author writes them: { limit: 200, orderBy: "id", search: input.text } gives each name with
 // the text of its value. The property editor shows and writes them one by one; a text it could not write back as it reads
-// (a comment, a spread, a computed name) is not split. JSON whose texts hold ${expression}, the stored form, is read too.
+// (a comment, a spread, a computed name, a name with spaces around it) is not split. JSON whose texts hold ${expression}, the stored form, is read too.
 (function (templates) {
 	var NAME = /^[A-Za-z_$][\w$]*$/, WIDTH = 60;
 
@@ -76,6 +76,13 @@
 		return match && { name: match[1], text: match[2] || match[1] };
 	}
 
+	// JSON that JavaScript writes back as it read it: not two keys of a name, 1.0 or a number of twenty digits
+	function exact(text, value) {
+		return JSON.stringify(value) === text.replace(/"(?:\\.|[^"\\])*"|\s+/g, function (token) { return token.charAt(0) === "\"" ? token : ""; });
+	}
+
+	function named(name) { return !!name && name === name.trim(); }
+
 	function read(text) {
 		text = String(text == null ? "" : text).trim();
 		if (!text) return [];
@@ -83,14 +90,14 @@
 		try { stored = JSON.parse(text); } catch (error) {}
 		if (stored !== undefined) {
 			// (a text that holds ${ itself is escaped in the stored form only)
-			return !/\\\$\{/.test(text) && stored && typeof stored === "object" && !Array.isArray(stored)
+			return !/\\\$\{/.test(text) && stored && typeof stored === "object" && !Array.isArray(stored) && exact(text, stored) && Object.keys(stored).every(named)
 				? Object.keys(stored).map(function (name) { return { name: name, text: source(stored[name]) }; }) : null;
 		}
 		if (text.charAt(0) !== "{" || skip(text, 0) !== text.length) return null;
 		var fields = (parts(text.slice(1, -1)) || [null]).map(function (part) { return part && property(part); });
 		var names = {};
 		return fields.every(function (field) {
-			if (!field || names["$" + field.name] || !compiles(field.text)) return false;
+			if (!field || !named(field.name) || names["$" + field.name] || !compiles(field.text)) return false;
 			return names["$" + field.name] = true;
 		}) ? fields : null;
 	}
