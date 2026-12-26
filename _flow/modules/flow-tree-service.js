@@ -470,7 +470,8 @@
 			// a template or a value keeps its own editor while it holds an expression
 			var mode = String(definition.editorMode || "text");
 			if (mode !== "text" && mode !== "choice" && (["template", "value"].indexOf(definition.kind) < 0 || env.templateSyntax.hasExpression(current))) return;
-			var choices = [""].concat(list);
+			// no value is a choice where the property has no default of its own
+			var choices = (definition["default"] ? [] : [""]).concat(list);
 			if (typeof current === "string" && choices.indexOf(current) < 0) choices.push(current);
 			if (out === definitions) out = Object.assign({}, definitions);
 			// A proposed list, not a closed vocabulary: an expression, a name written later, a value outside the list stay typed.

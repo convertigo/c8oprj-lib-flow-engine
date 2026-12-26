@@ -174,7 +174,7 @@ try {
 		var out = api("authoringMutate", { target: "flow", name: "Replay", flowSource: replay, surface: "virtual", action: { id: entry(block).id, targetPath: targetPath, position: position } });
 		return written(label, "Replay", replay, out, kind, removed, added);
 	}
-	dropped("a block dropped before a step", "http.get", "nodes[1]", "before", "local", [], ['  http.get({ allowFileUrl: false, url: "" })']);
+	dropped("a block dropped before a step", "http.get", "nodes[1]", "before", "local", [], ['  local.get = http.get({ allowFileUrl: false, url: "" })']);
 	dropped("an assignment dropped on the Flow", "set", "nodes", "inside", "statement", ["  return { orders, count: orders.length }"], ['  return { orders: orders, count: orders.length, value: "" }']);
 	var logged = dropped("a block dropped on the Flow", "log", "nodes", "inside", "local", [], ['  log({ level: "info", logger: "context", message: "" })']);
 	check(logged === replay.replace("  return {", '  log({ level: "info", logger: "context", message: "" })\n  return {'), "the block is the line before the return:\n" + logged);
