@@ -3599,7 +3599,7 @@
 					refusal.line = diagnostic.line;
 					refusal.hint = diagnostic.hint;
 					refusal.proposedPatch = diagnostic.proposedPatch;
-					refusal.details = [diagnostic];
+					refusal.details = reader.diagnostics;
 					throw refusal;
 				}
 				return env.canonicalFlowDefinition(reader.definition);

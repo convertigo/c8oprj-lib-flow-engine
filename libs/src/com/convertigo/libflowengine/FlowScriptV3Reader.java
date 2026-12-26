@@ -79,6 +79,11 @@ public final class FlowScriptV3Reader {
 	private static final String COMPUTED_PUSH_HINT = "Replace the list under the key: groups[key] = groups[key].concat([value]), on a local object (const groups = {}).";
 	private static final String SPREAD_HINT = "Build the object in its own statement, const merged = { ...a, k: v } (or Object.assign({}, a, { k: v })), lowered to object.merge, then use merged.";
 	private static final String ASSIGN_HINT = "Object.assign changes its first argument: write const merged = { ...a, ...b } or Object.assign({}, a, b).";
+	private static final String SORT_HINT = "Give toSorted its comparator: xs.toSorted((a, b) => a.k.localeCompare(b.k)) for texts, (a, b) => a.k - b.k for numbers, "
+		+ "(a, b) => a.localeCompare(b) when the items are texts.";
+	private static final String SET_HINT = "Keep distinct values with a loop: const values = json.array({ itemType: { type: \"string\" } }); "
+		+ "for (const x of xs) { if (!values.includes(x.k)) { values.push(x.k) } }.";
+	private static final String MAP_HINT = "Use an object: const groups = {}, then groups[key] = value and groups[key].";
 	private static final Set<String> LIST_STEPS = Set.of("filter", "map", "find", "some", "every", "toSorted", "sort");
 	private static final Set<String> FLOW_NAMESPACES = Set.of("list", "json", "object", "text");
 
@@ -133,7 +138,7 @@ public final class FlowScriptV3Reader {
 		try {
 			return json(map("definition", reader.parse(), "diagnostics", List.of()));
 		} catch (Refusal refusal) {
-			return json(map("definition", null, "diagnostics", List.of(refusal.diagnostic)));
+			return json(map("definition", null, "diagnostics", reader.refusals(refusal.diagnostic)));
 		} catch (Exception unexpected) {
 			var message = "This JavaScript construct cannot be translated faithfully (FLOWSCRIPT_V3_UNSUPPORTED at line 1): " + unexpected;
 			return json(map("definition", null, "diagnostics", List.of(map("severity", "error", "code", "FLOWSCRIPT_V3_UNSUPPORTED", "line", 1,
@@ -203,6 +208,43 @@ public final class FlowScriptV3Reader {
 		String message = RULES.getOrDefault(code, "This FlowScript v3 construct cannot be lowered faithfully") +
 			" (" + code + " at line " + line + ").";
 		throw new Refusal(map("severity", "error", "code", code, "line", line, "message", message, "hint", hint));
+	}
+
+	/**
+	 * The first refusal, then the mistakes of the same source that are told from their form alone (the function of a list
+	 * method, new Set, new Map), whatever stands around them. The other rules need the reading, which stops at the first.
+	 */
+	private List<Map<String, Object>> refusals(Map<String, Object> first) {
+		var all = new ArrayList<Map<String, Object>>(List.of(first));
+		if (root != null) visit(root, part -> {
+			try {
+				if (part instanceof FunctionCall call && call.getClass() == FunctionCall.class) checkListFunction(call);
+				if (part instanceof org.mozilla.javascript.ast.NewExpression && !collectionHint(part).isEmpty()) reject("FLOWSCRIPT_V3_UNSUPPORTED", part, collectionHint(part));
+			} catch (Refusal other) {
+				if (all.stream().noneMatch(known -> known.get("line").equals(other.diagnostic.get("line")) && known.get("hint").equals(other.diagnostic.get("hint")))) all.add(other.diagnostic);
+			}
+			return true;
+		});
+		return all;
+	}
+	private String collectionHint(AstNode created) {
+		return raw(created).matches("(?s)new\\s+Set\\b.*") ? SET_HINT : raw(created).matches("(?s)new\\s+Map\\b.*") ? MAP_HINT : "";
+	}
+	/** Refuses, at the function itself, one that a list method cannot take: a statement body, an index, a missing comparator. */
+	private void checkListFunction(FunctionCall call) {
+		String name = method(call);
+		if (!(call.getTarget() instanceof PropertyGet property) || property.getTarget() instanceof Name n && FLOW_NAMESPACES.contains(n.getIdentifier())) return;
+		var args = call.getArguments();
+		boolean sort = name.equals("toSorted") || name.equals("sort");
+		if (!LIST_STEPS.contains(name)) return;
+		if (name.equals("toSorted") && args.isEmpty()) reject("FLOWSCRIPT_V3_LIST_METHOD", call, SORT_HINT);
+		if (args.size() != 1 || !(args.get(0) instanceof FunctionNode fn)) return;
+		int count = sort ? 2 : 1;
+		var parts = fn.getBody() instanceof org.mozilla.javascript.ast.Block || fn.getBody() instanceof org.mozilla.javascript.ast.Scope ? children(fn.getBody()) : null;
+		if (fn.getParams().size() == count && (parts == null || parts.size() == 1 && parts.get(0) instanceof org.mozilla.javascript.ast.ReturnStatement)) return;
+		reject("FLOWSCRIPT_V3_LIST_METHOD", fn, "Write the function of " + name + " as " + (sort ? "one comparison of two items: (a, b) => a.k.localeCompare(b.k)."
+			: "one expression of one item: item => " + (name.equals("map") ? "({ k: item.k })" : "item.k == wanted && item.n > 0") + ", without { return … } and without index.")
+			+ " What needs statements goes before the list, or in for (const item of items) { … }.");
 	}
 
 	private void defer(String code, int line, String message, String hint) {
@@ -611,7 +653,7 @@ public final class FlowScriptV3Reader {
 				reject("FLOWSCRIPT_V3_COMPOUND_CONTEXT", part, "Move the assignment to its own statement.");
 			if (part instanceof org.mozilla.javascript.ast.NewExpression && raw(part).matches("(?s)new\\s+Date\\b.*")) reject("FLOWSCRIPT_V3_GLOBAL_CALL", part, "Use date blocks.");
 			if (part instanceof org.mozilla.javascript.ast.NewExpression || part instanceof org.mozilla.javascript.ast.Yield || raw(part).equals("this"))
-				reject("FLOWSCRIPT_V3_UNSUPPORTED", part, "Use Flow blocks.");
+				reject("FLOWSCRIPT_V3_UNSUPPORTED", part, collectionHint(part).isEmpty() ? "Use Flow blocks." : collectionHint(part));
 			if (part instanceof Name n) {
 				var parent = part.getParent();
 				if (parent instanceof PropertyGet property && property.getProperty() == part) return true;
@@ -1334,6 +1376,7 @@ public final class FlowScriptV3Reader {
 		var args = call.getArguments();
 		if (Set.of("reduce", "flatMap", "findIndex").contains(name)) reject("FLOWSCRIPT_V3_LIST_METHOD", call, "Use filter, map, toSorted, or an explicit loop.");
 		boolean flowNamespace = receiver instanceof Name n && Set.of("list", "json", "object", "text").contains(n.getIdentifier());
+		checkListFunction(call);
 		if (receiver != null && !flowNamespace && Set.of("filter", "map", "find", "some", "every").contains(name)) {
 			if (args.size() != 1 || !(args.get(0) instanceof FunctionNode fn) || fn.getParams().size() != 1 || !(fn.getParams().get(0) instanceof Name))
 				reject("FLOWSCRIPT_V3_LIST_METHOD", call, "Use one arrow parameter and an expression body.");
@@ -1362,7 +1405,7 @@ public final class FlowScriptV3Reader {
 					reject("FLOWSCRIPT_V3_LIST_METHOD", call, "Use toSorted or [...items].sort.");
 				receiver = ((org.mozilla.javascript.ast.Spread) ((org.mozilla.javascript.ast.ArrayLiteral) receiver).getElements().get(0)).getExpression();
 			}
-			if (args.size() != 1 || !(args.get(0) instanceof FunctionNode)) reject("FLOWSCRIPT_V3_LIST_METHOD", call, "Use a two-parameter key comparator.");
+			if (args.size() != 1 || !(args.get(0) instanceof FunctionNode)) reject("FLOWSCRIPT_V3_LIST_METHOD", call, SORT_HINT);
 			var fn = (FunctionNode) args.get(0);
 			AstNode body = arrowBody(fn, 2, call);
 			String first = name(fn.getParams().get(0)), second = name(fn.getParams().get(1));
@@ -1429,7 +1472,7 @@ public final class FlowScriptV3Reader {
 		// A call without slot is read as one expression first: the names, chains and calls it holds are refused as there.
 		if (!slots) rewritten(call, scope);
 		if (call.getArguments().size() != 1 || !(call.getArguments().get(0) instanceof ObjectLiteral))
-			reject("FLOWSCRIPT_V3_UNSUPPORTED", call, slots ? "Call flow control blocks with one object argument." : "Call Flow blocks with one object argument.");
+			reject("FLOWSCRIPT_V3_UNSUPPORTED", call, method(call).equals("toSorted") ? "toSorted gives a new list and leaves the first one as is: write const sorted = xs.toSorted((a, b) => a.k.localeCompare(b.k)) and read sorted." : slots ? "Call flow control blocks with one object argument." : "Call Flow blocks with one object argument.");
 		var object = (ObjectLiteral) call.getArguments().get(0);
 		// Declared, assigned or returned, a call with a slot writes its output to that destination ($$out).
 		if (slots && destination != null && object.getElements().stream().anyMatch(member -> member instanceof ObjectProperty field && raw(field.getKey()).trim().equals("$$out")))

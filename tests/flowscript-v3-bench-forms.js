@@ -139,6 +139,29 @@ refuses('two-way comparator', '  const sorted = input.items.toSorted((a, b) => a
 refuses('lower or equal comparator', '  const sorted = input.items.toSorted((a, b) => a.k <= b.k ? -1 : 1)', 'FLOWSCRIPT_V3_LIST_METHOD', 3, comparatorHint);
 refuses('two keys in one test', '  const sorted = input.items.toSorted((a, b) => a.k < b.j ? -1 : a.k > b.j ? 1 : 0)', 'FLOWSCRIPT_V3_LIST_METHOD', 3, comparatorHint);
 refuses('other combination', '  const sorted = input.items.toSorted((a, b) => (a.k - b.k) && a.id.localeCompare(b.id))', 'FLOWSCRIPT_V3_LIST_METHOD', 3, '||');
+// A function a list method cannot take is refused at its own line, with the form to write.
+refuses('statement body of a filter', '  const kept = input.items\n    .toSorted((a, b) => a.k - b.k)\n    .filter(x => {\n      const big = x.k > 1\n      return big\n    })', 'FLOWSCRIPT_V3_LIST_METHOD', 5, 'item => item.k == wanted');
+refuses('statement body of a map', '  const kept = input.items.map(x => { const y = x.k; return y })', 'FLOWSCRIPT_V3_LIST_METHOD', 3, 'item => ({ k: item.k })');
+refuses('statement body of a comparator', '  const sorted = input.items.toSorted((a, b) => { const x = a.k; return x - b.k })', 'FLOWSCRIPT_V3_LIST_METHOD', 3, '(a, b) => a.k.localeCompare(b.k)');
+refuses('index of a filter', '  const kept = input.items.filter((x, i) => i > 1)', 'FLOWSCRIPT_V3_LIST_METHOD', 3, 'without index');
+refuses('toSorted without comparator', '  const sorted = input.items.toSorted()', 'FLOWSCRIPT_V3_LIST_METHOD', 3, 'xs.toSorted((a, b) => a.k.localeCompare(b.k))');
+refuses('toSorted by a function name', '  const sorted = input.items.toSorted(byName)', 'FLOWSCRIPT_V3_LIST_METHOD', 3, 'Give toSorted its comparator');
+refuses('new Set', '  const seen = new Set()', 'FLOWSCRIPT_V3_UNSUPPORTED', 3, 'for (const x of xs)');
+refuses('distinct values by a Set', '  const names = [...new Set(input.items.map(x => x.k))]', 'FLOWSCRIPT_V3_UNSUPPORTED', 3, 'for (const x of xs)');
+refuses('new Map', '  const byKey = new Map()', 'FLOWSCRIPT_V3_UNSUPPORTED', 3, 'groups[key] = value');
+var lost = JSON.parse(String(Reader.read(program('  const names = json.array({ itemType: { type: "string" } })\n  names.toSorted()\n  return { names }'), null))).diagnostics[0];
+check(lost.line === 4 && lost.hint.indexOf('const sorted = xs.toSorted((a, b)') >= 0, 'toSorted as a statement: ' + JSON.stringify(lost));
+// The mistakes told from their form alone are given at once, after the first refusal: the same by the bridge, the Java
+// reader and the answer of the engine. What another rule refuses adds nothing.
+var several = program('  const kept = input.items.filter(x => {\n    const big = x.k > 1\n    return big\n  })\n  const names = [...new Set(input.items.map(x => x.k))]\n  const sorted = names.filter((x, i, all) => all.indexOf(x) == i).toSorted()\n  return { kept, sorted }');
+function places(list) { return list.map(function (diagnostic) { return diagnostic.code + ':' + diagnostic.line; }).join(' '); }
+var expectedPlaces = 'FLOWSCRIPT_V3_LIST_METHOD:3 FLOWSCRIPT_V3_UNSUPPORTED:7 FLOWSCRIPT_V3_LIST_METHOD:8 FLOWSCRIPT_V3_LIST_METHOD:8';
+[['bridge', bridge.translate(several).diagnostics], ['reader', JSON.parse(String(Reader.read(several, null))).diagnostics],
+	['engine', api('flowSourceValidate', { name: 'Example', code: several }).error.details]].forEach(function (answer) {
+	check(places(answer[1]) === expectedPlaces, 'every mistake at once, ' + answer[0] + ': ' + JSON.stringify(answer[1]));
+});
+var alone = program('  const x\n  const kept = input.items.filter(x => x.k > 1).map(function (y) { return y.k }).toSorted((a, b) => a - b)\n  return { kept }');
+check(bridge.translate(alone).diagnostics.length === 1 && JSON.parse(String(Reader.read(alone, null))).diagnostics.length === 1, 'an accepted list method is no mistake');
 // Why the equality-first spelling is refused: an absent key makes it differ from the relational comparator.
 var equalityFirst = node(program('  return { ids: input.items.toSorted((a, b) => a.k === b.k ? 0 : a.k > b.k ? 1 : -1).map(row => row.id) }'), { items: [{ id: 'x', k: 1 }, { id: 'y' }] });
 var relational = node(program('  return { ids: input.items.toSorted((a, b) => a.k < b.k ? -1 : a.k > b.k ? 1 : 0).map(row => row.id) }'), { items: [{ id: 'x', k: 1 }, { id: 'y' }] });

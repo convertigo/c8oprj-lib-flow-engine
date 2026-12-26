@@ -103,6 +103,40 @@
 			diagnostics.push(diagnostic);
 			throw diagnostic;
 		}
+		var SORT_HINT = "Give toSorted its comparator: xs.toSorted((a, b) => a.k.localeCompare(b.k)) for texts, (a, b) => a.k - b.k for numbers, " +
+			"(a, b) => a.localeCompare(b) when the items are texts.";
+		var SET_HINT = "Keep distinct values with a loop: const values = json.array({ itemType: { type: \"string\" } }); " +
+			"for (const x of xs) { if (!values.includes(x.k)) { values.push(x.k) } }.";
+		var MAP_HINT = "Use an object: const groups = {}, then groups[key] = value and groups[key].";
+		function collectionHint(created) { return /^new\s+Set\b/.test(raw(created)) ? SET_HINT : /^new\s+Map\b/.test(raw(created)) ? MAP_HINT : ""; }
+		// checkListFunction of the Java reader: the function a list method cannot take, refused where it stands.
+		function checkListFunction(call) {
+			var name = method(call), args = argument(call), sort = name === "toSorted" || name === "sort";
+			if (kind(call.getTarget()) !== "PropertyGet" || ["filter", "map", "find", "some", "every", "toSorted", "sort"].indexOf(name) < 0) return;
+			var receiver = call.getTarget().getTarget();
+			if (kind(receiver) === "Name" && /^(?:list|json|object|text)$/.test(String(receiver.getIdentifier()))) return;
+			if (name === "toSorted" && !args.length) reject("FLOWSCRIPT_V3_LIST_METHOD", call, SORT_HINT);
+			if (args.length !== 1 || kind(args[0]) !== "FunctionNode") return;
+			var fn = args[0], body = fn.getBody(), parts = kind(body) === "Block" || kind(body) === "Scope" ? children(body) : null;
+			if (array(fn.getParams()).length === (sort ? 2 : 1) && (!parts || parts.length === 1 && kind(parts[0]) === "ReturnStatement")) return;
+			reject("FLOWSCRIPT_V3_LIST_METHOD", fn, "Write the function of " + name + " as " + (sort ? "one comparison of two items: (a, b) => a.k.localeCompare(b.k)."
+				: "one expression of one item: item => " + (name === "map" ? "({ k: item.k })" : "item.k == wanted && item.n > 0") + ", without { return … } and without index.") +
+				" What needs statements goes before the list, or in for (const item of items) { … }.");
+		}
+		// refusals of the Java reader: after the first refusal, the mistakes told from their form alone.
+		function otherRefusals() {
+			visit(ast, function (part) {
+				try {
+					if (kind(part) === "FunctionCall") checkListFunction(part);
+					if (kind(part) === "NewExpression" && collectionHint(part)) reject("FLOWSCRIPT_V3_UNSUPPORTED", part, collectionHint(part));
+				} catch (other) {
+					if (!other || !other.code) throw other;
+					diagnostics.pop();
+					if (!diagnostics.some(function (known) { return known.line === other.line && known.hint === other.hint; })) diagnostics.push(other);
+				}
+				return true;
+			});
+		}
 		function array(list) { var out = []; for (var i = 0; list && i < list.size(); i++) out.push(list.get(i)); return out; }
 		function children(node) { var out = []; for (var part = node && node.getFirstChild(); part; part = part.getNext()) out.push(part); return out; }
 		function visit(node, callback) {
@@ -282,7 +316,7 @@
 				if (k === "RegExpLiteral") reject("FLOWSCRIPT_V3_PATTERN", part, patternHint(part));
 				if (k === "Assignment" && part !== node || k === "UpdateExpression") reject("FLOWSCRIPT_V3_COMPOUND_CONTEXT", part, "Move the assignment to its own statement.");
 				if (k === "NewExpression" && /^new\s+Date\b/.test(raw(part))) reject("FLOWSCRIPT_V3_GLOBAL_CALL", part, "Use date blocks.");
-				if (k === "NewExpression" || k === "ThisLiteral" || k === "AwaitExpression" || k === "Yield" || raw(part) === "this") reject("FLOWSCRIPT_V3_UNSUPPORTED", part, "Use Flow blocks.");
+				if (k === "NewExpression" || k === "ThisLiteral" || k === "AwaitExpression" || k === "Yield" || raw(part) === "this") reject("FLOWSCRIPT_V3_UNSUPPORTED", part, k === "NewExpression" && collectionHint(part) || "Use Flow blocks.");
 				if (k === "Name") {
 					var name = String(part.getIdentifier());
 					if (kind(parent) === "PropertyGet" && parent.getProperty() === part) return true;
@@ -698,6 +732,7 @@
 			var target = node.getTarget(), name = method(node), receiver = kind(target) === "PropertyGet" ? target.getTarget() : null;
 			var args = argument(node), prefix = receiver ? value(receiver, current) : null;
 			if (["reduce", "flatMap", "findIndex"].indexOf(name) >= 0) reject("FLOWSCRIPT_V3_LIST_METHOD", node, "Use filter, map, toSorted, or an explicit loop.");
+			checkListFunction(node);
 			if (name === "sort" && receiver && !(kind(receiver) === "Name" && String(receiver.getIdentifier()) === "list")) {
 				var spreadItems = kind(receiver) === "ArrayLiteral" ? array(receiver.getElements()) : [];
 				if (spreadItems.length !== 1 || kind(spreadItems[0]) !== "Spread") reject("FLOWSCRIPT_V3_LIST_METHOD", node, "Use toSorted or [...items].sort.");
@@ -719,7 +754,7 @@
 			}
 			if (receiver && (name === "toSorted" || name === "sort" && !(kind(receiver) === "Name" && String(receiver.getIdentifier()) === "list"))) {
 				var params = args.length === 1 && kind(args[0]) === "FunctionNode" ? array(args[0].getParams()) : [];
-				if (params.length !== 2 || kind(params[0]) !== "Name" || kind(params[1]) !== "Name") reject("FLOWSCRIPT_V3_LIST_METHOD", node, "Use a two-parameter key comparator.");
+				if (params.length !== 2 || kind(params[0]) !== "Name" || kind(params[1]) !== "Name") reject("FLOWSCRIPT_V3_LIST_METHOD", node, SORT_HINT);
 				var comparator = args[0], first = String(params[0].getIdentifier()), second = String(params[1].getIdentifier());
 				var sortBody = comparator.getBody(), sortParts = kind(sortBody) === "Block" || kind(sortBody) === "Scope" ? children(sortBody) : [];
 				if (sortParts.length === 1 && kind(sortParts[0]) === "ReturnStatement") sortBody = sortParts[0].getReturnValue();
@@ -1362,7 +1397,7 @@
 				var unexpected = { severity: "error", code: "FLOWSCRIPT_V3_UNSUPPORTED", line: 1,
 					message: "This JavaScript construct cannot be translated faithfully (FLOWSCRIPT_V3_UNSUPPORTED at line 1): " + String(error), hint: "Rewrite as explicit Flow block calls." };
 				diagnostics.push(unexpected);
-			}
+			} else otherRefusals();
 		}
 		return { code: diagnostics.length ? "" : lines.join("\n"), lineMap: lineMap, diagnostics: diagnostics };
 	}
