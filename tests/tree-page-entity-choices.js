@@ -38,6 +38,7 @@ write(routes + "+page.flow.svelte", [
 	'    <Table $$id="table"><Columns><Column $$id="plain" label="Title" path="title" /><Column $$id="old" header="Title" field="title" /></Columns></Table>',
 	'    <DataTable $$id="cells" columns={[{label:"Title",path:"title",cellSlot:"cell2"}]}><Cell2><Text $$id="cellText" text="@row.title" /></Cell2></DataTable>',
 	'    <Pick $$id="chooser" entity="Equipment" />',
+	'    <Pick $$id="figures" entity="Site" sort="name" total="area" by="" />',
 	'    <Pick $$id="listed" columns={[{path:"label",sent:"label"}]} />',
 	'    <Pick $$id="named" entity="Gone" flows={{list:"Sites"}} />',
 	'    <Select $$id="country" options="@.Countries.countries" labelField="name" />',
@@ -58,6 +59,9 @@ write("_flow/frontbuilder/svelte/components/Pick.flow.svelte", [
 	'  export const _meta = {"sourceVersion": 2, "id": "pick", "kind": "widget", "runtime": "svelte", "tag": "Pick", "label": "Pick",',
 	'    "props": {"entity": {"type": "string", "choices": "entities", "default": "", "description": "Declared model entity name."},',
 	'      "columns": {"type": "array", "default": [], "items": {"type": "object", "properties": {"path": {"kind": "path", "current": "item", "sourceProperty": "entity"}, "sent": {"kind": "path", "current": "item", "sourceProperty": "entity", "computed": false}}}},',
+	'      "sort": {"type": "string", "default": "", "current": "item", "sourceProperty": "entity", "description": "Sort field."},',
+	'      "total": {"type": "string", "default": "", "current": "item", "sourceProperty": "entity", "fieldTypes": ["int64", "decimal"], "description": "Field to sum."},',
+	'      "by": {"type": "string", "default": "", "current": "item", "sourceProperty": "entity", "fieldTypes": ["boolean", "relation"], "description": "Field to group by."},',
 	'      "zone": {"type": "string", "default": "", "suggestions": ["Europe/Paris", "UTC"], "description": "Time zone."},',
 	'      "tint": {"type": "string", "default": "", "literalType": "color", "suggestions": ["primary"], "description": "Color."},',
 	'      "flows": {"type": "object", "default": null, "calls": ".Gateway", "description": "Flows called instead of Gateway."}},',
@@ -68,7 +72,8 @@ write("_flow/frontbuilder/svelte/components/Pick.flow.svelte", [
 	'</script>',
 	'<span>{entity}</span>'
 ]);
-write("_flow/data/model.yaml", ["version: 2", "entities:", "  Equipment:", "    fields: { label: { type: string }, total: { type: int64, computed: true } }", "  Site:", "    fields: { name: { type: string } }"]);
+write("_flow/data/model.yaml", ["version: 2", "entities:", "  Equipment:", "    fields: { label: { type: string }, total: { type: int64, computed: true } }", "  Site:", "    identity: [id]",
+	"    fields: { name: { type: string }, area: { type: decimal }, owner: { type: int64, relation: { entity: Equipment } }, open: { type: boolean } }"]);
 var engineSource = ["version: 1", "config:", "  frontbuilder:", "    svelte:", "      target: svelte5", "      resourceRoot: " + resourceRoot,
 	"      modelPath: " + String(new java.io.File(root, routes + "+page.flow.svelte").getAbsolutePath()), ""].join("\n");
 
@@ -144,4 +149,8 @@ var zone = definitionOf(tree, "chooser", "zone"), tint = definitionOf(tree, "cho
 assertTrue(JSON.stringify(zone["enum"]) === '["Europe/Paris","UTC"]' && zone.freeText === true && zone.editorMode === "choice",
 	"the usual values are proposed, another is typed: " + JSON.stringify(zone));
 assertTrue(tint["enum"] === undefined, "a color keeps its own editor: " + JSON.stringify(tint));
+[["sort", ["", "id", "name", "area", "owner", "open"]], ["total", ["", "area"]], ["by", ["", "owner", "open"]]].forEach(function (expected) {
+	var field = definitionOf(tree, "figures", expected[0]);
+	assertTrue(JSON.stringify(field["enum"]) === JSON.stringify(expected[1]) && field.freeText === true, "the fields of the entity which fit " + expected[0] + ": " + JSON.stringify(field));
+});
 print("tree-page-entity-choices OK (" + checks + " checks)");

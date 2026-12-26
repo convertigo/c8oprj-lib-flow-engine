@@ -339,7 +339,11 @@
 		try {
 			var file = entityModelFile(), entity = file && readEntityModel(file)[name], fields = entity && !Array.isArray(entity.fields) && entity.fields || {};
 			paths = Object.keys(fields).map(function (field) { return { path: field, type: String(fields[field] && fields[field].type || fields[field] || ""),
-				computed: !!(fields[field] && fields[field].computed) }; });
+				relation: !!(fields[field] && fields[field].relation), computed: !!(fields[field] && fields[field].computed) }; });
+			// the identity sorts and names a record too, declared among the fields or not
+			(paths.length && entity.identity || []).forEach(function (name) {
+				if (!Object.prototype.hasOwnProperty.call(fields, name)) paths.identity = (paths.identity || []).concat(name);
+			});
 		} catch (unreadable) {
 			paths = null;
 		}
@@ -367,10 +371,14 @@
 		return out;
 	}
 
-	// The fields a property that names one chooses among: those of the entity, or of the items, its sibling property gives
-	function itemFieldNames(sibling, value) {
+	// The fields a property that names one chooses among: those of the entity, or of the items, its sibling property gives.
+	// types keeps the fields of an entity of these types ("relation" for a relation, whatever its type).
+	function itemFieldNames(sibling, value, types) {
 		if (sibling && sibling.choices === "entities") {
-			return (typeof value === "string" && entityFieldPaths(value) || []).map(function (entry) { return entry.path; });
+			var paths = typeof value === "string" && entityFieldPaths(value) || [];
+			return (!types && paths.identity || []).concat(paths.filter(function (entry) {
+				return !types || types.indexOf(entry.relation ? "relation" : entry.type) >= 0;
+			}).map(function (entry) { return entry.path; }));
 		}
 		var source = value && value.mode === "source" && value.source || {};
 		if (source.category !== "requestable" || !source.actionId || !env.resultItemFields) return [];
@@ -425,7 +433,7 @@
 		var out = fields;
 		Object.keys(fields).forEach(function (name) {
 			var field = fields[name], from = field && field.current === "item" && field.sourceProperty;
-			var names = from ? itemFieldNames(definitionNamed(definitions, from), values && values[from]) : [];
+			var names = from ? itemFieldNames(definitionNamed(definitions, from), values && values[from], field.fieldTypes) : [];
 			if (!names.length) return;
 			if (out === fields) out = Object.assign({}, fields);
 			out[name] = Object.assign({}, field, { "enum": names });
@@ -463,7 +471,7 @@
 			// A field of the items or of the entity a sibling property gives; the provider knows the items of a State.
 			var ofItem = !definition.choices && definition.current === "item" && definition.sourceProperty;
 			if (!definition.choices && !ofItem) return;
-			var list = ofItem ? itemFieldNames(definitionNamed(definitions, ofItem), values && values[ofItem]) : choiceValues(String(definition.choices));
+			var list = ofItem ? itemFieldNames(definitionNamed(definitions, ofItem), values && values[ofItem], definition.fieldTypes) : choiceValues(String(definition.choices));
 			if (!list || ofItem && !list.length) return;
 			var name = String(definition.definitionPath || "").replace(/^props\./, "") || key;
 			var current = values && Object.prototype.hasOwnProperty.call(values, name) ? values[name] : undefined;
@@ -4373,7 +4381,7 @@
 		if (value.catalogProperty === true) {
 			definition.catalogProperty = true;
 		}
-		["mode", "targetType", "required", "editorContext", "choices", "calls", "freeText", "enumLabels", "current", "sourceProperty"].forEach(function (key) {
+		["mode", "targetType", "required", "editorContext", "choices", "calls", "freeText", "enumLabels", "current", "sourceProperty", "fieldTypes"].forEach(function (key) {
 			if (value[key] !== undefined) definition[key] = normalizeTree(value[key]);
 		});
 		return resolvedPlainPropertyDefinition(definition);
