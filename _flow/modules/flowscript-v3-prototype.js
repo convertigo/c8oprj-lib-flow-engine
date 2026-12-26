@@ -61,7 +61,9 @@
 			if (cursor && /(?:\r\n|\r|\n)\s*(?:\r\n|\r|\n)/.test(gap.substring(cursor))) emit("", line(Math.max(0, from) + cursor));
 		}
 		function reject(code, node, proposal) {
-			var at = typeof node === "number" ? node : pos(node);
+			// A list method is refused at its own name: in a chain written over several lines, the call starts with the first one.
+			var named = typeof node !== "number" && kind(node) === "FunctionCall" && method(node) && (code === "FLOWSCRIPT_V3_LIST_METHOD" || code === "FLOWSCRIPT_V3_CHAIN" || method(node) === "toSorted");
+			var at = typeof node === "number" ? node : pos(named ? node.getTarget().getProperty() : node);
 			var rules = {
 				FLOWSCRIPT_V3_IMPORT_SYNTAX: "JavaScript import declarations are unavailable in FlowScript v3",
 				FLOWSCRIPT_V3_RESERVED_NAME: "This name is reserved for a Flow scope or the bridge",
@@ -449,24 +451,24 @@
 		// xs.sort((a, b) => …) as a statement (sortInPlace of the Java reader): list.sort into the local itself, on a list the
 		// Flow builds, never assigned and never read whole before the sort or in a loop around it.
 		function sortInPlace(call, list, current, statement) {
-			var name = String(list.getIdentifier()), args = argument(call), binding = lookup(name, current);
+			var name = String(list.getIdentifier()), args = argument(call), binding = lookup(name, current), at = call.getTarget().getProperty();
 			var comparator = args.length === 1 ? spelled(args[0]) : "(a, b) => …";
 			if (!binding || !binding.typedList || binding.fn || sortAliased(name, statement))
-				reject("FLOWSCRIPT_V3_LIST_METHOD", statement, name + ".sort(…) sorts " + name + " in place: write const sorted = " + name + ".toSorted(" + comparator + ") and read sorted. " +
+				reject("FLOWSCRIPT_V3_LIST_METHOD", at, name + ".sort(…) sorts " + name + " in place: write const sorted = " + name + ".toSorted(" + comparator + ") and read sorted. " +
 					"In place, it is lowered only on a list the Flow builds (const " + name + " = [] or json.array), never assigned and never read whole before the sort.");
-			if (args.length !== 1 || kind(args[0]) !== "FunctionNode") reject("FLOWSCRIPT_V3_LIST_METHOD", statement, "Use a two-parameter key comparator.");
+			if (args.length !== 1 || kind(args[0]) !== "FunctionNode") reject("FLOWSCRIPT_V3_LIST_METHOD", at, "Use a two-parameter key comparator.");
 			var params = array(args[0].getParams());
-			if (params.length !== 2) reject("FLOWSCRIPT_V3_LIST_METHOD", statement, "Use 2 callback parameter(s).");
+			if (params.length !== 2) reject("FLOWSCRIPT_V3_LIST_METHOD", at, "Use 2 callback parameter(s).");
 			var body = args[0].getBody();
 			if (kind(body) === "Block" || kind(body) === "Scope") {
 				var parts = children(body);
-				if (parts.length !== 1 || kind(parts[0]) !== "ReturnStatement") reject("FLOWSCRIPT_V3_LIST_METHOD", statement, "Use an expression body.");
+				if (parts.length !== 1 || kind(parts[0]) !== "ReturnStatement") reject("FLOWSCRIPT_V3_LIST_METHOD", at, "Use an expression body.");
 				body = parts[0].getReturnValue();
 			}
-			if (kind(params[0]) !== "Name" || kind(params[1]) !== "Name") reject("FLOWSCRIPT_V3_LIST_METHOD", statement, "Use two named callback parameters.");
+			if (kind(params[0]) !== "Name" || kind(params[1]) !== "Name") reject("FLOWSCRIPT_V3_LIST_METHOD", at, "Use two named callback parameters.");
 			var first = String(params[0].getIdentifier()), second = String(params[1].getIdentifier());
 			var keys = first !== second && body ? comparatorKeys(body, first, second) : null;
-			if (!keys) reject("FLOWSCRIPT_V3_LIST_METHOD", statement, "Compare one key of the two items with a.k - b.k, a.k.localeCompare(b.k) or a.k < b.k ? -1 : a.k > b.k ? 1 : 0 (b before a for descending), and join several keys with ||.");
+			if (!keys) reject("FLOWSCRIPT_V3_LIST_METHOD", at, "Compare one key of the two items with a.k - b.k, a.k.localeCompare(b.k) or a.k < b.k ? -1 : a.k > b.k ? 1 : 0 (b before a for descending), and join several keys with ||.");
 			return binding.mapped + " = list.sort({ items: " + binding.mapped + ", " + sortProperties(keys[0]) +
 				(keys.length > 1 ? ", then: [" + keys.slice(1).map(function (key) { return "{ " + sortProperties(key) + " }"; }).join(", ") + "]" : "") + " })";
 		}

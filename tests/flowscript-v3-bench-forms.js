@@ -151,6 +151,30 @@ refuses('distinct values by a Set', '  const names = [...new Set(input.items.map
 refuses('new Map', '  const byKey = new Map()', 'FLOWSCRIPT_V3_UNSUPPORTED', 3, 'groups[key] = value');
 var lost = JSON.parse(String(Reader.read(program('  const names = json.array({ itemType: { type: "string" } })\n  names.toSorted()\n  return { names }'), null))).diagnostics[0];
 check(lost.line === 4 && lost.hint.indexOf('const sorted = xs.toSorted((a, b)') >= 0, 'toSorted as a statement: ' + JSON.stringify(lost));
+// In a chain written over several lines, a refused list method is told at the line of its own name, not at the start of
+// the chain: the same by the bridge, the Java reader and the answer of the engine.
+[['toSorted without comparator', '.toSorted()'], ['toSorted by a function name', '.toSorted(byName)'],
+	['toSorted with a two-way comparator', '.toSorted((a, b) => a.k < b.k ? -1 : 1)'], ['toSorted with one parameter', '.toSorted(a => a.k)'],
+	['sort', '.sort((a, b) => a.k - b.k)'], ['filter by a function name', '.filter(Boolean)'], ['map by a function name', '.map(String)'],
+	['find by a function name', '.find(isOpen)'], ['some without function', '.some()'], ['every by a function name', '.every(isOpen)'],
+	['reduce', '.reduce((sum, x) => sum + x.k, 0)'], ['flatMap', '.flatMap(x => x.rows)'], ['findIndex', '.findIndex(x => x.k > 1)']
+].forEach(function (form) {
+	var chained = program('  const kept = input.items\n    .filter(x => x.k > 1)\n    ' + form[1] + '\n  return { kept }');
+	[['bridge', bridge.translate(chained).diagnostics], ['reader', JSON.parse(String(Reader.read(chained, null))).diagnostics],
+		['engine', api('flowSourceValidate', { name: 'Example', code: chained }).error.details]].forEach(function (answer) {
+		check(places(answer[1]) === 'FLOWSCRIPT_V3_LIST_METHOD:5', form[0] + ' in a chain over lines, ' + answer[0] + ': ' + JSON.stringify(answer[1]));
+	});
+});
+[['a list sorted in place', '  const lines = input.items\n  lines\n    .sort((a, b) => a.k - b.k)', 'FLOWSCRIPT_V3_LIST_METHOD:5'],
+	['a method inside an expression', '  const n = 1 + input.items\n    .filter(x => x.k > 1)\n    .length', 'FLOWSCRIPT_V3_CHAIN:4'],
+	['a method in a while condition', '  while (input.items\n    .some(x => x.k > 1)) {\n    result.x = 1\n  }', 'FLOWSCRIPT_V3_CHAIN:4']
+].forEach(function (form) {
+	var chained = program(form[1]);
+	[['bridge', bridge.translate(chained).diagnostics], ['reader', JSON.parse(String(Reader.read(chained, null))).diagnostics],
+		['engine', api('flowSourceValidate', { name: 'Example', code: chained }).error.details]].forEach(function (answer) {
+		check(places(answer[1]) === form[2], form[0] + ' over lines, ' + answer[0] + ': ' + JSON.stringify(answer[1]));
+	});
+});
 // The mistakes told from their form alone are given at once, after the first refusal: the same by the bridge, the Java
 // reader and the answer of the engine. What another rule refuses adds nothing.
 var several = program('  const kept = input.items.filter(x => {\n    const big = x.k > 1\n    return big\n  })\n  const names = [...new Set(input.items.map(x => x.k))]\n  const sorted = names.filter((x, i, all) => all.indexOf(x) == i).toSorted()\n  return { kept, sorted }');

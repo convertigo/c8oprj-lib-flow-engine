@@ -197,11 +197,17 @@ public final class FlowScriptV3Reader {
 	private void reject(String code, AstNode node, String hint) {
 		if (code.equals("FLOWSCRIPT_V3_LIST_METHOD") && node instanceof FunctionCall call && method(call).equals("sort") &&
 			!raw(call.getTarget()).replaceAll("\\.sort$", "").matches("(?s)\\s*\\[.*")) {
-			int line = line(pos(node));
+			int line = line(refusedAt(code, node));
 			throw new Refusal(map("severity", "error", "code", code, "line", line, "message", "xs.sort(…) sorts in place and is refused (" + code + " at line " + line + ").",
 				"hint", "Write xs.toSorted((a, b) => …)."));
 		}
-		rejectAt(code, node == null ? 0 : pos(node), hint);
+		rejectAt(code, node == null ? 0 : refusedAt(code, node), hint);
+	}
+	// A list method is refused at its own name: in a chain written over several lines, the call starts with the first one.
+	private int refusedAt(String code, AstNode node) {
+		return node instanceof FunctionCall call && call.getTarget() instanceof PropertyGet property &&
+			(code.equals("FLOWSCRIPT_V3_LIST_METHOD") || code.equals("FLOWSCRIPT_V3_CHAIN") || method(call).equals("toSorted")) ?
+			pos(property.getProperty()) : pos(node);
 	}
 	private void rejectAt(String code, int at, String hint) {
 		int line = line(at);
@@ -1987,19 +1993,20 @@ public final class FlowScriptV3Reader {
 	// the local itself, the comparators of toSorted. Any other list.sort statement is refused with the toSorted to write.
 	private Map<String, Object> sortInPlace(FunctionCall call, Name list, Scope scope, AstNode statement) {
 		String name = list.getIdentifier();
+		AstNode at = ((PropertyGet) call.getTarget()).getProperty();
 		var args = call.getArguments();
 		String comparator = args.size() == 1 ? spelled(args.get(0)) : "(a, b) => …";
 		Binding binding = lookup(name, scope);
 		if (binding == null || !binding.typedList || binding.function != null || sortAliased(name, statement))
-			reject("FLOWSCRIPT_V3_LIST_METHOD", statement, name + ".sort(…) sorts " + name + " in place: write const sorted = " + name + ".toSorted(" + comparator + ") and read sorted. " +
+			reject("FLOWSCRIPT_V3_LIST_METHOD", at, name + ".sort(…) sorts " + name + " in place: write const sorted = " + name + ".toSorted(" + comparator + ") and read sorted. " +
 				"In place, it is lowered only on a list the Flow builds (const " + name + " = [] or json.array), never assigned and never read whole before the sort.");
-		if (args.size() != 1 || !(args.get(0) instanceof FunctionNode)) reject("FLOWSCRIPT_V3_LIST_METHOD", statement, "Use a two-parameter key comparator.");
+		if (args.size() != 1 || !(args.get(0) instanceof FunctionNode)) reject("FLOWSCRIPT_V3_LIST_METHOD", at, "Use a two-parameter key comparator.");
 		var fn = (FunctionNode) args.get(0);
-		AstNode body = arrowBody(fn, 2, statement);
+		AstNode body = arrowBody(fn, 2, at);
 		String first = name(fn.getParams().get(0)), second = name(fn.getParams().get(1));
-		if (first.isEmpty() || second.isEmpty()) reject("FLOWSCRIPT_V3_LIST_METHOD", statement, "Use two named callback parameters.");
+		if (first.isEmpty() || second.isEmpty()) reject("FLOWSCRIPT_V3_LIST_METHOD", at, "Use two named callback parameters.");
 		List<SortKey> keys = first.equals(second) ? null : comparatorKeys(body, first, second);
-		if (keys == null) reject("FLOWSCRIPT_V3_LIST_METHOD", statement,
+		if (keys == null) reject("FLOWSCRIPT_V3_LIST_METHOD", at,
 			"Compare one key of the two items with a.k - b.k, a.k.localeCompare(b.k) or a.k < b.k ? -1 : a.k > b.k ? 1 : 0 (b before a for descending), and join several keys with ||.");
 		var props = map("items", binding.mapped);
 		props.putAll(sortProperties(keys.get(0)));
