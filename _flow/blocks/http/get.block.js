@@ -33,7 +33,7 @@ const _meta = {
     },
   },
   "properties": {
-    "allowFileUrl": {"kind":"value","type":"boolean","default":false,"description":"Explicit local file URL access for an authorized author or internal caller."},
+    "allowFileUrl": {"label": "Allow file URLs", "kind":"value","type":"boolean","default":false,"description":"Explicit local file URL access for an authorized author or internal caller."},
     "url": {
       "label": "URL",
       "kind": "template",

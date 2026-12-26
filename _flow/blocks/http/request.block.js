@@ -27,14 +27,15 @@ const _meta = {
     },
   },
   "properties": {
-    "allowFileUrl": {"kind":"value","type":"boolean","default":false,"description":"Explicit local file URL access for an authorized author or internal caller."},
-    "responseType": {"kind":"value","type":"string","enum":["auto","text"],"default":"auto","description":"auto parses JSON bodies; text leaves the original response text in body for a downstream reader."},
+    "allowFileUrl": {"label": "Allow file URLs", "kind":"value","type":"boolean","default":false,"description":"Explicit local file URL access for an authorized author or internal caller."},
+    "responseType": {"label": "Response type", "kind":"value","type":"string","enum":["auto","text"],"default":"auto","description":"auto parses JSON bodies; text leaves the original response text in body for a downstream reader."},
     "method": {
       "label": "Method",
       "kind": "text",
       "type": "string",
       "default": "GET",
       "description": "HTTP method to use.",
+      "suggestions": ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"],
     },
     "url": {
       "label": "URL",

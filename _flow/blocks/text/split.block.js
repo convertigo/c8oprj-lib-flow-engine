@@ -32,6 +32,7 @@ const _meta = {
       "type": "string",
       "default": ",",
       "description": "Literal separator; with regex: true, a regular expression (JavaScript syntax, at most 500 characters).",
+      "suggestions": [",", ";", " ", "/"],
     },
     "trim": {
       "label": "Trim items",

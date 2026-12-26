@@ -68,14 +68,16 @@ const _meta = {
       "kind": "value",
       "type": "string",
       "default": "USD",
-      "description": "ISO 4217 code for style currency: USD, EUR, GBP, JPY..."
+      "description": "ISO 4217 code for style currency: USD, EUR, GBP, JPY...",
+      "suggestions": ["EUR", "USD", "GBP", "CHF", "JPY"]
     },
     "locale": {
       "label": "Locale",
       "kind": "value",
       "type": "string",
       "default": "",
-      "description": "BCP 47 language such as en-US or fr-FR. Empty: config.date.locale on the server, or the application's HTML language on a page; fr-FR if neither is available."
+      "description": "BCP 47 language such as en-US or fr-FR. Empty: config.date.locale on the server, or the application's HTML language on a page; fr-FR if neither is available.",
+      "suggestions": ["en", "fr", "fr-FR", "en-GB", "en-US", "de-DE", "es-ES", "it-IT"]
     },
     "minimumFractionDigits": {
       "label": "Minimum decimals",

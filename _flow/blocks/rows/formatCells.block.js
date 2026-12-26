@@ -37,7 +37,7 @@ const _meta = {
     "columnNames": {"kind":"value","label":"Schema column names","type":"array","description":"Table profile: optional literal field names whose schema applies."},
     "hiddenColumns": {"kind":"value","label":"Hidden columns","type":"array","description":"Table profile: literal names carrying hidden:true."},
     "includeFields": {"kind":"value","label":"Include fields","type":"boolean","default":false,"description":"Table profile returns {rows,fields}; lean fields describe non-null values in this page."},
-    "defaultTimezone": {"kind":"value","label":"Default timezone","type":"string","default":"UTC","description":"Table profile fallback IANA timezone."},
+    "defaultTimezone": {"kind":"value","label":"Default timezone","type":"string","default":"UTC","description":"Table profile fallback IANA timezone.", "suggestions": ["UTC", "Europe/Paris", "Europe/London", "America/New_York", "America/Los_Angeles", "Asia/Tokyo"]},
     "rows": {
       "label": "Rows",
       "kind": "expression",

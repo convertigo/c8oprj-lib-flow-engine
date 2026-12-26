@@ -33,6 +33,7 @@ const _meta = {
       "label": "MIME type of the downloaded content",
       "default": "text/plain;charset=utf-8",
       "description": "MIME type of the downloaded content.",
+      "suggestions": ["text/plain;charset=utf-8", "text/csv;charset=utf-8", "application/json", "text/html;charset=utf-8", "application/xml", "text/markdown;charset=utf-8"],
     },
     "maxBytes": {
       "kind": "value",

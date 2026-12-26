@@ -8,23 +8,27 @@ const _meta = {
   "description": "Runs its child nodes, tests until, then waits before retrying. Stops on success, cancellation, child failure, timeout or attempt limit; never busy-polls. Bounds cannot interrupt an in-flight child I/O; bound that call too.",
   "properties": {
     "until": {
+      "label": "Stop when",
       "type": "boolean",
       "kind": "expression",
       "description": "Expression evaluated after each attempt; true completes polling."
     },
     "intervalMs": {
+      "label": "Interval (ms)",
       "type": "integer",
       "kind": "value",
       "description": "Delay between attempts, 10..10000 ms.",
       "default": 1000
     },
     "timeoutMs": {
+      "label": "Time limit (ms)",
       "type": "integer",
       "kind": "value",
       "description": "Overall budget, 1..600000 ms, checked before/after every attempt. Bound child HTTP timeouts too.",
       "default": 30000
     },
     "maxAttempts": {
+      "label": "Maximum attempts",
       "type": "integer",
       "kind": "value",
       "description": "Maximum attempts, 1..10000.",

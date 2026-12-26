@@ -9,6 +9,7 @@ const _meta = {
   "description": "Invalidates one application cache key of the current Convertigo project, including legacy context.project.get/set caches. Does not clear response caches or the Flow engine catalog.",
   "properties": {
     "key": {
+      "label": "Cache key",
       "type": "string",
       "kind": "value",
       "description": "Exact application cache key (1..255 characters), not a property path."

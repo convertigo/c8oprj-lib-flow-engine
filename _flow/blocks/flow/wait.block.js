@@ -6,6 +6,7 @@ const _meta = {
   "private": false,
   "properties": {
     "delayMs": {
+      "label": "Delay (ms)",
       "type": "integer",
       "kind": "value",
       "description": "Delay in milliseconds, from 0 to 60000.",
