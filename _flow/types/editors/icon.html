@@ -2,8 +2,10 @@
 	<style>
 		:host { display: block; font: 12px system-ui, sans-serif; color: var(--flow-editor-text); }
 		.toolbar { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(160px, .75fr); gap: 8px; margin-bottom: 8px; }
+		.toolbar.single { grid-template-columns: minmax(0, 1fr); }
+		[hidden] { display: none; }
 		input { box-sizing: border-box; width: 100%; border: 1px solid var(--flow-editor-border-strong); background: var(--flow-editor-input-bg); color: var(--flow-editor-text-strong); border-radius: 4px; padding: 6px; font: 12px ui-monospace, monospace; }
-		.list { max-height: 320px; overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px; }
+		.list { max-height: 320px; overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 6px; }
 		button { border: 1px solid var(--flow-editor-control-border); background: var(--flow-editor-control-bg); color: var(--flow-editor-control-text); border-radius: 4px; padding: 6px; font-size: 11px; cursor: pointer; overflow: hidden; }
 		button.active { background: var(--flow-editor-selection-bg); border-color: var(--flow-editor-accent); color: var(--flow-editor-selection-text); }
 		.icon { height: 32px; display: grid; place-items: center; margin-bottom: 4px; color: var(--flow-editor-icon); }
@@ -143,7 +145,9 @@
 					this.openExternal(openUrl);
 					return;
 				}
-				var icon = event.target && event.target.getAttribute && event.target.getAttribute("data-icon");
+				// a click on the drawing or on the name is one on its button
+				var button = event.target && event.target.closest && event.target.closest("[data-icon]");
+				var icon = button && button.getAttribute("data-icon");
 				if (icon) {
 					this._value = icon;
 					this.render();
@@ -166,8 +170,10 @@
 				var filter = this.shadowRoot.querySelector("[part=filter]");
 				var list = this.shadowRoot.querySelector("[part=list]");
 				var meta = this.shadowRoot.querySelector("[part=meta]");
-				if (value) value.placeholder = this._ionicons ? "heart, heart-outline" : "mdi:power, relative file, or URL";
-				if (filter) filter.placeholder = this._ionicons ? "find an icon" : "filter cached mdi icons";
+				// the field of the property, above, holds the name
+				if (value) value.hidden = this._ionicons;
+				this.shadowRoot.querySelector(".toolbar").classList.toggle("single", this._ionicons);
+				if (filter) filter.placeholder = this._ionicons ? "Find an icon: home, mail, person…" : "filter cached mdi icons";
 				if (value && value.value !== this.value) {
 					value.value = this.value;
 				}

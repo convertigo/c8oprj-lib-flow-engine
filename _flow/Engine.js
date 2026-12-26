@@ -6463,7 +6463,9 @@
 	}
 
 	function iconCatalogRequest(request) {
-		return iconService().iconCatalogRequest(request, iconServiceEnv());
+		var env = iconServiceEnv();
+		env.ioniconsDir = function () { return new File(frontendSvelteResourceRoot(request), "node_modules/ionicons/dist/svg"); };
+		return iconService().iconCatalogRequest(request, env);
 	}
 
 	var allocationMemoryBean = null;

@@ -489,23 +489,19 @@
 		});
 	}
 
-	// The icons of the pages: the Ionicons package of the frontend builder, in the project that carries it. The sharp
-	// ones, a third of it, are typed by name.
+	// The icons of the pages: the Ionicons package of the frontend builder (env.ioniconsDir). The sharp ones, a third of
+	// it, are typed by name.
 	function collectIonicons(icons, env) {
-		var roots = [env.projectDir()].concat(typeof env.iconReferenceRoots === "function" ? env.iconReferenceRoots() : []);
-		for (var i = 0; i < roots.length && !icons.length; i++) {
-			var dir = roots[i] ? new env.File(new env.File(roots[i], env.sourcePaths.path("frontbuilder/svelte")), "node_modules/ionicons/dist/svg") : null;
-			var files = dir && dir.listFiles();
-			(files ? env.Arrays.asList(files).toArray() : []).forEach(function (file) {
-				var name = String(file.getName());
-				if (!/\.svg$/.test(name) || /-sharp\.svg$/.test(name)) return;
-				name = name.replace(/\.svg$/, "");
-				var text = String(env.FileUtils.readFileToString(file, "UTF-8")).replace("<svg ", '<svg fill="' + STUDIO_TINT + '" ')
-					.replace(/currentColor/g, STUDIO_TINT);
-				icons.push({ id: name, provider: "ionicons", name: name, origin: "reference", iconData: "data:image/svg+xml;base64,"
-					+ env.Base64.getEncoder().encodeToString(new Packages.java.lang.String(text).getBytes("UTF-8")) });
-			});
-		}
+		var files = env.ioniconsDir().listFiles();
+		(files ? env.Arrays.asList(files).toArray() : []).forEach(function (file) {
+			var name = String(file.getName());
+			if (!/\.svg$/.test(name) || /-sharp\.svg$/.test(name)) return;
+			name = name.replace(/\.svg$/, "");
+			var text = String(env.FileUtils.readFileToString(file, "UTF-8")).replace("<svg ", '<svg fill="' + STUDIO_TINT + '" ')
+				.replace(/currentColor/g, STUDIO_TINT);
+			icons.push({ id: name, provider: "ionicons", name: name, origin: "reference", iconData: "data:image/svg+xml;base64,"
+				+ env.Base64.getEncoder().encodeToString(new Packages.java.lang.String(text).getBytes("UTF-8")) });
+		});
 	}
 
 	function iconCatalogRequest(request, env) {

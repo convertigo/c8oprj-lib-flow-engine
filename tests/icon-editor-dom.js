@@ -32,7 +32,7 @@ assert.match(view.querySelector('[part=meta]').textContent, /120 icons of 201: t
 const filter = view.querySelector('[part=filter]');
 filter.value = 'icon-19'; filter.dispatchEvent(new Event('input', { bubbles: true }));
 assert.equal(ids(view).length, 11);
-view.querySelector('[data-icon="icon-190"]').click();
+view.querySelector('[data-icon="icon-190"] img').click();
 assert.deepEqual(single.values, ['icon-190']);
 assert.deepEqual(asked, [['icons', 'ionicons']], 'the icons of the blocks are not asked');
 
