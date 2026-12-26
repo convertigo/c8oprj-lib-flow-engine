@@ -207,7 +207,11 @@
   function propertyValueError(value, definition) {
     if (!window.FlowPropertyValueCodec || !definition) return "";
     try { decodedValue(value, definition); return ""; }
-    catch (error) { return error.message || String(error); }
+    catch (error) {
+      // the engine reads an object as its author writes it: { id: input.id }
+      if (definition.type === "object" && editsFields(definition.kind, definition) && window.FlowObjectFields.read(value)) return "";
+      return error.message || String(error);
+    }
   }
   function syncSimple() {
     var el = document.querySelector("[data-key]");
@@ -244,9 +248,21 @@
       "-editor"
     );
   }
-  function editorTag(kind, definition) {
+  function wholeEditorTag(kind, definition) {
     var declared = definition && definition.editorClass;
     return declared || typeEditorTag(kind);
+  }
+  function editorTag(kind, definition) {
+    return editsFields(kind, definition) ? "flow-fields-editor" : wholeEditorTag(kind, definition);
+  }
+  // An object is edited field by field while its text gives its fields; one still to write, when its fields are known
+  // or when nothing else than an object is expected.
+  function editsFields(kind, definition) {
+    if (!state || state.mode !== "property" || !definition || definition.type !== "object") return false;
+    if (!/^(expression|template|value)$/.test(kind) || !window.FlowObjectFields || !customElements.get("flow-fields-editor")) return false;
+    var text = state.value == null ? "" : typeof state.value === "string" ? state.value : JSON.stringify(state.value);
+    if (!text.trim()) return kind === "template" || keys(definition.properties).length > 0;
+    return window.FlowObjectFields.read(text) !== null;
   }
   function hasTypeEditor(kind, definition) {
     return !!customElements.get(editorTag(kind, definition));
@@ -449,6 +465,7 @@
       }
     }
     next.context = itemCurrentContext(next.context, next);
+    if (next.propertyDefinition) next.fieldsOf = wholeEditorTag(currentPropertyKind(), next.propertyDefinition);
     return next;
   }
   function contextScopePaths(context, scope) {

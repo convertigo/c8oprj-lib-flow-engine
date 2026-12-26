@@ -6076,14 +6076,20 @@
 	}
 
 	// The fields of one item of the list a page reads in the result of a call (".Countries#marker" and its path).
-	// The names declared under a branch of the configuration of the project and of the projects it references
-	function configNames(path) {
+	// The entries under a branch of the configuration of the project and of the projects it references, the closest first
+	function configBranches(path) {
 		var env = projectConfigEnv(), service = projectConfigService();
 		return service.parentConfigs(env).list.map(function (parent) { return parent.config; })
-			.concat(service.projectConfig({}, loadProjectEngineDefinition(), env)).reduce(function (names, config) {
-				var branch = service.pathValue(config, path);
-				return branch && typeof branch === "object" && !Array.isArray(branch) ? names.concat(Object.keys(branch)) : names;
-			}, []);
+			.concat(service.projectConfig({}, loadProjectEngineDefinition(), env)).map(function (config) { return service.pathValue(config, path); })
+			.filter(function (branch) { return branch && typeof branch === "object" && !Array.isArray(branch); }).reverse();
+	}
+
+	function configNames(path) {
+		return configBranches(path).reduce(function (names, branch) { return names.concat(Object.keys(branch)); }, []);
+	}
+
+	function configEntry(path, name) {
+		return configBranches(path).filter(function (branch) { return Object.prototype.hasOwnProperty.call(branch, name); }).map(function (branch) { return branch[name]; })[0] || null;
 	}
 
 	function resultItemFields(value) {
@@ -7012,6 +7018,7 @@
 			resolveVirtualDefinitions: resolveVirtualDefinitions,
 			resultItemFields: resultItemFields,
 			configNames: configNames,
+			configEntry: configEntry,
 			nodeEngineProperties: nodeEngineProperties,
 			nodeOutputPath: nodeOutputPath,
 			sourceAttributeNameCodec: sourceAttributeNameCodec,

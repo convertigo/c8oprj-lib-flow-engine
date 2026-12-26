@@ -27,6 +27,7 @@ const _meta = {
       "label": "Input variables",
       "kind": "template",
       "type": "object",
+      "sourceProperty": "requestable",
       "description": "Input variables passed to the requestable. Cache controls __responseExpiryDate and __nocache preserve the regular Convertigo requestable boundary. Any other key starting with __ or convertigo., apart from __nativeCall, is refused (REQUESTABLE_RESERVED_INPUT): the requestable and its context come from the definition. A CouchDB or FullSync transaction takes its declared variables only, under their declared names (view and query variables start with _use_: _use_key, _use_startkey, _use_docid; a postDocument takes its field variables or the whole document as _use_json_base when declared): any other key is refused (REQUESTABLE_UNDECLARED_INPUT), never dropped.",
     },
     "onError": {

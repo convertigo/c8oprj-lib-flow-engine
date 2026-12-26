@@ -1,0 +1,319 @@
+<template id="flow-fields-editor-template">
+	<style>
+		:host { display: block; font: 12px system-ui, sans-serif; color: var(--flow-editor-text); }
+		.rows { display: grid; gap: 8px; }
+		.row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 6px; align-items: center; }
+		.name, .row .status { grid-column: 1 / -1; }
+		.name { color: var(--flow-editor-label); font-weight: 700; }
+		.name .type { font-weight: 400; }
+		.value { grid-column: 1; min-width: 0; }
+		input, select, textarea { box-sizing: border-box; width: 100%; border: 1px solid var(--flow-editor-border-strong); background: var(--flow-editor-input-bg); color: var(--flow-editor-text-strong); border-radius: 4px; padding: 6px; font: 12px ui-monospace, monospace; }
+		textarea { display: block; min-height: 30px; max-height: 220px; resize: vertical; field-sizing: content; }
+		.invalid { border-color: var(--flow-editor-danger-border); }
+		.add { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 10px 0 6px; }
+		button { border: 1px solid var(--flow-editor-control-border); background: var(--flow-editor-control-bg); color: var(--flow-editor-control-text); border-radius: 4px; padding: 4px 8px; font-size: 12px; cursor: pointer; }
+		button:hover { border-color: var(--flow-editor-accent-border); }
+		button.remove { min-width: 28px; padding: 4px 6px; }
+		button.link { border: 0; background: none; padding: 0; color: var(--flow-editor-accent); text-decoration: underline; }
+		.type { color: var(--flow-editor-info); }
+		.hint, .empty, .status { color: var(--flow-editor-text-muted); line-height: 1.35; margin: 2px 0; }
+		.status.error { color: var(--flow-editor-danger-text); }
+		.picker { overflow: auto; margin-top: 8px; border: 1px solid var(--flow-editor-border); border-radius: 4px; padding: 6px 8px; background: var(--flow-editor-surface); }
+		.picker summary { cursor: pointer; font-weight: 700; padding: 3px 0; color: var(--flow-editor-text-strong); }
+		.path { display: block; width: 100%; text-align: left; margin: 0 0 4px; padding: 4px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+		.modebar { display: flex; gap: 6px; margin-bottom: 8px; }
+		.hidden { display: none !important; }
+		@media (pointer: coarse) { button { min-height: 40px; } input, textarea, select { font-size: 16px; } }
+	</style>
+	<div class="modebar">
+		<button data-mode="fields">Fields</button>
+		<button data-mode="text">As text</button>
+	</div>
+	<div part="fields">
+		<div class="rows" part="rows"></div>
+		<div class="add" part="add"></div>
+		<div class="hint" part="hint"></div>
+		<div class="picker" part="picker"></div>
+	</div>
+	<div part="text"></div>
+</template>
+<script>
+	(function () {
+		if (customElements.get("flow-fields-editor")) {
+			return;
+		}
+
+		// What an expression names beside the sources of the step
+		var GLOBALS = /^(?:true|false|null|undefined|NaN|Infinity|Math|JSON|Date|Number|String|Boolean|Array|Object|RegExp|parseInt|parseFloat|isNaN|encodeURIComponent|decodeURIComponent|encodeURI|decodeURI|input|config|local|result|current|flow|trace|request|error|new|typeof|void)$/;
+
+		function esc(value) {
+			return String(value == null ? "" : value).replace(/[&<>"']/g, function (c) {
+				return { "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c];
+			});
+		}
+
+		function scopes(context) {
+			var all = context && context.scopes || {};
+			return Object.keys(all).map(function (name) {
+				return { name: name, paths: (Array.isArray(all[name]) ? all[name] : all[name] && all[name].paths || []).map(function (entry) {
+					return typeof entry === "string" ? { path: entry, type: "" } : { path: String(entry.path || ""), type: String(entry.type || "") };
+				}).filter(function (entry) { return entry.path; }) };
+			}).filter(function (scope) { return scope.paths.length; });
+		}
+
+		// The values a known field takes, as they are written: a text has its quotes
+		function choices(field) {
+			if (field && Array.isArray(field["enum"])) return field["enum"].map(function (value) { return JSON.stringify(value); });
+			return field && field.type === "boolean" ? ["true", "false"] : [];
+		}
+
+		customElements.define("flow-fields-editor", class extends HTMLElement {
+			constructor() {
+				super();
+				this._state = {};
+				this._fields = [];
+				this._text = "";
+				this._mode = "fields";
+				this._typed = {};
+				this._focused = -1;
+			}
+
+			connectedCallback() {
+				if (!this.shadowRoot) {
+					this.attachShadow({ mode: "open" })
+						.append(document.getElementById("flow-fields-editor-template").content.cloneNode(true));
+					["input", "change", "click", "focusin", "flow-value"].forEach(function (type) {
+						this.shadowRoot.addEventListener(type, this);
+					}, this);
+				}
+				this.render();
+			}
+
+			// state.fieldsOf: the editor of the whole text, for what the fields cannot tell
+			setState(state) {
+				this._state = state || {};
+				if ((!this._state.context || !this._state.context.scopes) && this.flowHost && this.flowHost.request) {
+					var response = this.flowHost.request("context", {});
+					if (response && response.ok && response.context) this._state.context = response.context;
+				}
+				this._text = this._state.value == null ? "" : String(this._state.value);
+				this._fields = window.FlowObjectFields.read(this._text) || [];
+				this._written = JSON.stringify(this._fields);
+				this._original = this._text;
+				this._mode = window.FlowObjectFields.read(this._text) ? "fields" : "text";
+				this._typed = {};
+				this._focused = -1;
+				this.render();
+			}
+
+			get value() { return this._text; }
+
+			get validationError() {
+				if (this._mode === "text") return "";
+				return this._fields.map(this.problem, this).filter(function (problem) { return problem && problem.error; })
+					.map(function (problem) { return problem.error; })[0] || "";
+			}
+
+			get valid() { return this.validationError === ""; }
+
+			known() {
+				var definition = this._state.propertyDefinition || {};
+				return definition.properties && typeof definition.properties === "object" ? definition.properties : {};
+			}
+
+			// What a field has to say: an error keeps the value from being applied
+			problem(field, index) {
+				var text = field.text.trim();
+				if (!field.name.trim()) return text ? { error: "Give this field a name." } : { hint: "Give this field a name." };
+				if (this._fields.some(function (other, place) { return place < index && other.name === field.name; })) {
+					return { error: field.name + " is already there." };
+				}
+				if (!text) return { hint: "Without a value, this field is left out." };
+				if (!window.FlowObjectFields.compiles(text)) return { error: "This value is not an expression.", text: true };
+				var name = /^[A-Za-z_$][\w$]*$/.exec(text);
+				if (name && !GLOBALS.test(text) && !scopes(this._state.context).some(function (scope) {
+					return scope.name === text || scope.paths.some(function (entry) { return entry.path === text; });
+				})) return { hint: text + " is no source known here.", text: true };
+				return null;
+			}
+
+			handleEvent(event) {
+				var target = event.target, attribute = function (name) { return target.getAttribute && target.getAttribute(name); };
+				if (event.type === "flow-value") {
+					event.stopPropagation();
+					this._text = event.detail && event.detail.value != null ? String(event.detail.value) : "";
+					this.emit(event.detail);
+					return;
+				}
+				var row = target.closest && target.closest("[data-row]");
+				var index = row ? Number(row.getAttribute("data-row")) : -1;
+				if (event.type === "focusin") {
+					if (row) { this._focused = index; this.tell(); }
+					return;
+				}
+				if (event.type === "input" || event.type === "change") {
+					if (index < 0 || !this._fields[index]) return;
+					if (target.matches("select")) {
+						if (event.type !== "change") return;
+						if (target.value === "?") { this._typed[index] = true; this.render(); this.focus(index); return; }
+						this._fields[index].text = target.value;
+					}
+					else if (event.type === "change") return;
+					else if (target.matches("[data-name]")) this._fields[index].name = target.value;
+					else this._fields[index].text = target.value;
+					this.changed();
+					return;
+				}
+				var button = target.closest && target.closest("button");
+				if (event.type !== "click" || !button) return;
+				if (button.hasAttribute("data-mode")) this.choose(button.getAttribute("data-mode"));
+				else if (button.hasAttribute("data-add")) {
+					this._fields.push({ name: button.getAttribute("data-add"), text: "" });
+					this.render();
+					this.focus(this._fields.length - 1);
+					this.changed();
+				}
+				else if (button.hasAttribute("data-remove")) {
+					this._fields.splice(index, 1);
+					this._typed = {};
+					this._focused = -1;
+					this.render();
+					this.changed();
+				}
+				else if (button.hasAttribute("data-quote")) {
+					this._fields[index].text = JSON.stringify(this._fields[index].text.trim());
+					this.render();
+					this.focus(index);
+					this.changed();
+				}
+				else if (button.hasAttribute("data-path")) this.pick(button.getAttribute("data-path"));
+			}
+
+			// A source chosen in the list goes where the cursor is, in the value of the field edited last
+			pick(path) {
+				var index = this._focused >= 0 ? this._focused : this._fields.length - 1;
+				if (!this._fields[index]) return;
+				var input = this.input(index), text = this._fields[index].text;
+				var edited = input && input.matches("textarea");
+				var start = edited ? input.selectionStart : 0, end = edited ? input.selectionEnd : text.length;
+				if (/^[\w$.[\]]*$/.test(text)) { start = 0; end = text.length; }
+				this._fields[index].text = text.slice(0, start) + path + text.slice(end);
+				this._typed[index] = true;
+				this.render();
+				this.focus(index, start + path.length);
+				this.changed();
+			}
+
+			input(index) { return this.shadowRoot.querySelector("[data-row=\"" + index + "\"] [data-value]"); }
+
+			focus(index, caret) {
+				var name = this.shadowRoot.querySelector("[data-row=\"" + index + "\"] [data-name]");
+				var input = name && !name.value ? name : this.input(index);
+				if (!input) return;
+				input.focus();
+				if (caret !== undefined && input.setSelectionRange) input.setSelectionRange(caret, caret);
+			}
+
+			choose(mode) {
+				if (mode === this._mode) return;
+				if (mode === "fields") {
+					var fields = window.FlowObjectFields.read(this._text);
+					if (!fields) {
+						this._refused = true;
+						this.render();
+						return;
+					}
+					this._fields = fields;
+				}
+				this._refused = false;
+				this._mode = mode;
+				this.render();
+			}
+
+			changed() {
+				var fields = this._fields.filter(function (field) { return field.name.trim() && field.text.trim(); })
+					.map(function (field) { return { name: field.name.trim(), text: field.text.trim() }; });
+				this._text = JSON.stringify(fields) === this._written ? this._original
+					: fields.length || this._original.trim() ? window.FlowObjectFields.write(fields) : "";
+				this.tell();
+				this.emit();
+			}
+
+			emit(detail) {
+				var error = detail && detail.error || this.validationError;
+				this.dispatchEvent(new CustomEvent("flow-value", { bubbles: true,
+					detail: { value: this._text, valid: !error && (!detail || detail.valid !== false), error: error } }));
+			}
+
+			// The help of the field edited, and what each field has to say
+			tell() {
+				var root = this.shadowRoot, known = this.known(), focused = this._fields[this._focused];
+				this._fields.forEach(function (field, index) {
+					var problem = this.problem(field, index), status = root.querySelector("[data-row=\"" + index + "\"] .status");
+					if (!status) return;
+					status.className = "status" + (problem && problem.error ? " error" : "") + (problem ? "" : " hidden");
+					status.innerHTML = problem ? esc(problem.error || problem.hint) + (problem.text
+						? " <button class=\"link\" data-quote>Write it as a text</button>" : "") : "";
+					var input = this.input(index);
+					if (input) input.classList.toggle("invalid", !!(problem && problem.error));
+				}, this);
+				root.querySelector("[part=hint]").textContent = focused && known[focused.name] && known[focused.name].description
+					|| (this._fields.length ? "A value is an expression: a source such as input.name, a number, or a text between quotes." : "");
+			}
+
+			control(field, index, known) {
+				var values = choices(known), text = field.text;
+				if (values.length && !this._typed[index] && (!text || values.indexOf(text) >= 0)) {
+					return "<select class=\"value\" data-value aria-label=\"Value of " + esc(field.name) + "\"><option value=\"\"></option>" + values.map(function (value) {
+						return "<option value=\"" + esc(value) + "\"" + (value === text ? " selected" : "") + ">" + esc(value.replace(/^"|"$/g, "")) + "</option>";
+					}).join("") + "<option value=\"?\">Another expression…</option></select>";
+				}
+				return "<textarea class=\"value\" data-value rows=\"1\" spellcheck=\"false\" aria-label=\"Value of " + esc(field.name || "the field") + "\">" + esc(text) + "</textarea>";
+			}
+
+			render() {
+				var root = this.shadowRoot;
+				if (!root) return;
+				var known = this.known(), fields = this._fields, text = this._mode === "text";
+				root.querySelectorAll("[data-mode]").forEach(function (button) {
+					button.classList.toggle("active", button.getAttribute("data-mode") === this._mode);
+					button.setAttribute("aria-pressed", String(button.getAttribute("data-mode") === this._mode));
+				}, this);
+				root.querySelector("[part=fields]").classList.toggle("hidden", text);
+				var whole = root.querySelector("[part=text]");
+				whole.classList.toggle("hidden", !text);
+				whole.innerHTML = "";
+				if (text) {
+					if (this._refused) {
+						whole.innerHTML = "<div class=\"status error\">This text is no list of fields: it stays edited as a text.</div>";
+					}
+					var editor = document.createElement(this._state.fieldsOf || "flow-expression-editor");
+					whole.append(editor);
+					editor.flowHost = this.flowHost;
+					editor.setState(Object.assign({}, this._state, { value: this._text }));
+					return;
+				}
+				root.querySelector("[part=rows]").innerHTML = fields.map(function (field, index) {
+					var described = known[field.name], type = described && described.type;
+					return "<div class=\"row\" data-row=\"" + index + "\"><div class=\"name\">" + (described
+						? esc(described.label || field.name) + (type && type !== "unknown" ? " <span class=\"type\">" + esc(type) + "</span>" : "")
+						: "<input data-name aria-label=\"Name of the field\" placeholder=\"Name\" spellcheck=\"false\" value=\"" + esc(field.name) + "\">")
+						+ "</div>" + this.control(field, index, described) + "<button class=\"remove\" data-remove title=\"Remove " + esc(field.name) + "\" aria-label=\"Remove " + esc(field.name) + "\">✕</button><div class=\"status hidden\"></div></div>";
+				}, this).join("");
+				var missing = Object.keys(known).filter(function (name) { return !fields.some(function (field) { return field.name === name; }); });
+				root.querySelector("[part=add]").innerHTML = (missing.length || !fields.length ? "<span class=\"hint\">" + (missing.length ? "Add:" : "No field yet.") + "</span>" : "")
+					+ missing.map(function (name) {
+						return "<button data-add=\"" + esc(name) + "\" title=\"" + esc(known[name].description || "") + "\">" + esc(known[name].label || name) + "</button>";
+					}).join("") + "<button data-add=\"\">Another field</button>";
+				var picker = root.querySelector("[part=picker]"), listed = scopes(this._state.context);
+				picker.classList.toggle("hidden", !fields.length || !listed.length);
+				picker.innerHTML = listed.map(function (scope) {
+					return "<details><summary>" + esc(scope.name) + " <span class=\"type\">" + scope.paths.length + "</span></summary>" + scope.paths.map(function (entry) {
+						return "<button class=\"path\" data-path=\"" + esc(entry.path) + "\">" + esc(entry.path) + (entry.type ? " <span class=\"type\">" + esc(entry.type) + "</span>" : "") + "</button>";
+					}).join("") + "</details>";
+				}).join("");
+				this.tell();
+			}
+		});
+	}());
+</script>

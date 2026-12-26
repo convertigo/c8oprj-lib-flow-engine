@@ -367,14 +367,74 @@
 		return out;
 	}
 
-	function itemFieldNames(value) {
+	// The fields a property that names one chooses among: those of the entity, or of the items, its sibling property gives
+	function itemFieldNames(sibling, value) {
+		if (sibling && sibling.choices === "entities") {
+			return (typeof value === "string" && entityFieldPaths(value) || []).map(function (entry) { return entry.path; });
+		}
 		var source = value && value.mode === "source" && value.source || {};
-		if (source.category !== "requestable" || !source.actionId || !env.resultItemFields) return null;
+		if (source.category !== "requestable" || !source.actionId || !env.resultItemFields) return [];
 		var key = "items:" + JSON.stringify([source.actionId, value.path || []]);
 		if (Object.prototype.hasOwnProperty.call(choiceLists, key)) return choiceLists[key];
-		var names = null;
+		var names = [];
 		try { names = env.resultItemFields(value); } catch (unreadable) {}
-		return choiceLists[key] = names && names.length ? names : null;
+		return choiceLists[key] = names;
+	}
+
+	// The fields of an object a sibling property gives (sourceProperty): the record (current: "item") or the identity
+	// (current: "key") of the entity it names, the inputs of the requestable or the parameters of the configured query it
+	// names. As the properties of a schema: the editor of the object offers them.
+	function objectFieldsOf(definition, sibling, value) {
+		if (!sibling || typeof value !== "string" || !value || env.templateSyntax.hasExpression(value)) return null;
+		var key = "fields:" + JSON.stringify([sibling.choices || sibling.kind, definition.current || "", value]);
+		if (Object.prototype.hasOwnProperty.call(choiceLists, key)) return choiceLists[key];
+		var fields = null;
+		function add(name, type, description, values) {
+			var field = (fields = fields || {})[name] = {};
+			if (type) field.type = String(type);
+			if (description) field.description = String(description);
+			if (values) field["enum"] = values;
+		}
+		try {
+			if (sibling.choices === "entities") {
+				var file = entityModelFile(), entity = file && readEntityModel(file)[value], declared = entity && entity.fields || {};
+				var names = definition.current === "key" ? entity && entity.identity || [] : Object.keys(declared);
+				names.forEach(function (name) {
+					var field = declared[name] || {};
+					if (field.computed && definition.current !== "key") return;
+					add(name, typeof field === "string" ? field : field.type, field.description || field.label, Array.isArray(field.values)
+						? field.values.map(function (entry) { return entry && typeof entry === "object" ? entry.value : entry; }) : undefined);
+				});
+			} else if (String(sibling.choices || "").indexOf("config.") === 0) {
+				(env.configEntry && env.configEntry(sibling.choices.substring(7), value) || {}).parameters.forEach(function (parameter) {
+					add(parameter.name, parameter.type, parameter.description);
+				});
+			} else if (sibling.kind === "requestable" || sibling.choices === "flows") {
+				var contract = requestableInputContract(value.indexOf(".") < 0 ? "." + value : value, {});
+				var inputs = contract && (contract.inputs || contract.schema && contract.schema.properties) || {};
+				Object.keys(inputs).forEach(function (name) { add(name, inputs[name].type, inputs[name].description, inputs[name]["enum"]); });
+			}
+		} catch (unreadable) {
+			fields = null;
+		}
+		return choiceLists[key] = fields;
+	}
+
+	// A field of an object that names a field of the entity a property gives (orderBy) is chosen among them
+	function namedFields(fields, definitions, values) {
+		var out = fields;
+		Object.keys(fields).forEach(function (name) {
+			var field = fields[name], from = field && field.current === "item" && field.sourceProperty;
+			var names = from ? itemFieldNames(definitionNamed(definitions, from), values && values[from]) : [];
+			if (!names.length) return;
+			if (out === fields) out = Object.assign({}, fields);
+			out[name] = Object.assign({}, field, { "enum": names });
+		});
+		return out;
+	}
+
+	function definitionNamed(definitions, name) {
+		return definitions[Object.keys(definitions).filter(function (key) { return key === name || definitions[key].definitionPath === "props." + name; })[0]];
 	}
 
 	// definitions: the resolved property definitions of one object; values: its business properties (props)
@@ -384,6 +444,14 @@
 		Object.keys(definitions || {}).forEach(function (key) {
 			var definition = definitions[key];
 			if (!definition || definition.readOnly === true || Array.isArray(definition["enum"])) return;
+			if (definition.type === "object" && (definition.sourceProperty || definition.properties)) {
+				var described = definition.properties ? namedFields(definition.properties, definitions, values)
+					: objectFieldsOf(definition, definitionNamed(definitions, definition.sourceProperty), values && values[definition.sourceProperty]);
+				if (!described || described === definition.properties) return;
+				if (out === definitions) out = Object.assign({}, definitions);
+				out[key] = Object.assign({}, definition, { properties: described });
+				return;
+			}
 			// Usual values the descriptor proposes (a time zone, a size): picked in a list, and any other text typed. A color
 			// has its own editor, which shows them.
 			if (Array.isArray(definition.suggestions) && definition.literalType !== "color") {
@@ -392,17 +460,11 @@
 				if (String(definition.editorMode || "text") === "text") out[key].editorMode = "choice";
 				return;
 			}
-			// A field of the items a call gives, which a sibling property holds; the provider knows those of a State.
-			if (definition.current === "item" && definition.sourceProperty && String(definition.editorMode || "text") === "text") {
-				var fields = itemFieldNames(values && values[definition.sourceProperty]);
-				if (!fields) return;
-				if (out === definitions) out = Object.assign({}, definitions);
-				out[key] = Object.assign({}, definition, { "enum": fields, editorMode: "choice", freeText: true });
-				return;
-			}
-			if (!definition.choices) return;
-			var list = choiceValues(String(definition.choices));
-			if (!list) return;
+			// A field of the items or of the entity a sibling property gives; the provider knows the items of a State.
+			var ofItem = !definition.choices && definition.current === "item" && definition.sourceProperty;
+			if (!definition.choices && !ofItem) return;
+			var list = ofItem ? itemFieldNames(definitionNamed(definitions, ofItem), values && values[ofItem]) : choiceValues(String(definition.choices));
+			if (!list || ofItem && !list.length) return;
 			var name = String(definition.definitionPath || "").replace(/^props\./, "") || key;
 			var current = values && Object.prototype.hasOwnProperty.call(values, name) ? values[name] : undefined;
 			// a template or a value keeps its own editor while it holds an expression

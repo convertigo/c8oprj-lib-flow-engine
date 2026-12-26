@@ -21,6 +21,7 @@ const _meta = {
       "label": "Input",
       "kind": "expression",
       "type": "object",
+      "sourceProperty": "flow",
       "description": "Object passed as input to the called Flow.",
     },
     "onError": {

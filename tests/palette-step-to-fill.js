@@ -6,11 +6,19 @@ var __flowProjectDir = String(java.nio.file.Files.createTempDirectory("flow-pale
 var files = Packages.org.apache.commons.io.FileUtils;
 files.writeStringToFile(new java.io.File(__flowProjectDir, "_flow/fragments/audit.fragment.yaml"), "nodes: []\n", "UTF-8");
 files.writeStringToFile(new java.io.File(__flowProjectDir, "_flow/engine.yaml"),
-	["version: 1", "config:", "  data:", "    sources:", "      orders: { table: ORDERS, url: hidden }", "      clients: { table: CLIENTS }", ""].join("\n"), "UTF-8");
+	["version: 1", "config:", "  data:", "    sources:", "      orders: { table: ORDERS, url: hidden }", "      clients: { table: CLIENTS }",
+	"  sql:", "    queries:", "      late: { sql: hidden, parameters: [{ name: today, type: date }, { name: owner, type: string }] }", ""].join("\n"), "UTF-8");
 files.writeStringToFile(new java.io.File(__flowProjectDir, "_flow/blocks/demo/rows.block.js"), [
 	'const _meta = { "sourceVersion": 2, "version": 1, "description": "Rows of a source.", "runtime": "rhino", "properties": {',
 	'  "source": { "label": "Source", "kind": "template", "type": "string", "choices": "config.data.sources", "description": "Source." },',
 	'  "other": { "label": "Other", "kind": "value", "type": "string", "choices": "config.data.sources", "description": "Source." },',
+	'  "query": { "label": "Query", "kind": "template", "type": "string", "choices": "config.sql.queries", "description": "Query." },',
+	'  "parameters": { "label": "Parameters", "kind": "expression", "type": "object", "sourceProperty": "query", "description": "Values." },',
+	'  "entity": { "label": "Entity", "kind": "template", "type": "string", "choices": "entities", "description": "Entity." },',
+	'  "key": { "label": "Key", "kind": "expression", "type": "object", "current": "key", "sourceProperty": "entity", "description": "Key." },',
+	'  "values": { "label": "Values", "kind": "expression", "type": "object", "current": "item", "sourceProperty": "entity", "description": "Values." },',
+	'  "options": { "label": "Options", "kind": "expression", "type": "object", "description": "Options.",',
+	'    "properties": { "limit": { "type": "integer" }, "orderBy": { "type": "string", "current": "item", "sourceProperty": "entity" } } },',
 	'  "missing": { "label": "Missing", "kind": "template", "type": "string", "choices": "config.data.nothing", "description": "Source." }',
 	'}, "outputs": { "out": { "type": "array" } } };', "(function () { return { run: function () { return []; } }; }())", ""].join("\n"), "UTF-8");
 var engine = eval(String(files.readFileToString(new java.io.File(engineDir, "Engine.js"), "UTF-8")));
@@ -63,4 +71,19 @@ function named(text) {
 same(named('  local.rows = demo.rows({ source: "orders", other: "old" })\n'), [["", "clients", "orders"], ["", "clients", "orders", "old"], [""]],
 	"a source is chosen among the names the configuration declares, one that is gone stays");
 same(named("  local.rows = demo.rows({ source: input.source, other: input.source })\n").slice(0, 2), [null, null], "an expression keeps its editor");
+// The fields of an object, offered by its editor: those of the entity, of the query or of the options it goes with
+files.writeStringToFile(new java.io.File(__flowProjectDir, "_flow/data/model.yaml"), ["version: 2", "entities:", "  Order:", "    identity: [id]", "    fields:",
+	"      label: { type: string, label: Name of the order }", "      state: { type: enum, values: [OPEN, { value: DONE, label: Closed }] }", "      total: { type: int64, computed: true }", ""].join("\n"), "UTF-8");
+function fieldsOf(text, name) {
+	var info = step(source(text), "demo.rows").info.propertyDefinitions;
+	return Object.keys(info).filter(function (key) { return info[key].definitionPath === "props." + name; }).map(function (key) { return info[key].properties || null; })[0];
+}
+var filled = '  local.rows = demo.rows({ query: "late", entity: "Order", parameters: {}, key: {}, values: {} })\n';
+same(fieldsOf(filled, "parameters"), { today: { type: "date" }, owner: { type: "string" } }, "the parameters of the query");
+same(fieldsOf(filled, "key"), { id: {} }, "the identity of the entity");
+same(fieldsOf(filled, "values"), { label: { type: "string", description: "Name of the order" }, state: { type: "enum", "enum": ["OPEN", "DONE"] } },
+	"its fields, without the computed ones");
+same(fieldsOf(filled, "options").orderBy["enum"], ["label", "state", "total"], "a field named among the options is chosen");
+same(fieldsOf('  local.rows = demo.rows({ query: input.query, entity: "Gone" })\n', "parameters"), null, "nothing is told of what is not known");
+same(fieldsOf('  local.rows = demo.rows({ query: input.query, entity: "Gone" })\n', "values"), null, "nor of an entity that is gone");
 print("palette-step-to-fill OK (" + checks + " checks)");

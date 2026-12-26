@@ -17,6 +17,7 @@ const messages = [];
 const dom = new JSDOM('<div id="app"></div><script>'
   + [['FlowTemplateSyntax', 'template-syntax'], ['FlowDestinationContract', 'destination-contract'], ['FlowSchemaContract', 'schema-contract'],
     ['FlowPropertyValueCodec', 'property-value-codec']].map(([name, file]) => `window.${name} = ${read(`modules/${file}.js`)};`).join('\n')
+  + `window.FlowObjectFields = (${read('modules/object-fields.js')})(window.FlowTemplateSyntax);`
   + `window.FlowPropertyValueTypes = ${JSON.stringify(types)};</script>`
   + editors.map(name => read(`types/editors/${name}.html`)).join('')
   + `<script>${read('resources/property-editor.js')}</script>`, {
@@ -37,14 +38,14 @@ const open = (kind, type, value) => {
   messages.length = 0;
   dom.window.receiveFromJava({ mode: 'property', embedded: true, virtualPath: 'nodes[0]', property: 'values', value,
     definition: { props: {} }, propertyDefinition: { kind, type, editorClass: tags[kind] } });
-  return document.querySelector(tags[kind]);
+  return document.querySelector('[data-key]');
 };
 const object = '{"item":"${local.item.key.id}","state":"PENDING"}';
 const values = {
   array: ['', '["a","b"]', '[{"path":"id"}]'], binding: ['', '{"mode":"literal","value":"Title"}'], boolean: ['', 'true', 'false'],
   color: ['', 'primary', '#ff0000'], configOverrides: ['', '{"crm":{"baseUrl":"x"}}'], expression: ['', 'local.item', 'true', object, '[1,2]'],
   icon: ['', 'mdi:home'], literal: ['', '7', '{"a":1}'], markdown: ['', '# Title'], path: ['', 'local.item'],
-  projectConfig: ['', '{"crm":{"baseUrl":{"type":"text","value":"x"}}}'], requestable: ['', '.Orders'], schema: ['', '{"type":"object","properties":{"id":{"type":"string"}}}', '{'],
+  projectConfig: ['', '{"crm":{"baseUrl":{"type":"text","value":"x"}}}'], fields: ['', object], requestable: ['', '.Orders'], schema: ['', '{"type":"object","properties":{"id":{"type":"string"}}}', '{'],
   selector: ['', 'channel.item'], template: ['', 'Hello ${local.item}', object], text: ['', 'Some text'],
   theme: ['', '{"name":"Night"}'], value: ['', '7', '${local.item}', object]
 };
@@ -64,7 +65,7 @@ for (const kind of editors) {
   }
 }
 // One entry changed, then put back: the property has its first value again, in the words of its host.
-const editor = open('expression', 'object', object);
+const editor = open('expression', 'unknown', object);
 const area = editor.shadowRoot.querySelector('textarea');
 const type = text => { area.value = text; area.dispatchEvent(new Event('input', { bubbles: true, composed: true })); };
 const shown = area.value;

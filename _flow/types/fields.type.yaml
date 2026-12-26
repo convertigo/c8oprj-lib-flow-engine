@@ -1,0 +1,13 @@
+version: 1
+name: "fields"
+label: "Fields"
+icon: "mdi:form-select"
+type: "object"
+description: "Object written field by field: each field has a name and an expression."
+editor:
+  valueEncoding: text
+  label: "Fields editor"
+  kind: "webcomponent"
+  component: "flow-fields-editor"
+  file: "editors/fields.html"
+  icon: "mdi:form-select"
