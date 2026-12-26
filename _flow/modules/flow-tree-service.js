@@ -1344,8 +1344,11 @@
 		builders.forEach(function (entry) {
 			addFrontendBuilder(folder, entry.name, entry.settings, path + "." + safeVirtualName("builder", entry.name), request, blocks);
 			var builder = folder.children[folder.children.length - 1];
-			builder.children.filter(function (node) { return node.kind === "frontendRoutes"; }).forEach(function (pages) {
-				displayed(pages, { under: "project", label: builders.length > 1 ? "Pages of " + entry.name : "Pages", icon: "mdi:routes", open: false });
+			// pages that cannot be read are told where they are looked for
+			builder.children.filter(function (node) { return node.kind === "frontendRoutes" || node.kind === "error"; }).forEach(function (pages) {
+				var unread = pages.kind === "error";
+				displayed(pages, { under: "project", label: (builders.length > 1 ? "Pages of " + entry.name : "Pages") + (unread ? " (cannot be read)" : ""),
+					icon: unread ? "mdi:alert-outline" : "mdi:routes", open: false });
 				displayed(builder, { holds: true });
 				displayed(folder, { holds: true });
 			});
@@ -1419,8 +1422,11 @@
 				performanceMark("frontend.model.modelTree");
 			}
 		} catch (e) {
-			builder.children.push(virtualNode("modelError", "error", "frontendModel", path + ".model",
-				"Invalid model: " + String(e && e.message || e), compact({ error: String(e && e.message || e) }), null, "mdi:alert-outline"));
+			var told = String(e && e.message || e), failed = virtualNode("modelError", "error", "frontendModel", path + ".model",
+				"Invalid model: " + told, compact({ error: told }), null, "mdi:alert-outline");
+			failed.diagnostics = [{ severity: "error", code: "FRONTEND_MODEL_INVALID", path: path + ".model", message: "The pages cannot be read: " + told,
+				hint: "Correct the file it names, then refresh the project." }];
+			builder.children.push(failed);
 		}
 	}
 

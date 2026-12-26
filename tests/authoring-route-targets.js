@@ -67,4 +67,10 @@ Object.keys(legacySegment.sourceChanges).forEach(function(path){drafts[path]=leg
 var legacy=new java.io.File(root,'_flow/frontbuilder/svelte/model/Proof/src/routes/legacy/+page.svelte');legacy.getParentFile().mkdirs();files.writeStringToFile(legacy,'<p>Legacy</p>','UTF-8');
 var legacyPalette=call('authoringPalette',{focusPath:'frontends.svelte.routes.route_legacy',detail:'normal'});
 assert(!legacyPalette.items.some(function(item){return item.id==='frontbuilder.svelte.page';}),'a legacy page excludes a colliding Flow Page');
+// a source that cannot be read: the project tree tells it where the pages are looked for
+drafts={};
+files.writeStringToFile(new java.io.File(root,'_flow/blocks/demo/broken.block.js'),'const _meta = { sourceVersion: 2, name: "demo.broken", label: "Broken" oops };\n',"UTF-8");
+var unread=find(call('describeTree'),function(node){return node.kind==='error';});
+assert(unread && JSON.parse(unread.info).display.under==='project' && JSON.parse(unread.info).display.label==='Pages (cannot be read)'
+ && unread.diagnostics[0].severity==='error' && /broken\.block\.js/.test(unread.diagnostics[0].message),'pages that cannot be read are told: '+JSON.stringify(unread));
 print('authoring-route-targets OK (shape errors, occupied saved/draft/legacy routes, created path, source target and neighboring paths)');
