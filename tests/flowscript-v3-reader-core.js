@@ -67,7 +67,7 @@ if (catalogProbe.diagnostics.length || catalogProbe.definition.nodes[0].props.co
 var presentation = JSON.parse(String(Reader.read('const _flow = { sourceVersion: 3 }\nfunction Example() {\n  const kept = input.items.filter(row => row.ok)\n  for (const entry of kept) { result.value = entry }\n  result.other = text.upper({ value: input.name })\n}', null)));
 if (presentation.diagnostics.length) throw new Error('Presentation source refused: ' + JSON.stringify(presentation.diagnostics));
 var shown = presentation.definition.nodes;
-if (shown[0].__flowScriptAs !== 'row' || !shown[0].__flowScriptChain || shown[1].__flowScriptDeclare !== 'const' ||
-	shown[2].__flowScriptAs !== 'entry' || shown[3].__flowScriptForm !== 'call')
+if (shown[0].__flowScriptAs !== 'row' || !shown[0].__flowScriptChain || shown[0].__flowScriptDeclare !== 'const' ||
+	shown[1].__flowScriptAs !== 'entry' || shown[2].__flowScriptForm !== 'call')
 	throw new Error('D2 presentation metadata missing: ' + JSON.stringify(shown));
 print('flowscript-v3-reader-core OK');
