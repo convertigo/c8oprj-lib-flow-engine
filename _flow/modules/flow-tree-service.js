@@ -357,15 +357,25 @@
 		var out = definitions;
 		Object.keys(definitions || {}).forEach(function (key) {
 			var items = definitions[key] && definitions[key].items, fields = items && items.properties;
+			function described(changes) {
+				if (out === definitions) out = Object.assign({}, definitions);
+				if (out[key].items === items) out[key] = Object.assign({}, out[key], { items: Object.assign({}, items, fields ? { properties: Object.assign({}, fields) } : {}) });
+				return Object.assign(out[key].items, changes);
+			}
+			// a list of names (the fields a search reads) proposes them; a closed choice of an item lists what the project declares
+			if (items && !fields && items.current === "item" && items.sourceProperty) {
+				var names = itemFieldNames(definitionNamed(definitions, items.sourceProperty), values && values[items.sourceProperty], items.fieldTypes);
+				if (names.length) described({ "enum": names });
+			}
 			Object.keys(fields || {}).forEach(function (name) {
+				var listed = fields[name] && fields[name].choices && choiceValues(String(fields[name].choices));
+				if (listed && listed.length) described().properties[name] = Object.assign({}, fields[name], { "enum": listed });
 				var field = fields[name], source = field && field.current === "item" && definitions[field.sourceProperty];
 				var entity = source && source.choices === "entities" && values && values[field.sourceProperty];
 				var paths = typeof entity === "string" && entity ? entityFieldPaths(entity) : null;
 				if (!paths) return;
 				paths = paths.filter(function (entry) { return field.computed !== false || !entry.computed; }).map(function (entry) { return { path: entry.path, type: entry.type }; });
-				if (out === definitions) out = Object.assign({}, definitions);
-				if (out[key].items === items) out[key] = Object.assign({}, out[key], { items: Object.assign({}, items, { properties: Object.assign({}, fields) }) });
-				out[key].items.properties[name] = Object.assign({}, field, { paths: paths });
+				described().properties[name] = Object.assign({}, field, { paths: paths });
 			});
 		});
 		return out;

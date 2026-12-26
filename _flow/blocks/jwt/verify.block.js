@@ -76,6 +76,7 @@ const _meta = {
       "default": [
         "RS256",
       ],
+      "items": { "type": "string", "enum": ["RS256", "RS384", "RS512", "ES256", "ES384", "ES512"] },
       "description": "Accepted signature algorithms, among RS256, RS384, RS512, ES256, ES384 and ES512.",
     },
     "accessToken": {

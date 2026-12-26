@@ -96,6 +96,12 @@
 			return fields && typeof fields === "object" && Object.keys(fields).length ? fields : null;
 		}
 
+		// The names a list of texts chooses among (items.enum): the fields of an entity, the algorithms of a signature.
+		function listedNames(state) {
+			var items = state && state.propertyDefinition && state.propertyDefinition.items || {};
+			return !items.properties && Array.isArray(items["enum"]) ? items["enum"].map(String) : [];
+		}
+
 		function isRecord(value) {
 			return !!value && typeof value === "object" && !Array.isArray(value);
 		}
@@ -248,6 +254,11 @@
 					var names = String(attribute("data-field"));
 					this._items[index][names] = this._items[index][names].filter(function (_name, at) { return at !== Number(held); });
 					this.changed('[data-add-name][data-index="' + index + '"]');
+					return;
+				}
+				if (attribute("data-add-text") !== null) {
+					this._items.push(attribute("data-add-text"));
+					this.changed("[data-add-text]", "[data-add]");
 					return;
 				}
 				var path = attribute("data-add-field");
@@ -577,7 +588,9 @@
 
 			// The values each field suggests while it is typed: the paths of the source, its suggestions.
 			renderLists(fields) {
-				this.shadowRoot.querySelector("[part=lists]").innerHTML = !fields ? "" : Object.keys(fields).map(function (name, position) {
+				this.shadowRoot.querySelector("[part=lists]").innerHTML = !fields ? '<datalist id="flow-array-names">' + listedNames(this._state).map(function (name) {
+					return '<option value="' + esc(name) + '"></option>';
+				}).join("") + '</datalist>' : Object.keys(fields).map(function (name, position) {
 					var values = pathsOf(fields[name]).map(function (entry) { return entry.path; })
 						.concat(Array.isArray(fields[name].suggestions) ? fields[name].suggestions : []);
 					return !values.length ? "" : '<datalist id="flow-array-list-' + position + '">' + values.map(function (value) {
@@ -589,8 +602,15 @@
 			// The fields of one item of the source that no item names yet, each added with a click.
 			renderFields(fields) {
 				var box = this.shadowRoot.querySelector("[part=fields]");
-				var pathName = fields ? itemPathField(fields) : "";
-				box.classList.toggle("hidden", !pathName || this._mode !== "list");
+				var pathName = fields ? itemPathField(fields) : "", names = listedNames(this._state), items = this._items;
+				box.classList.toggle("hidden", !pathName && !names.length || this._mode !== "list");
+				if (names.length) {
+					var left = names.filter(function (name) { return items.indexOf(name) < 0; });
+					box.innerHTML = '<span class="hint">' + (left.length ? "Click to add:" : "Every one is listed.") + '</span>' + left.map(function (name) {
+						return '<button type="button" class="secondary" data-add-text="' + esc(name) + '">' + esc(name) + '</button>';
+					}).join("");
+					return;
+				}
 				if (!pathName) {
 					box.innerHTML = "";
 					return;
@@ -637,7 +657,7 @@
 						}).length));
 					}
 					rows.innerHTML = fields ? this.describedRows(fields) : this._items.map(function (value, index) {
-						return "<div class=\"row\"><input data-index=\"" + index + "\" value=\"" + esc(value)
+						return "<div class=\"row\"><input data-index=\"" + index + "\" list=\"flow-array-names\" aria-label=\"Item " + (index + 1) + "\" value=\"" + esc(value)
 							+ "\"><button class=\"danger\" data-remove=\"" + index + "\">Remove</button></div>";
 					}).join("");
 				}

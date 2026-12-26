@@ -421,4 +421,18 @@ const chips = editor => all(editor, '[data-add-field]').map(button => button.tex
   assert.equal(one(editor, '[part=status]').textContent, '2 item(s)');
 }
 
+// --- a list of names proposes those it knows ----------------------------------------------------------------------
+{
+  const { editor, last } = mount('flow-array-editor');
+  editor.setState({ value: '["name"]', propertyDefinition: { type: 'array', items: { type: 'string', enum: ['id', 'name', 'owner'] } } });
+  const offered = () => [...editor.shadowRoot.querySelectorAll('[data-add-text]')].map((button) => button.textContent);
+  assert.deepEqual(offered(), ['id', 'owner'], 'the names not listed yet are offered');
+  one(editor, '[data-add-text="owner"]').click();
+  assert.deepEqual(last(), ['name', 'owner']);
+  assert.deepEqual(offered(), ['id']);
+  assert.equal(one(editor, 'input[data-index="1"]').getAttribute('list'), 'flow-array-names');
+  type(one(editor, 'input[data-index="1"]'), 'other');
+  assert.deepEqual(last(), ['name', 'other'], 'another name is typed');
+}
+
 console.log('array-editor-items-dom OK');
