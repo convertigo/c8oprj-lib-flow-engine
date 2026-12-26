@@ -55,7 +55,7 @@
 			setState(state) {
 				// the icons of a page are Ionicons, those of a block the MDI ones
 				var definition = state && state.propertyDefinition || {};
-				var ionicons = definition.literalType === "ionicon" || definition.kind === "ionicon";
+				var ionicons = definition.literalType === "icon";
 				if (ionicons !== this._ionicons) {
 					this._ionicons = ionicons;
 					this._loaded = false;

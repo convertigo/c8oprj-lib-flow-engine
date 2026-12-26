@@ -24,7 +24,7 @@ const mount = (tag, state) => {
 };
 const ids = view => [...view.querySelectorAll('[data-icon]')].map(button => button.dataset.icon);
 
-const single = mount('flow-icon-editor', { value: 'star-outline', propertyDefinition: { kind: 'ionicon', type: 'string' } });
+const single = mount('flow-icon-editor', { value: 'star-outline', propertyDefinition: { kind: 'binding', type: 'string', literalType: 'icon' } });
 let view = single.editor.shadowRoot;
 assert.equal(ids(view)[0], 'star-outline', 'the icon in place is seen first');
 assert.equal(ids(view).length, 120);
@@ -36,11 +36,15 @@ view.querySelector('[data-icon="icon-190"]').click();
 assert.deepEqual(single.values, ['icon-190']);
 assert.deepEqual(asked, [['icons', 'ionicons']], 'the icons of the blocks are not asked');
 
-const bound = mount('flow-binding-editor', { value: 'star-outline', propertyDefinition: { kind: 'binding', type: 'string', literalType: 'ionicon', literalEditorClass: 'flow-icon-editor' } });
+const bound = mount('flow-binding-editor', { value: 'star-outline', propertyDefinition: { kind: 'binding', type: 'string', literalType: 'icon' } });
 const picker = bound.editor.shadowRoot.querySelector('flow-icon-editor');
 assert.ok(picker, 'the Literal mode of a binding shows the icons');
 picker.shadowRoot.querySelector('[data-icon="icon-3"]').click();
 assert.deepEqual(JSON.parse(bound.values.at(-1)), { mode: 'literal', value: 'icon-3' });
+
+const empty = mount('flow-binding-editor', { value: '', propertyDefinition: { kind: 'binding', type: 'string', literalType: 'icon' } });
+assert.ok(empty.editor.shadowRoot.querySelector('flow-icon-editor'), 'an icon not chosen yet opens on the icons');
+assert.deepEqual([empty.values, empty.editor.value], [[], ''], 'nothing is written until one is picked');
 
 const block = mount('flow-icon-editor', { value: 'mdi:power', propertyDefinition: { kind: 'icon', type: 'string' } });
 assert.deepEqual(ids(block.editor.shadowRoot), ['mdi:power']);

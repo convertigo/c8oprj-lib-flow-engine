@@ -475,8 +475,10 @@
 					this._binding.parts = normalizeCompositionParts(composedParts(this._binding));
 				}
 				this._selection = { mode: "source", source: { category: "requestable", actionId: "" }, path: [] };
-				// A list without a value opens on its items; nothing is written until its author adds one.
+				// A list without a value opens on its items, an icon or a color on its own editor; nothing is written until
+				// the author adds or picks one.
 				if (this._emptyUntilChosen && listLiteral(this._state)) this._binding = { mode: "literal", value: [] };
+				else if (this._emptyUntilChosen && literalEditorTag(this._state)) this._binding = { mode: "literal", value: "" };
 				else if (this._binding.mode === "source") this._selection = copy(this._binding);
 				else {
 					var selectedPart = composedParts(this._binding).find(function (part) { return part && part.kind === "source"; });
