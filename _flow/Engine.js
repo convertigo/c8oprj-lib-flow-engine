@@ -3208,11 +3208,12 @@
 					: "This expression is not complete, or an operator is missing between two of its parts.";
 				error.hint = "Check its brackets, its quotes and its operators. Example: input.status === \"OPEN\".";
 			} else if (refused) {
-				error.message = message;
-				error.hint = refused.hint || "Choose a value with the source picker of this property, or write an expression such as input.status === \"OPEN\".";
+				// (the field shows one sentence: its advice goes with it)
+				error.message = refused.hint ? message.replace(/\.?$/, ". ") + refused.hint : message;
+				error.hint = "";
 			} else if (details.hint) {
-				error.message = "This expression cannot be written in a property of a step.";
-				error.hint = details.hint;
+				error.message = "This expression cannot be written in a property of a step. " + details.hint;
+				error.hint = "";
 			}
 			throw error;
 		}
