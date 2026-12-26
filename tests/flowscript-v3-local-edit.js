@@ -154,8 +154,8 @@ try {
 		'  const all = [{ id: 1, customer: "Ada", total: 1200.5 }, { id: 2, customer: "Bob", total: 80 }]\n' +
 		'  const orders = all.filter(order => order.total >= input.minTotal)\n' +
 		'  return { orders, count: orders.length }\n}\n';
-	check(node("Replay", replay, "nodes[4]").name === "count", "the step result.count of the Flow: " + read("Replay", replay));
-	var counted = edited("the value of result.count", "Replay", replay, { op: "replace", path: "nodes[4].props.value", value: "${local.orders.length * 1}" }, "local",
+	check(node("Replay", replay, "nodes[3]").name === "count", "the step result.count of the Flow: " + read("Replay", replay));
+	var counted = edited("the value of result.count", "Replay", replay, { op: "replace", path: "nodes[3].props.value", value: "${local.orders.length * 1}" }, "local",
 		["  return { orders, count: orders.length }"], ["  return { orders, count: orders.length * 1 }"]);
 	check(counted === replay.replace("count: orders.length }", "count: orders.length * 1 }"), "the rest of the text is the text of its author:\n" + counted);
 	var ran = api("flowCodeRun", { name: "Replay", code: counted, input: { minTotal: 100 }, includeTrace: false });
@@ -266,43 +266,43 @@ try {
 		function set(path, value) { return { op: "replace", path: path, value: value }; }
 		var first = author(), name = first.name, orders = first.source;
 		var tree = read(name, orders).split("\n");
-		check(tree.length === 13 && /^nodes\[4\] forEach /.test(tree[4]) && tree[4].indexOf('"comment":"the sum of the amounts"') > 0 && !/ comment /.test(tree.join("\n"))
-			&& /^nodes\[8\] set count /.test(tree[10]), name + ": the comment above a statement is its comment, with any line end:\n" + tree.join("\n"));
+		check(tree.length === 12 && /^nodes\[3\] forEach /.test(tree[3]) && tree[3].indexOf('"comment":"the sum of the amounts"') > 0 && !/ comment /.test(tree.join("\n"))
+			&& /^nodes\[7\] set count /.test(tree[9]), name + ": the comment above a statement is its comment, with any line end:\n" + tree.join("\n"));
 
 		// the value or the destination of an assignment
-		local("the value of a returned field", set("nodes[8].props.value", "${local.orders.length * 1}"), [RETURN], ["  return { orders, count: orders.length * 1, total }"]);
-		local("a text as the value of a returned field", set("nodes[8].props.value", "none"), [RETURN], ['  return { orders, count: "none", total }']);
-		local("the value of a field written by its name alone", set("nodes[9].props.value", "${local.total * 2}"), [RETURN], ["  return { orders, count: orders.length, total: total * 2 }"]);
-		local("the destination of a returned field", set("nodes[8].props.path", "result.size"), [RETURN], ["  return { orders, size: orders.length, total }"]);
-		local("the destination of a field written by its name alone", set("nodes[9].props.path", "result.sum"), [RETURN], ["  return { orders, count: orders.length, sum: total }"]);
-		local("the value of a let", set("nodes[3].props.value", 10), ["  let total = 0"], ["  let total = 10"]);
-		local("an object as the value of a let", set("nodes[3].props.value", { a: "${local.orders.length}", b: [1, "x"] }), ["  let total = 0"], ['  let total = { a: orders.length, b: [1, "x"] }']);
-		local("the value added by a +=", set("nodes[4].nodes[0].props.value", "${local.total + (current.amount * 2)}"), [ADD], ["    total += order.amount * 2"]);
+		local("the value of a returned field", set("nodes[7].props.value", "${local.orders.length * 1}"), [RETURN], ["  return { orders, count: orders.length * 1, total }"]);
+		local("a text as the value of a returned field", set("nodes[7].props.value", "none"), [RETURN], ['  return { orders, count: "none", total }']);
+		local("the value of a field written by its name alone", set("nodes[8].props.value", "${local.total * 2}"), [RETURN], ["  return { orders, count: orders.length, total: total * 2 }"]);
+		local("the destination of a returned field", set("nodes[7].props.path", "result.size"), [RETURN], ["  return { orders, size: orders.length, total }"]);
+		local("the destination of a field written by its name alone", set("nodes[8].props.path", "result.sum"), [RETURN], ["  return { orders, count: orders.length, sum: total }"]);
+		local("the value of a let", set("nodes[2].props.value", 10), ["  let total = 0"], ["  let total = 10"]);
+		local("an object as the value of a let", set("nodes[2].props.value", { a: "${local.orders.length}", b: [1, "x"] }), ["  let total = 0"], ['  let total = { a: orders.length, b: [1, "x"] }']);
+		local("the value added by a +=", set("nodes[3].nodes[0].props.value", "${local.total + (current.amount * 2)}"), [ADD], ["    total += order.amount * 2"]);
 		// the properties of a block call, of a list method, of a loop, of a condition
 		local("the URL of an HTTP call", set("nodes[0].props.url", "${config.base}/v2/orders"), ["  const page = http.get({ url: `${config.base}/orders` })"], ["  const page = http.get({ url: `${config.base}/v2/orders` })"]);
 		local("the test of a filter", set("nodes[1].props.where", "current.total > input.minTotal && current.paid"),
 			["  const orders = page.body.filter(order => order.total >= input.minTotal)"], ["  const orders = page.body.filter(order => order.total > input.minTotal && order.paid)"]);
 		local("the list of a filter", set("nodes[1].props.items", "local.page.rows"),
 			["  const orders = page.body.filter(order => order.total >= input.minTotal)"], ["  const orders = page.rows.filter(order => order.total >= input.minTotal)"]);
-		local("the list of a loop", set("nodes[4].props.items", "local.orders.slice(0, 3)"), [FOR], ["  for (const order of orders.slice(0, 3)) {"]);
-		local("a property of an imported block", set("nodes[5].props.text", '${input.name + "!"}'), [WHO], ['  const who = clean({ text: input.name + "!" });']);
-		local("a condition", set("nodes[6].props.condition", "local.total > 500 && local.orders.length > 0"), [IF], ["  if (total > 500 && orders.length > 0) {"]);
-		local("a template", set("nodes[6].then[0].props.message", "total ${local.total} for ${local.who}"), [LOG], ["    log({ message: `total ${total} for ${who}` })"]);
+		local("the list of a loop", set("nodes[3].props.items", "local.orders.slice(0, 3)"), [FOR], ["  for (const order of orders.slice(0, 3)) {"]);
+		local("a property of an imported block", set("nodes[4].props.text", '${input.name + "!"}'), [WHO], ['  const who = clean({ text: input.name + "!" });']);
+		local("a condition", set("nodes[5].props.condition", "local.total > 500 && local.orders.length > 0"), [IF], ["  if (total > 500 && orders.length > 0) {"]);
+		local("a template", set("nodes[5].then[0].props.message", "total ${local.total} for ${local.who}"), [LOG], ["    log({ message: `total ${total} for ${who}` })"]);
 		// several properties applied together
-		var together = from(author(), "three properties", [set("nodes[8].props.value", "${local.orders.length + 1}"), set("nodes[6].props.condition", "local.total > 5"), set("nodes[0].props.url", "${config.base}/o")], "local");
+		var together = from(author(), "three properties", [set("nodes[7].props.value", "${local.orders.length + 1}"), set("nodes[5].props.condition", "local.total > 5"), set("nodes[0].props.url", "${config.base}/o")], "local");
 		check(together.source === together.author.replace("/orders`", "/o`").replace("total > 1000", "total > 5").replace("count: orders.length,", "count: orders.length + 1,"),
 			together.name + ": three properties change three places:\n" + together.source);
 
 		// a comment, "Is active", the name of a step
-		local("a comment changed", set("nodes[4].comment", "the sum\nof all amounts"), [SUM], ["  // the sum", "  // of all amounts"]);
-		local("a comment added", set("nodes[6].comment", "only the big ones"), [], ["  // only the big ones"]);
-		local("a comment emptied", set("nodes[4].comment", ""), [SUM], []);
-		var inactive = local("a step made inactive", set("nodes[6].disabled", true), [], ["  // @disabled"]);
-		check(from(inactive, "a step made active again", set("nodes[6].disabled", false), "local", ["  // @disabled"], []).source === inactive.author, inactive.name + ": active again, the text is the text of its author");
-		local("a step with a comment made inactive", set("nodes[4].disabled", true), [], ["  // @disabled"]);
-		var named = local("a step renamed", set("nodes[6].id", "bigOnes"), [IF], ["  bigOnes: if (total > 1000) {"]);
-		from(named, "a step renamed again", set("nodes[6].id", "huge"), "local", ["  bigOnes: if (total > 1000) {"], ["  huge: if (total > 1000) {"]);
-		local("an assignment renamed", set("nodes[4].nodes[0].id", "sum"), [ADD], ["    sum: total += order.amount"]);
+		local("a comment changed", set("nodes[3].comment", "the sum\nof all amounts"), [SUM], ["  // the sum", "  // of all amounts"]);
+		local("a comment added", set("nodes[5].comment", "only the big ones"), [], ["  // only the big ones"]);
+		local("a comment emptied", set("nodes[3].comment", ""), [SUM], []);
+		var inactive = local("a step made inactive", set("nodes[5].disabled", true), [], ["  // @disabled"]);
+		check(from(inactive, "a step made active again", set("nodes[5].disabled", false), "local", ["  // @disabled"], []).source === inactive.author, inactive.name + ": active again, the text is the text of its author");
+		local("a step with a comment made inactive", set("nodes[3].disabled", true), [], ["  // @disabled"]);
+		var named = local("a step renamed", set("nodes[5].id", "bigOnes"), [IF], ["  bigOnes: if (total > 1000) {"]);
+		from(named, "a step renamed again", set("nodes[5].id", "huge"), "local", ["  bigOnes: if (total > 1000) {"], ["  huge: if (total > 1000) {"]);
+		local("an assignment renamed", set("nodes[3].nodes[0].id", "sum"), [ADD], ["    sum: total += order.amount"]);
 		// The name of a const or a let is the name of its local: renamed, its declaration and each read of it take the new
 		// name (a field written by its name alone keeps its key), and the tree shows the local under that name.
 		function declared(label, path, from, to, removed, added) {
@@ -314,35 +314,35 @@ try {
 				flow.name + ": " + label + " is the local renamed in the tree:\n" + tree);
 			return result;
 		}
-		var started = declared("a let renamed", "nodes[3].id", "total", "start", ["  let total = 0", "", SUM, FOR, ADD, "  }", WHO, IF, LOG, "  }", RETURN],
+		var started = declared("a let renamed", "nodes[2].id", "total", "start", ["  let total = 0", "", SUM, FOR, ADD, "  }", WHO, IF, LOG, "  }", RETURN],
 			["  let start = 0", "", SUM, FOR, "    start += order.amount", "  }", WHO, "  if (start > 1000) {", LOG, "  }", "  return { orders, count: orders.length, total: start }"]);
 		// the tree keeps the names of the steps of a Flow from one change to the next: a let may be shown under another
 		// name than its own, and renamed all the same
 		var shifted = author();
-		check(api("applyMutation", { target: "flow", name: shifted.name, flowSource: shifted.source, mutation: set("nodes[3].props.path", "local.sum") }).ok, shifted.name + ": a change before");
-		var shown3 = node(shifted.name, shifted.source, "nodes[3]").name;
+		check(api("applyMutation", { target: "flow", name: shifted.name, flowSource: shifted.source, mutation: set("nodes[2].props.path", "local.sum") }).ok, shifted.name + ": a change before");
+		var shown3 = node(shifted.name, shifted.source, "nodes[2]").name;
 		var again = written("a let shown under another name, renamed", shifted.name, shifted.source,
-			api("applyMutation", { target: "flow", name: shifted.name, flowSource: shifted.source, mutation: set("nodes[3].id", "start") }), "local");
+			api("applyMutation", { target: "flow", name: shifted.name, flowSource: shifted.source, mutation: set("nodes[2].id", "start") }), "local");
 		check(shown3 !== "total" && again === started.replace(/function \w+\(/, "function " + shifted.name + "("), shifted.name + ": the let shown as " + shown3 + " is renamed:\n" + again);
-		declared("a declared call renamed", "nodes[5].id", "who", "cleaned", [WHO, IF, LOG], ["  const cleaned = clean({ text: input.name });", IF, "    log({ message: `big ${cleaned}` })"]);
-		declared("a declared list renamed", "nodes[2].id", "orders", "paid",
+		declared("a declared call renamed", "nodes[4].id", "who", "cleaned", [WHO, IF, LOG], ["  const cleaned = clean({ text: input.name });", IF, "    log({ message: `big ${cleaned}` })"]);
+		declared("a declared list renamed", "nodes[1].id", "orders", "paid",
 			["  const orders = page.body.filter(order => order.total >= input.minTotal)", "  let total = 0", "", SUM, FOR, ADD, "  }", WHO, IF, LOG, "  }", RETURN],
 			["  const paid = page.body.filter(order => order.total >= input.minTotal)", "  let total = 0", "", SUM, "  for (const order of paid) {", ADD, "  }", WHO, IF, LOG, "  }",
 				"  return { orders: paid, count: paid.length, total }"]);
 
 		// a step deleted, moved (up, down, into another step, out of it), added, pasted
-		local("a step deleted", { op: "delete", path: "nodes[6]" }, [IF, LOG, "  }"], []);
-		local("a step deleted with its comment", { op: "delete", path: "nodes[4]" }, [SUM, FOR, ADD, "  }"], []);
-		local("a child deleted", { op: "delete", path: "nodes[6].then[0]" }, [LOG], []);
-		local("a step moved up", { op: "move", from: "nodes[5]", path: "nodes", index: 4 }, [SUM, FOR, ADD, "  }", WHO], [WHO, SUM, FOR, ADD, "  }"]);
-		local("a step moved down with its comment", { op: "move", from: "nodes[4]", path: "nodes", index: 5 }, [SUM, FOR, ADD, "  }", WHO], [WHO, SUM, FOR, ADD, "  }"]);
-		local("a step moved into another step", { op: "move", from: "nodes[5]", path: "nodes[5].then", index: 0 }, [WHO, IF], [IF, "  " + WHO]);
-		local("a child moved out of its step", { op: "move", from: "nodes[6].then[0]", path: "nodes", index: 7 }, [LOG, "  }"], ["  }", LOG.substring(2)]);
-		local("a step added between two steps", { op: "insert", path: "nodes", index: 6, value: logged }, [], ["  log({ message: total })"]);
-		local("a step added at the end of a loop", { op: "append", path: "nodes[4].nodes", value: { block: "log", props: { message: "${current.id}" } } }, [], ["    log({ message: order.id })"]);
-		var copied = node(name, orders, "nodes[6].then[0]");
+		local("a step deleted", { op: "delete", path: "nodes[5]" }, [IF, LOG, "  }"], []);
+		local("a step deleted with its comment", { op: "delete", path: "nodes[3]" }, [SUM, FOR, ADD, "  }"], []);
+		local("a child deleted", { op: "delete", path: "nodes[5].then[0]" }, [LOG], []);
+		local("a step moved up", { op: "move", from: "nodes[4]", path: "nodes", index: 3 }, [SUM, FOR, ADD, "  }", WHO], [WHO, SUM, FOR, ADD, "  }"]);
+		local("a step moved down with its comment", { op: "move", from: "nodes[3]", path: "nodes", index: 4 }, [SUM, FOR, ADD, "  }", WHO], [WHO, SUM, FOR, ADD, "  }"]);
+		local("a step moved into another step", { op: "move", from: "nodes[4]", path: "nodes[4].then", index: 0 }, [WHO, IF], [IF, "  " + WHO]);
+		local("a child moved out of its step", { op: "move", from: "nodes[5].then[0]", path: "nodes", index: 6 }, [LOG, "  }"], ["  }", LOG.substring(2)]);
+		local("a step added between two steps", { op: "insert", path: "nodes", index: 5, value: logged }, [], ["  log({ message: total })"]);
+		local("a step added at the end of a loop", { op: "append", path: "nodes[3].nodes", value: { block: "log", props: { message: "${current.id}" } } }, [], ["    log({ message: order.id })"]);
+		var copied = node(name, orders, "nodes[5].then[0]");
 		var pasted = api("authoringMutate", { target: "flow", name: name, flowSource: orders, surface: "virtual",
-			transfer: { sourcePath: "nodes[6].then[0]", targetPath: "nodes[6]", position: "after", name: copied.name, traits: JSON.parse(copied.info).traits, value: JSON.parse(copied.definition) } });
+			transfer: { sourcePath: "nodes[5].then[0]", targetPath: "nodes[5]", position: "after", name: copied.name, traits: JSON.parse(copied.info).traits, value: JSON.parse(copied.definition) } });
 		written("a step pasted after another", name, orders, pasted, "local", [], ["  log({ message: `big ${who}` })"]);
 
 		// A step added without a place is the line before the statement return { … }, which stays as its author wrote it:
@@ -355,7 +355,7 @@ try {
 			check(result === flow.source.replace(RETURN, line + end + "\n" + RETURN), flow.name + ": " + label + " is the line before the return:\n" + result);
 			// a pasted step takes a name of its own: its place is the one of its selection
 			if (!value) return out;
-			var inserted = api("applyMutation", { target: "flow", name: flow.name, definition: definitionOf(flow.name, flow.source), mutation: { op: "insert", path: "nodes", index: 7, value: value } });
+			var inserted = api("applyMutation", { target: "flow", name: flow.name, definition: definitionOf(flow.name, flow.source), mutation: { op: "insert", path: "nodes", index: 6, value: value } });
 			check(inserted.ok && shown(inserted.children) === read(flow.name, result), flow.name + ": " + label + " reads as the step inserted before the first field: " + brief(inserted) + "\n" + result);
 			return out;
 		}
@@ -363,10 +363,10 @@ try {
 		atTheEnd("a step inserted without an index", { mutations: [{ op: "insert", path: "nodes", value: logged }] }, logged, "  log({ message: total })");
 		var onFlow = atTheEnd("a block of the palette dropped on the Flow", { action: { id: entry("log").id, targetPath: "nodes", position: "inside" } }, entry("log").insert,
 			'  log({ level: "info", logger: "context", message: "" })');
-		check(onFlow.selectionMutationPath === "nodes[7]", name + ": the block dropped on the Flow is selected: " + onFlow.selectionMutationPath);
-		var onFlowPasted = atTheEnd("a step pasted on the Flow", { transfer: { sourcePath: "nodes[6].then[0]", targetPath: "nodes", name: copied.name, traits: JSON.parse(copied.info).traits, value: JSON.parse(copied.definition) } },
+		check(onFlow.selectionMutationPath === "nodes[6]", name + ": the block dropped on the Flow is selected: " + onFlow.selectionMutationPath);
+		var onFlowPasted = atTheEnd("a step pasted on the Flow", { transfer: { sourcePath: "nodes[5].then[0]", targetPath: "nodes", name: copied.name, traits: JSON.parse(copied.info).traits, value: JSON.parse(copied.definition) } },
 			null, "  log({ message: `big ${who}` })");
-		check(onFlowPasted.selectionMutationPath === "nodes[7]", name + ": the step pasted on the Flow is selected: " + onFlowPasted.selectionMutationPath);
+		check(onFlowPasted.selectionMutationPath === "nodes[6]", name + ": the step pasted on the Flow is selected: " + onFlowPasted.selectionMutationPath);
 		var two = author();
 		var both = written("two steps appended together", two.name, two.source, api("applyMutation", { target: "flow", name: two.name, flowSource: two.source,
 			mutations: [{ op: "append", path: "nodes", value: logged }, { op: "append", path: "nodes", value: { block: "log", props: { message: "end" } } }] }),
@@ -376,20 +376,20 @@ try {
 		// What has no place of its own in the text: the statement that holds it is written again, and it alone.
 		statement("a property the call did not have", set("nodes[0].props.headers", { Accept: "application/json" }),
 			["  const page = http.get({ url: `${config.base}/orders` })"], ['  const page = http.get({ url: `${config.base}/orders`, headers: { Accept: "application/json" } })']);
-		statement("another value in place of a +=", set("nodes[4].nodes[0].props.value", "${current.amount}"), [ADD], ["    total = order.amount"]);
+		statement("another value in place of a +=", set("nodes[3].nodes[0].props.value", "${current.amount}"), [ADD], ["    total = order.amount"]);
 		// JavaScript has no label on a const: a name the text holds already is an attribute of its call
-		statement("a declared call renamed to a name of the text", set("nodes[5].id", "order"), [WHO], ['  const who = clean({ $$id: "order", text: input.name })']);
-		statement("a returned field deleted", { op: "delete", path: "nodes[8]" }, [RETURN], ["  return { orders: orders, total: total }"]);
+		statement("a declared call renamed to a name of the text", set("nodes[4].id", "order"), [WHO], ['  const who = clean({ $$id: "order", text: input.name })']);
+		statement("a returned field deleted", { op: "delete", path: "nodes[7]" }, [RETURN], ["  return { orders: orders, total: total }"]);
 		// a result field added without a place is one more field of the object returned
 		statement("a result field appended", { op: "append", path: "nodes", value: { block: "set", props: { path: "result.who", value: "${local.who}" } } }, [RETURN],
 			["  return { orders: orders, count: orders.length, total: total, who: who }"]);
-		statement("a returned field made inactive", set("nodes[8].disabled", true), [RETURN], ["  result.orders = orders", "  // @disabled", "  result.count = orders.length", "  result.total = total", "  return"]);
+		statement("a returned field made inactive", set("nodes[7].disabled", true), [RETURN], ["  result.orders = orders", "  // @disabled", "  result.count = orders.length", "  result.total = total", "  return"]);
 
 		// What the rest of the text reads under its name: the whole source is written from the tree, as before.
 		[
-			["the name of a local read further", set("nodes[3].props.path", "local.sum")],
-			["a declaration read further, deleted", { op: "delete", path: "nodes[5]" }],
-			["a let renamed to a name of the text", set("nodes[3].id", "order")]
+			["the name of a local read further", set("nodes[2].props.path", "local.sum")],
+			["a declaration read further, deleted", { op: "delete", path: "nodes[4]" }],
+			["a let renamed to a name of the text", set("nodes[2].id", "order")]
 		].forEach(function (item) {
 			var whole = from(author(), item[0], item[1], "whole").source;
 			check(whole.indexOf("local.total = local.total + (current.amount)") < 0 && whole.indexOf("local.orders = ") > 0 && whole.indexOf(" clean") < 0, name + ": " + item[0] + " writes the tree:\n" + whole);

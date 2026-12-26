@@ -90,7 +90,7 @@ try {
 	var chained = typed(changed.source, "return ", ["const names = " + actives, "result.count = names.length"]);
 	run("a chain written before the return of a hidden local", "Trimmed", chained, "Ada !");
 	var definition = read(chained);
-	check(writers(definition, "local.__chain1") === "text.trim" && writers(definition, "local.__chain2") === "list.filter" && writers(definition, "local.__chain3") === "list.map",
+	check(writers(definition, "local.__chain1") === "text.trim" && writers(definition, "local.__chain2") === "list.filter" && writers(definition, "local.names") === "list.map",
 		"the steps of the chain skip the hidden local of the source: " + brief(nodes(definition)));
 
 	// 2. A returned chain. A block added from the palette goes before the return, which now reads a hidden local by its name.

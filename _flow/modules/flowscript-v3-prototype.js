@@ -947,8 +947,18 @@
 				emit("}", origin);
 				return;
 			}
-			var lowered = value(node, current);
-			lowered.before.forEach(function (item) { emit(item, origin); });
+			emitLowered(value(node, current), target, origin);
+		}
+		// const open = xs.filter(…): the last step of the chain writes the variable itself. A hidden local copied by a second
+		// step would show the author a name they never wrote.
+		function emitLowered(lowered, target, origin) {
+			var before = lowered.before, last = String(before[before.length - 1] || ""), hidden = lowered.expression + " = ";
+			if (/^local\.__chain\d+$/.test(lowered.expression) && last.indexOf(hidden) === 0 && /^(?:local|result)(?:\.[A-Za-z_$][\w$]*)+$/.test(target)) {
+				before = before.slice(0, -1).concat(target + " = " + last.substring(hidden.length));
+				before.forEach(function (item) { emit(item, origin); });
+				return;
+			}
+			before.forEach(function (item) { emit(item, origin); });
 			emit(target + " = " + lowered.expression, origin);
 		}
 		function body(node, current) {
@@ -1008,7 +1018,7 @@
 					// a local object literal (const groups = {}) is a map too: groups[key] = v is json.put, as on json.map
 					declared.typedMap = init && kind(init) === "FunctionCall" && raw(init.getTarget()).replace(/\s/g, "") === "json.map" ||
 						!!init && kind(unparen(init)) === "ObjectLiteral";
-					rhs.before.forEach(function (item) { emit(item, origin); }); emit("local." + name + " = " + rhs.expression, origin);
+					emitLowered(rhs, "local." + name, origin);
 				}); return;
 			}
 			if (k === "ExpressionStatement") {

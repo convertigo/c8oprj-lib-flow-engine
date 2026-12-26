@@ -1510,6 +1510,14 @@ public final class FlowScriptV3Reader {
 		var lowered = lower(rhs, scope);
 		if (!lowered.before.isEmpty()) {
 			output.addAll(lowered.before);
+			// const open = xs.filter(…): the last step of the chain writes the variable itself. A hidden local copied by a
+			// second step would show the author a name they never wrote.
+			var last = output.get(output.size() - 1);
+			if (lowered.expression.matches("local\\.__chain\\d+") && lowered.expression.equals(last.get("out"))
+				&& target.matches("(?:local|result)(?:\\.[A-Za-z_$][\\w$]*)+")) {
+				last.put("out", target);
+				return;
+			}
 			output.add(node("set", map("path", target, "value", "${" + lowered.expression + "}"), at));
 		} else set(output, target, rhs, scope, at);
 	}
