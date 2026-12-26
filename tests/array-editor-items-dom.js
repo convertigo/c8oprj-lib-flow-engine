@@ -445,6 +445,23 @@ const chips = editor => all(editor, '[data-add-field]').map(button => button.tex
     assert.deepEqual(last(), [{ label: 'One', value: held }], 'back to ' + JSON.stringify(held));
     editor.remove();
   }
+  // the types stay after the JSON view, and after a list typed there
+  for (const held of [7, false, null]) {
+    const { editor, last } = mount('flow-array-editor');
+    editor.setState({ value: JSON.stringify([{ value: held, label: 'One' }]), propertyDefinition: options });
+    const text = field(editor, 0, 'value').value;
+    one(editor, '[data-mode=json]').click();
+    one(editor, '[data-mode=list]').click();
+    type(field(editor, 0, 'value'), 'other');
+    type(field(editor, 0, 'value'), text);
+    assert.deepEqual(last(), [{ label: 'One', value: held }].map(item => JSON.parse(JSON.stringify({ value: item.value, label: item.label }))), 'after the JSON view: ' + held);
+    one(editor, '[data-mode=json]').click();
+    type(one(editor, 'textarea'), '[{"value":12}]');
+    one(editor, '[data-mode=list]').click();
+    type(field(editor, 0, 'value'), '13');
+    assert.deepEqual(last(), [{ value: 13 }]);
+    editor.remove();
+  }
   // a list of texts: a value that is no list of texts is kept too
   for (const text of ['[...names]', '["a",7]']) {
     const { editor, values } = mount('flow-array-editor');

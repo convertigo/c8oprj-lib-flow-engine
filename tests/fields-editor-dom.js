@@ -134,6 +134,13 @@ for (const [text, kind, names] of [['{"mode":"expression","expression":"{ a: 1 }
   const step = open(text, { kind, editorClass: 'flow-fields-editor' });
   assert.deepEqual(all(step, '[data-name]').map(input => input.value), names, kind + ' ' + text);
 }
+// Its text shows all of it, and a text is laid out again only when this changes no value
+for (const [text, shown] of [['{"mode":"expression","expression":"{ a: 1 }","extra":false}', /"extra": false/], ['{"a":9007199254740993,"limit":1}', /^\{"a":9007199254740993,"limit":1\}$/],
+  ['{"k":1,"k":2,"limit":1}', /"k":1,"k":2/]]) {
+  const step = open(text, { kind: 'object', editorClass: 'flow-fields-editor' });
+  one(step, '[data-mode=text]').click();
+  assert.match(one(step, 'flow-expression-editor').shadowRoot.querySelector('textarea').value, shown);
+}
 // An object the fields would not write back as it reads opens as its text, which nothing changes
 for (const text of ['{ " k ": 2, limit: 1 }', '{"k":1,"k":2,"limit":1}', '{"a":12345678901234567890,"b":1}']) {
   const kept = open(text, { kind: 'object', editorClass: 'flow-fields-editor' });

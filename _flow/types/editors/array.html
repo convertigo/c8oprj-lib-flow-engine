@@ -212,12 +212,17 @@
 				// Its own value given back by its host: the rows being edited (an empty one, the open options) stay.
 				else if (this._emitted === undefined || valueText(value) !== this._emitted) {
 					this.keep(keptText(value, fields));
-					this._items = listOf(value) || [];
-					this._held = this._items.map(function (item) { return { item: item, values: isRecord(item) ? Object.assign({}, item) : {} }; });
+					this.hold(listOf(value) || []);
 					this._open = -1;
 				}
 				this.render();
 				this._emitted = this.value;
+			}
+
+			// The items of a text, with the values they came with: a value typed again keeps its type
+			hold(items) {
+				this._items = items;
+				this._held = items.map(function (item) { return { item: item, values: isRecord(item) ? Object.assign({}, item) : {} }; });
 			}
 
 			// A value that is no list its rows can write is edited as its text, until this text is one
@@ -348,7 +353,7 @@
 					} else if (!fields) {
 						this._items = parseItems(json && json.value);
 					} else if (typed) {
-						this._items = typed;
+						this.hold(typed);
 					}
 					this._open = -1;
 					this.render();
@@ -467,7 +472,7 @@
 					this.status("This text is not a JSON array: the list keeps its last value.", true);
 					return;
 				}
-				this._items = list;
+				this.hold(list);
 				this._kept = null;
 				this.renderAdd();
 				this.renderStatus();

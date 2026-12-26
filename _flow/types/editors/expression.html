@@ -149,8 +149,11 @@
 
 		function formattedJsonExpression(value) {
 			try {
-				var parsed = JSON.parse(String(value || ""));
-				return parsed && typeof parsed === "object" ? JSON.stringify(parsed, null, 2) : null;
+				var text = String(value || ""), parsed = JSON.parse(text);
+				// laid out only when JavaScript writes it back as it read it: not two keys of a name, nor a number of twenty digits
+				return parsed && typeof parsed === "object" && JSON.stringify(parsed) === text.replace(/"(?:\\.|[^"\\])*"|\s+/g, function (token) {
+					return token.charAt(0) === "\"" ? token : "";
+				}) ? JSON.stringify(parsed, null, 2) : null;
 			} catch (e) {
 				return null;
 			}
@@ -159,7 +162,7 @@
 		function expressionValue(value) {
 			try {
 				var parsed = JSON.parse(String(value || ""));
-				if (parsed && parsed.mode === "expression") {
+				if (parsed && parsed.mode === "expression" && Object.keys(parsed).every(function (key) { return key === "mode" || key === "expression"; })) {
 					return String(parsed.expression || "");
 				}
 			} catch (e) {}
