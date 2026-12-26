@@ -301,7 +301,7 @@
 						+ "</div>" + this.control(field, index, described) + "<button class=\"remove\" data-remove title=\"Remove " + esc(field.name) + "\" aria-label=\"Remove " + esc(field.name) + "\">✕</button><div class=\"status hidden\"></div></div>";
 				}, this).join("");
 				var missing = Object.keys(known).filter(function (name) { return !fields.some(function (field) { return field.name === name; }); });
-				root.querySelector("[part=add]").innerHTML = (missing.length || !fields.length ? "<span class=\"hint\">" + (missing.length ? "Add:" : "No field yet.") + "</span>" : "")
+				root.querySelector("[part=add]").innerHTML = (missing.length || !fields.length ? "<span class=\"hint\">" + (missing.length ? "Add:" : (this._state.propertyDefinition || {}).properties ? "None is declared." : "No field yet.") + "</span>" : "")
 					+ missing.map(function (name) {
 						return "<button data-add=\"" + esc(name) + "\" title=\"" + esc(known[name].description || "") + "\">" + esc(known[name].label || name) + "</button>";
 					}).join("") + "<button data-add=\"\">Another field</button>";

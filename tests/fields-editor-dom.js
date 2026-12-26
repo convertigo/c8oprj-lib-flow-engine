@@ -121,6 +121,10 @@ one(editor, '[data-mode=fields]').click();
 assert.match(one(editor, '[part=text]').textContent, /stays edited as a text/);
 assert.equal(one(editor, 'flow-value-editor').value, '{ ...local.row }');
 
+// What the object it goes with declares is told, none included
+assert.equal(one(open('', { kind: 'template', properties: {} }), '[part=add] .hint').textContent, 'None is declared.');
+assert.equal(one(open('', { kind: 'template' }), '[part=add] .hint').textContent, 'No field yet.');
+
 // Another value keeps its editor
 assert.equal(open('local.row').tagName, 'FLOW-EXPRESSION-EDITOR');
 assert.equal(open('').tagName, 'FLOW-EXPRESSION-EDITOR', 'an object of a step before is chosen as an expression');

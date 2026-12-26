@@ -420,6 +420,7 @@
 			} else if (sibling.kind === "requestable" || sibling.choices === "flows") {
 				var contract = requestableInputContract(value.indexOf(".") < 0 ? "." + value : value, {});
 				var inputs = contract && (contract.inputs || contract.schema && contract.schema.properties) || {};
+				if (contract) fields = {}; // known to declare none
 				Object.keys(inputs).forEach(function (name) { add(name, inputs[name].type, inputs[name].description, inputs[name]["enum"]); });
 			}
 		} catch (unreadable) {
