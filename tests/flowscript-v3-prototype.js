@@ -16,14 +16,16 @@ function runs(label, body, expected, input) {
 	check(result.ok, label + ' run: ' + JSON.stringify(result).substring(0, 1200));
 	check(JSON.stringify(result.result) === JSON.stringify(expected), label + ' result: ' + JSON.stringify(result.result) + '\n' + translated.code);
 }
-function refuses(label, body, code, line) {
-	var result = bridge.translate(source(body));
+function refuses(label, body, code, line, hint) { refusesFile(label, source(body), code, line, hint); }
+function refusesFile(label, text, code, line, hint) {
+	var result = bridge.translate(text);
 	check(result.diagnostics.length && result.diagnostics[0].code === code && result.diagnostics[0].line === line,
 		label + ': ' + JSON.stringify(result));
 	check(result.diagnostics[0].message.indexOf(code + ' at line') !== 0 && result.diagnostics[0].hint,
 		label + ' needs a readable rule and replacement: ' + JSON.stringify(result.diagnostics[0]));
+	if (hint) check(result.diagnostics[0].hint.indexOf(hint) !== -1, label + ' proposal: ' + JSON.stringify(result.diagnostics[0]));
 	// the Java reader of the engine refuses with the same rule, line and proposal
-	var read = JSON.parse(String(Packages.com.convertigo.libflowengine.FlowScriptV3Reader.read(source(body), null))).diagnostics[0] || {};
+	var read = JSON.parse(String(Packages.com.convertigo.libflowengine.FlowScriptV3Reader.read(text, null))).diagnostics[0] || {};
 	check(read.code === code && read.line === line && read.hint === result.diagnostics[0].hint && read.message === result.diagnostics[0].message,
 		label + ' (Java reader): ' + JSON.stringify(read) + ' instead of ' + JSON.stringify(result.diagnostics[0]));
 }
@@ -92,6 +94,11 @@ refuses('chain branch', '  const x = input.items.filter(item => item > 1) + 1', 
 refuses('compound expression', '  let x = 1\n  const y = x++', 'FLOWSCRIPT_V3_COMPOUND_CONTEXT', 4);
 refuses('destructuring default', '  const { x = 1 } = input.items', 'FLOWSCRIPT_V3_DESTRUCTURING', 3);
 refuses('import syntax', '  import { trim } from "text"', 'FLOWSCRIPT_V3_IMPORT_SYNTAX', 3);
+// a constant of the file is no import: the proposal says where it goes (26/12: an agent read « import declarations are unavailable »)
+refusesFile('constant outside the function', 'const _flow = { sourceVersion: 3 }\nconst rooms = ["Wood", "Metal"]\nfunction Example({ input, config, result }) {\n  return { rooms }\n}',
+	'FLOWSCRIPT_V3_UNSUPPORTED', 2, 'into the function');
+refusesFile('require outside the function', 'const _flow = { sourceVersion: 3 }\nconst { trim } = ' + 'require' + '("text")\nfunction Example({ input, config, result }) {\n  return { a: 1 }\n}',
+	'FLOWSCRIPT_V3_UNSUPPORTED', 2, 'flow.import("module")');
 refuses('function', '  const f = x => {\n    const y = x\n    return y\n  }', 'FLOWSCRIPT_V3_FUNCTION', 3);
 runs('local function', '  const twice = x => x * 2\n  const bigger = input.items.filter(item => twice(item) > 3)\n  return { bigger, six: twice(3) }', { bigger: [2, 3], six: 6 });
 refuses('list method', '  const x = input.items.reduce((a, b) => a + b, 0)', 'FLOWSCRIPT_V3_LIST_METHOD', 3);

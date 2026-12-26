@@ -1304,7 +1304,7 @@
 					var target = decl.getTarget(), init = decl.getInitializer();
 					if (source.substring(pos(node), pos(target)).trim() !== "const") reject("FLOWSCRIPT_V3_UNSUPPORTED", node, "Use const for metadata and imports.");
 					if (kind(target) === "Name" && String(target.getIdentifier()) === "_flow") { emit(raw(node).replace(/sourceVersion\s*:\s*3\b/, "sourceVersion: 2"), line(pos(node))); return; }
-					if (!init || kind(init) !== "FunctionCall" || raw(init.getTarget()).replace(/\s/g, "") !== "flow.import") reject("FLOWSCRIPT_V3_IMPORT_SYNTAX", node, "Use const { name } = flow.import(\"module\").");
+					if (!init || kind(init) !== "FunctionCall" || raw(init.getTarget()).replace(/\s/g, "") !== "flow.import") reject("FLOWSCRIPT_V3_UNSUPPORTED", node, "Move this constant into the function: outside it stand only _flow, const { name } = flow.import(\"module\") and other functions.");
 					var args = argument(init); if (args.length !== 1 || kind(args[0]) !== "StringLiteral") reject("FLOWSCRIPT_V3_IMPORT_SYNTAX", node, "Use a literal module name.");
 					var moduleName = String(args[0].getValue());
 					if (kind(target) === "Name") { var namespace = String(target.getIdentifier()); if (reserved.test(namespace)) reject("FLOWSCRIPT_V3_RESERVED_NAME", target, "Choose another import alias."); imports[namespace] = true; importTargets[namespace + ".*"] = moduleName; emit("import * as " + namespace + " from " + JSON.stringify(moduleName), line(pos(node))); }
