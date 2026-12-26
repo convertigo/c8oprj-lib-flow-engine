@@ -68,7 +68,7 @@ const _meta = {
           "direction": { "type": "string", "enum": ["asc", "desc"] },
         },
       },
-      "description": "Next keys, each { by: current.k, compare, direction } (by omitted: the item itself): used in order when the previous comparators give 0 or NaN, as c1 || c2 in JavaScript.",
+      "description": "Next keys, each { by: current.k, compare, direction } (by omitted: the item itself): used in order when the previous comparators give 0 or NaN, the way chained comparators do in JavaScript.",
     },
   },
   "runtime": "rhino",

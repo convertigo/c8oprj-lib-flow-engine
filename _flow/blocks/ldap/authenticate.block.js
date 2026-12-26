@@ -77,7 +77,7 @@ const _meta = {
       "kind": "template",
       "type": "string",
       "default": "",
-      "description": "Filter finding the user instead of (loginAttribute={login}), with the {login} placeholder, for example (&(objectClass=person)(|(uid={login})(mail={login}))).",
+      "description": "Filter that finds the user, with {login} for the typed login, for example (&(objectClass=person)(uid={login})). Empty searches the login attribute.",
     },
     "scope": {
       "label": "Scope",

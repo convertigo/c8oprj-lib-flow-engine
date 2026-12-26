@@ -26,6 +26,7 @@ const _meta = {
       "label": "Time zone",
       "description": "IANA zone. Empty reads config.date.timeZone on the server, otherwise UTC; pass the same setting to a page.",
       "default": "",
+      "suggestions": ["UTC", "Europe/Paris", "Europe/London", "America/New_York", "America/Los_Angeles", "Asia/Tokyo"],
     },
   },
   "outputs": {

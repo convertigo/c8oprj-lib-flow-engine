@@ -24,7 +24,8 @@ const _meta = {
       "type": "string",
       "label": "Content-Type; CR/LF is refused",
       "default": "text/plain;charset=utf-8",
-      "description": "Content-Type; CR/LF is refused."
+      "description": "Content-Type; CR/LF is refused.",
+      "suggestions": ["text/plain;charset=utf-8", "text/csv;charset=utf-8", "application/json", "text/html;charset=utf-8", "application/xml", "text/markdown;charset=utf-8"]
     },
     "maxBytes": {
       "kind": "value",

@@ -8,52 +8,62 @@ const _meta = {
   "description": "Reads bounded UTF-8 CSV text or a file under _private/flow-data into typed rows. RFC4180 quotes/newlines, optional BOM, headers and explicit rowSchema. Parses only; never writes a data source.",
   "uses": ["file-access"],
   "properties": {
-    "unrestrictedPath": {"kind":"value","type":"boolean","default":false,"description":"Use a path outside _private/flow-data with explicit author permission."},
+    "unrestrictedPath": {"label": "Any project path", "kind":"value","type":"boolean","default":false,"description":"Use a path outside _private/flow-data with explicit author permission."},
     "text": {
+      "label": "CSV text",
       "type": "string",
       "kind": "value",
       "description": "CSV text; supply exactly one of text or path."
     },
     "path": {
+      "label": "File path",
       "type": "string",
       "kind": "value",
       "description": "CSV file path under _private/flow-data; relative paths resolve from request.projectDir. Copy uploads into that data directory first."
     },
     "separator": {
+      "label": "Separator",
       "type": "string",
       "kind": "value",
       "description": "One delimiter character; semicolon by default.",
-      "default": ";"
+      "default": ";",
+      "suggestions": [";", ","]
     },
     "header": {
+      "label": "First line is a header",
       "type": "boolean",
       "kind": "value",
       "description": "First nonblank record contains column headings.",
       "default": true
     },
     "columns": {
+      "label": "Columns",
       "type": "array",
       "kind": "value",
       "description": "Optional ordered field names or {field,header} mappings, as data.exportCsv. Required without a header."
     },
     "rowSchema": {
+      "label": "Row schema",
       "type": "object",
       "kind": "value",
       "description": "Flat row JSON schema, or the key/values envelope returned by data.rowSchema. Data contracts return rows as {key,values}; exact decimals/int64 stay text."
     },
     "maxRows": {
+      "label": "Maximum rows",
       "type": "integer",
       "kind": "value",
       "description": "Maximum data records, 1..100000. Overflow refuses the entire import.",
       "default": 10000
     },
     "maxBytes": {
+      "label": "Maximum size (bytes)",
       "type": "integer",
       "kind": "value",
       "description": "UTF-8 byte limit, 1..16777216, checked before and during file reads.",
       "default": 16777216
     },
     "resource": {
+      "label": "Data resource",
       "type": "object",
       "kind": "value",
       "description": "Optional authoritative data Resource (for example sql.table): supplies readable field labels and logical date formats for data.rowSchema."

@@ -39,7 +39,8 @@ const _meta = {
       "kind": "value",
       "type": "string",
       "default": "",
-      "description": "BCP 47 language. Pattern mode uses config.date.locale on the server or fr-FR; empty keeps the browser locale in legacy options mode."
+      "description": "BCP 47 language. Pattern mode uses config.date.locale on the server or fr-FR; empty keeps the browser locale in legacy options mode.",
+      "suggestions": ["en", "fr", "fr-FR", "en-GB", "en-US", "de-DE", "es-ES", "it-IT"]
     },
     "options": {
       "label": "Options",
@@ -62,14 +63,16 @@ const _meta = {
       "type": "string",
       "label": "Pattern",
       "default": "",
-      "description": "Portable pattern: yyyy MM dd HH mm ss, MMM/MMMM, EEE/EEEE and single-letter forms; quoted literals; long = EEEE d MMMM yyyy. Empty preserves browser Intl options."
+      "description": "Portable pattern: yyyy MM dd HH mm ss, MMM/MMMM, EEE/EEEE and single-letter forms; quoted literals; long = EEEE d MMMM yyyy. Empty preserves browser Intl options.",
+      "suggestions": ["dd/MM/yyyy", "yyyy-MM-dd", "d MMMM yyyy", "long", "dd/MM/yyyy HH:mm", "HH:mm"]
     },
     "timeZone": {
       "kind": "value",
       "type": "string",
       "label": "Time zone",
       "description": "IANA zone. Empty reads config.date.timeZone on the server, otherwise UTC; in a page, the zone of the browser.",
-      "default": ""
+      "default": "",
+      "suggestions": ["UTC", "Europe/Paris", "Europe/London", "America/New_York", "America/Los_Angeles", "Asia/Tokyo"]
     }
   },
   "outputs": {

@@ -190,6 +190,8 @@ if (suite === 'engine' || suite === 'mcp') {
   task('frontend-tests', ['npm', 'test'], provider);
 } else if (suite === 'crud' || suite === 'sql') {
   executable('javac');
+  const texts = path.join(root, 'tests/property-texts.cjs');
+  if (file(texts)) task('property-texts.cjs', [process.execPath, texts]);
   mavenJar('FLOW_RHINO_JAR', 'org.mozilla', 'rhino');
   const version = path.basename(env.FLOW_RHINO_JAR).slice('rhino-'.length, -4);
   mavenJar('FLOW_RHINO_TOOLS_JAR', 'org.mozilla', 'rhino-tools', version);

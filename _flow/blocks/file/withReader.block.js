@@ -15,7 +15,7 @@ const _meta = {
   ],
   "uses": ["file-access"],
   "properties": {
-    "unrestrictedPath": {"kind":"value","type":"boolean","default":false,"description":"Use a path outside _private/flow-data with explicit author permission."},
+    "unrestrictedPath": {"label": "Any project path", "kind":"value","type":"boolean","default":false,"description":"Use a path outside _private/flow-data with explicit author permission."},
     "path": {
       "label": "File path",
       "kind": "template",
@@ -29,6 +29,7 @@ const _meta = {
       "type": "string",
       "default": "UTF-8",
       "description": "Reader charset.",
+      "suggestions": ["UTF-8", "ISO-8859-1", "windows-1252", "US-ASCII", "UTF-16"],
     },
     "as": {
       "label": "Reader handle",

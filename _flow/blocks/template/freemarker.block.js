@@ -27,6 +27,7 @@ const _meta = {
       "type": "string",
       "default": "",
       "description": "Language of the email or document, such as fr or fr-FR: welcome.ftlh is then looked up as welcome_fr_FR.ftlh, welcome_fr.ftlh, then welcome.ftlh. Empty takes welcome.ftlh.",
+      "suggestions": ["en", "fr", "fr-FR", "en-GB", "en-US", "de-DE", "es-ES", "it-IT"],
     },
     "values": {
       "label": "Values",
