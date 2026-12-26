@@ -121,6 +121,11 @@ one(editor, '[data-mode=fields]').click();
 assert.match(one(editor, '[part=text]').textContent, /stays edited as a text/);
 assert.equal(one(editor, 'flow-value-editor').value, '{ ...local.row }');
 
+// An object of a page that reads its sources is kept as an expression: its fields are shown, not this envelope
+{
+  const page = open(JSON.stringify({ mode: 'expression', expression: '{item:route.params.id}' }), { kind: 'object', editorClass: 'flow-fields-editor' });
+  assert.deepEqual(all(page, '[data-row]').map(row => [row.querySelector('[data-name]').value, row.querySelector('[data-value]').value]), [['item', 'route.params.id']]);
+}
 // What the object it goes with declares is told, none included
 assert.equal(one(open('', { kind: 'template', properties: {} }), '[part=add] .hint').textContent, 'None is declared.');
 assert.equal(one(open('', { kind: 'template' }), '[part=add] .hint').textContent, 'No field yet.');

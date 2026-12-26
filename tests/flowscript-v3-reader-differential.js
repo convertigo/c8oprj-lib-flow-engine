@@ -32,6 +32,7 @@ grammar.refused.forEach(function (entry) { if (entry.example && !entry.parseErro
 // Probes: the forms whose reading the Java reader aligned on the bridge at the integration (order of declarations and
 // refusals, scopes, slots, rethrow, catch without parameter, conditions, keyword ends).
 [
+  ['disabled chain', '// @disabled\nconst s = input.xs.filter(x => x)\nreturn {}'],
   ['const without value', 'const x\nreturn { x }'],
   ['let reads itself', 'let x = 1\nif (input.a) {\n  let y = y + 1\n}\nreturn { x }'],
   ['case scope', 'switch (input.k) {\n  case 1:\n    const label = "one"\n    result.label = label\n    break\n  default:\n    result.label = "other"\n    break\n}'],

@@ -7040,6 +7040,21 @@
 		} catch (error) { return undefined; }
 	}
 
+	// An object of a component: literal values, or an object that reads sources of the page ({ item: route.params.id }),
+	// which the page keeps as an expression. Anything else is refused, rather than kept as a text.
+	function componentObject(value) {
+		if (value && typeof value === "object" && !Array.isArray(value)) return value;
+		var text = String(value === undefined || value === null || typeof value === "object" ? "[]" : value).trim();
+		if (text === "") return {};
+		if (isFlowScriptObjectLiteral(text) && !flowScriptComments(text)) {
+			try {
+				new Function("return (" + text + "\n);"); // (compiled only)
+				return { mode: "expression", expression: text };
+			} catch (_notAnObject) { /* refused below */ }
+		}
+		throw new Error("Enter an object, such as { status: \"OPEN\" }.");
+	}
+
 	function flowTreeServiceEnv() {
 		return {
 			sourceForFlowDescription: sourceForFlowDescription,
@@ -15172,8 +15187,8 @@
 				var type = loadTypes()[String(definition.kind || definition.type || "")] || {};
 				try {
 					var written = writtenValue(request.text, definition);
-					return { ok: true, value: written !== undefined ? written
-						: loadEngineModule("property-value-codec.js").decode(request.text, definition, type) };
+					if (written === undefined) written = loadEngineModule("property-value-codec.js").decode(request.text, definition, type);
+					return { ok: true, value: String(definition.kind || definition.type) === "object" ? componentObject(written) : written };
 				} catch (error) {
 					raise("INVALID_PROPERTY_VALUE", String(error.message || error));
 				}

@@ -57,6 +57,7 @@ same([run.ok, JSON.stringify(run.error).indexOf("fragment.use requires a fragmen
 same(step(add(source(""), "requestable.call"), "requestable.call").told, ["PROPERTY_REQUIRED: Requestable is empty: this step cannot run without it."], "a call without a requestable is told");
 same(step(source("  if (input.on) {\n    local.page = http.get({ url: \"\" })\n  }\n"), "http.get").told, ["PROPERTY_REQUIRED: URL is empty: this step cannot run without it."], "in a branch too");
 same(step(source('  local.page = http.get({ url: "https://example.org" })\n'), "http.get").told, [], "a filled property is not");
+same(step("nodes:\n  - block: flow.call\n    name: Other\n", "flow.call").told, [], "nor a Flow named the former way");
 same(step(source('  // @disabled\n  local.page = http.get({ url: "" })\n'), "http.get").told, [], "nor a step that does not run");
 var comment = step(source("  // Read the orders\n\n  local.a = 1\n"), "comment").info;
 same(comment.propertyOrder.map(function (key) { return comment.propertyDefinitions[key]; }).filter(function (definition) { return definition.readOnly !== true; })

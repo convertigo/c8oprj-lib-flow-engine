@@ -97,6 +97,11 @@
 					if (response && response.ok && response.context) this._state.context = response.context;
 				}
 				this._text = this._state.value == null ? "" : String(this._state.value);
+				// an object of a page that reads sources is kept as an expression: its fields are those of this expression
+				try {
+					var stored = JSON.parse(this._text);
+					if (stored && stored.mode === "expression" && typeof stored.expression === "string") this._text = stored.expression;
+				} catch (error) { /* a text as its author writes it */ }
 				this._fields = window.FlowObjectFields.read(this._text) || [];
 				this._written = JSON.stringify(this._fields);
 				this._original = this._text;

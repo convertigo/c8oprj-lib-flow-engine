@@ -3664,6 +3664,10 @@
 			var value = path.indexOf("props.") === 0 ? (props || {})[path.substring(6)] : null;
 			if (!value || typeof value !== "object" || !Object.keys(value).length) return;
 			var step = /^(expression|template|value)$/.test(definition.kind);
+			if (!step && String(definition.kind || definition.type) === "object" && value.mode === "expression" && /^\s*\{/.test(String(value.expression || ""))) {
+				(texts = texts || {})[key] = String(value.expression);
+				return;
+			}
 			if (!step && (!/^(object|array)$/.test(definition.kind || definition.type) || enveloped(value))) return;
 			var text = env.flowScriptValueText(value, step);
 			if (text !== null) (texts = texts || {})[key] = text;
@@ -5908,6 +5912,8 @@
 			Object.keys(declared).forEach(function (name) {
 				var definition = declared[name], value = node.props && node.props[name] !== undefined ? node.props[name] : node[name];
 				if (!definition || definition.required !== true) return;
+				// a Flow or a fragment named the former ways: name, ref
+				if (value === undefined && /^(?:flow|fragment)$/.test(name)) value = (node.props || node).name || (node.props || node).ref;
 				if (value === undefined) value = definition["default"];
 				if (value !== undefined && value !== null && String(value).trim() !== "") return;
 				var label = String(definition.label || name);

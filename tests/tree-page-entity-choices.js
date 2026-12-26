@@ -159,6 +159,15 @@ assertTrue(tint["enum"] === undefined, "a color keeps its own editor: " + JSON.s
 var fixed = definitionOf(tree, "figures", "fixed");
 assertTrue(fixed.editorClass === "flow-fields-editor" && Object.keys(fixed.properties).join() === "name,area,owner,open",
 	"an object of a component is edited field by field, with the fields of the entity: " + JSON.stringify(fixed));
+// what is typed there is an object, never a text: literal values, or the sources of the page, which it keeps as an expression
+function object(text) { var out = JSON.parse(engine.propertyValue(JSON.stringify({ propertyDefinition: fixed, text: text }))); return out.ok ? out.value : out.error.message; }
+[['{ status: "OPEN", total: 3 }', { status: "OPEN", total: 3 }], ["", {}], ["{}", {}], ['{"name":"A"}', { name: "A" }],
+	["{ item: route.params.id }", { mode: "expression", expression: "{ item: route.params.id }" }]].forEach(function (entry) {
+	assertTrue(JSON.stringify(object(entry[0])) === JSON.stringify(entry[1]), entry[0] + " is an object: " + JSON.stringify(object(entry[0])));
+});
+["abc", "5", "null", "{ a: ", '["a"]', "{ a: 1 b }", "@page.row"].forEach(function (text) {
+	assertTrue(object(text) === 'Enter an object, such as { status: "OPEN" }.', text + " is refused: " + JSON.stringify(object(text)));
+});
 var searched = definitionOf(tree, "figures", "searched").items, counted = definitionOf(tree, "figures", "counts").items.properties.entity;
 assertTrue(JSON.stringify(searched["enum"]) === '["id","name","area","owner","open"]', "a list of names proposes the fields of the entity: " + JSON.stringify(searched));
 assertTrue((counted["enum"] || []).indexOf("Site") >= 0, "an item names one of the entities: " + JSON.stringify(counted));

@@ -681,6 +681,9 @@
 						var value = event.detail && event.detail.value;
 						if (event.detail && event.detail.textLiteral) this._binding.value = String(value || "");
 						else try { this._binding.value = JSON.parse(value); } catch (e) { this._binding.value = value; }
+						var written = JSON.stringify(this._binding.value), proposed = this.shadowRoot.querySelector("[data-literal-choice]");
+						var chosen = literalChoices(this._state).findIndex(function (choice) { return JSON.stringify(choice) === written; });
+						if (proposed.options.length) proposed.value = chosen < 0 ? "" : String(chosen);
 					}
 					else if (child === "part-literal") {
 						var literalPartIndex = Number(event.target.getAttribute("data-part-index"));
@@ -708,6 +711,7 @@
 					var choices = literalChoices(this._state);
 					var choiceIndex = Number(literalChoice.value);
 					if (choiceIndex >= 0 && choiceIndex < choices.length) this._binding.value = choices[choiceIndex];
+					if ((this._state.propertyDefinition || {}).freeText === true) this.render();
 					this.emit(); return;
 				}
 				var partValue = event.target && event.target.getAttribute && event.target.getAttribute("data-part-value");
@@ -846,7 +850,9 @@
 					var choices = literalChoices(this._state);
 					var hasChoices = choices.length > 0;
 					if (choiceSelect) choiceSelect.classList.toggle("hidden", !hasChoices || !!customEditor);
-					if (literal) literal.classList.toggle("hidden", hasChoices || !!customEditor);
+					// choices only proposed (freeText) leave the field to type another value
+					var typed = !hasChoices || (this._state.propertyDefinition || {}).freeText === true;
+					if (literal) literal.classList.toggle("hidden", !typed || !!customEditor);
 					if (customContainer) customContainer.classList.toggle("hidden", !customEditor);
 					if (customEditor && customEditor.setState) {
 						// a text as it is, any other value (the items of a list) as its JSON
@@ -859,12 +865,12 @@
 					if (hasChoices && choiceSelect) {
 						var current = JSON.stringify(this._binding.value);
 						var selectedIndex = choices.findIndex(function (choice) { return JSON.stringify(choice) === current; });
-						choiceSelect.innerHTML = (selectedIndex < 0
-							? '<option value="" selected disabled>Legacy value: ' + esc(String(self._binding.value)) + '</option>'
+						choiceSelect.innerHTML = (selectedIndex < 0 || typed
+							? '<option value=""' + (selectedIndex < 0 ? " selected" : "") + ' disabled>' + (typed ? 'Another value' : 'Legacy value: ' + esc(String(self._binding.value))) + '</option>'
 							: "") + choices.map(function (choice, index) {
 							return '<option value="' + index + '"' + (index === selectedIndex ? " selected" : "") + '>' + esc(String(choice)) + '</option>';
 						}).join("");
-						return;
+						if (!typed) return;
 					}
 					var literalValue = typeof this._binding.value === "string"
 						? this._binding.value

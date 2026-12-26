@@ -34,6 +34,22 @@ assert.deepEqual(pathButtons(), []);
 assert.equal(empty(), why, 'the list of paths says why it is empty and what to do');
 assert.equal(above(), '');
 
+// A list of values that are only proposed leaves the field to type another one, and follows what is typed there.
+editor.setState({ virtualPath: 'frontends.svelte.page.avatar', property: 'customSize', value: { mode: 'literal', value: '37px' },
+  propertyDefinition: { kind: 'binding', type: 'string', enum: ['2rem', '3rem'], freeText: true } });
+const proposed = editor.shadowRoot.querySelector('[data-literal-choice]'), typed = editor.shadowRoot.querySelector('[data-child="literal"]');
+assert.equal(proposed.classList.contains('hidden') || typed.classList.contains('hidden'), false, 'the list and the field are both there');
+assert.equal(proposed.selectedOptions[0].textContent, 'Another value');
+typed.dispatchEvent(new dom.window.CustomEvent('flow-value', { bubbles: true, composed: true, detail: { value: '3rem', textLiteral: true } }));
+assert.equal(proposed.selectedOptions[0].textContent, '3rem');
+proposed.value = '0';
+proposed.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+assert.equal(JSON.parse(JSON.stringify(editor._binding)).value, '2rem');
+editor.setState({ virtualPath: 'frontends.svelte.page.badge', property: 'tone', value: { mode: 'literal', value: 'old' },
+  propertyDefinition: { kind: 'binding', type: 'string', enum: ['info', 'danger'] } });
+assert.equal(typed.classList.contains('hidden'), true, 'a closed list takes no other value');
+assert.equal(proposed.selectedOptions[0].textContent, 'Legacy value: old');
+
 // The result of a Flow read from its code only: its paths are listed, under the sentence that says they are a reading
 // of the code and what gives the real ones. A human must not take "orders: integer" for the truth.
 const fromCode = 'The result of the Flow ListOrders is read from its code only: run it once in the Execution tab to get its real paths.';
