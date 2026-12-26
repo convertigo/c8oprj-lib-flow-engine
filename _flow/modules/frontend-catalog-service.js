@@ -521,14 +521,15 @@
 		}
 		var nameParts = frontendNameParts(id, componentName);
 		var label = raw.label || raw.name || componentName;
+		if (!insert.id) {
+			insert.id = insert.kind || nameParts.localName;
+		}
 		if (!insert.kind) {
-			insert.kind = nameParts.localName;
+			// as its tag is read again: entity.table is an EntityTable, not a table
+			insert.kind = raw.tag ? String(raw.tag).charAt(0).toLowerCase() + String(raw.tag).substring(1) : nameParts.localName;
 		}
 		if (!insert.tag) {
 			insert.tag = componentName;
-		}
-		if (!insert.id) {
-			insert.id = insert.kind;
 		}
 		var properties = raw.properties || raw.props || {};
 		var uiTraits = raw.traits && typeof raw.traits === "object" && Object.prototype.toString.call(raw.traits) !== "[object Array]"

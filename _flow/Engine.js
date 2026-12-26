@@ -3162,7 +3162,7 @@
 			var library = missing ? catalogLoaderService().missingLibraryOf(catalogLoaderEnv(), missing) : "";
 			if (library) {
 				error.message = "This project needs the library " + library + ", which holds the block " + missing + ".";
-				error.hint = "Add a Project reference to " + library + " to the project, then try again.";
+				error.hint = "Add a Project reference to " + library + ", save the project, then try again.";
 			}
 			throw error;
 		}

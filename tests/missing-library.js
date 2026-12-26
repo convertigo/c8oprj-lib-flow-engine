@@ -29,7 +29,7 @@ try {
 	project("Shop", ["lib_shop"]);
 	var refused = add("shop.list");
 	same([refused.ok, refused.error.message, refused.error.hint], [false, "This project needs the library lib_base, which holds the block base.read.",
-		"Add a Project reference to lib_base to the project, then try again."], "the refusal names the library to reference");
+		"Add a Project reference to lib_base, save the project, then try again."], "the refusal names the library to reference");
 	same(refused.error.details[0].code, "BLOCK_DEPENDENCY_MISSING", "with its details");
 	var lost = add("shop.lost");
 	same([lost.ok, /unavailable block nowhere\.read/.test(lost.error.message)], [false, true], "a block no library holds is told as before");
