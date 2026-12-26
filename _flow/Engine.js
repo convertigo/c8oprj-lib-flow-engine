@@ -3149,6 +3149,25 @@
 		);
 	}
 
+	// A step whose block needs a library the project does not reference is refused with the name of this library.
+	function withMissingLibrary(callback) {
+		try {
+			return callback();
+		} catch (error) {
+			var missing = (Array.isArray(error.details) ? error.details : [error]).map(function (detail) {
+				var match = /^(?:UNKNOWN_BLOCK|BLOCK_DEPENDENCY_MISSING)$/.test(String(detail && detail.code || ""))
+					&& /(?:Unknown Flow block:|unavailable block) ([\w.]*\w)/.exec(String(detail.message || ""));
+				return match ? match[1] : "";
+			}).filter(function (name) { return name !== ""; })[0];
+			var library = missing ? catalogLoaderService().missingLibraryOf(catalogLoaderEnv(), missing) : "";
+			if (library) {
+				error.message = "This project needs the library " + library + ", which holds the block " + missing + ".";
+				error.hint = "Add a Project reference to " + library + " to the project, then try again.";
+			}
+			throw error;
+		}
+	}
+
 	function projectBlockCodeFile(name) {
 		var dir = projectBlocksDir();
 		if (!dir) {
@@ -15199,7 +15218,7 @@
 
 		authoringMutate: function (requestJson) {
 			return projectCall("authoringMutate", requestJson, function (request) {
-				return authoringMutateRequest(request, loadBlocks());
+				return withMissingLibrary(function () { return authoringMutateRequest(request, loadBlocks()); });
 			});
 		},
 

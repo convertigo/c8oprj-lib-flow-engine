@@ -104,6 +104,24 @@
 		return roots;
 	}
 
+	// The library that holds a block and that a library of the project references, when the project itself does not:
+	// its references are not those of the project.
+	function missingLibraryOf(env, blockName) {
+		var blocks = env.sourcePaths.path("blocks");
+		var own = referencedProjectRoots(env, blocks);
+		var names = own.map(function (root) { return projectNameFromRoot(root, env); });
+		for (var i = 0; i < own.length; i++) {
+			var roots = referencedProjectRoots(env, blocks, own[i]);
+			for (var j = 0; j < roots.length; j++) {
+				var name = projectNameFromRoot(roots[j], env);
+				if (names.indexOf(name) < 0 && isFile(new env.File(referencedBlocksDir(roots[j], env), String(blockName).replace(/\./g, "/") + ".block.js"), env)) {
+					return name;
+				}
+			}
+		}
+		return "";
+	}
+
 	function referencedBlocksDir(root, env) {
 		return new env.File(root, env.sourcePaths.path("blocks"));
 	}
@@ -478,6 +496,7 @@
 		traitsCacheKey: traitsCacheKey,
 		blockIdFromDescriptorFile: blockIdFromDescriptorFile,
 		referencedProjectRoots: referencedProjectRoots,
+		missingLibraryOf: missingLibraryOf,
 		loadBlockDir: loadBlockDir,
 		reserveBlockDir: reserveBlockDir,
 		blocksCacheKey: blocksCacheKey,
