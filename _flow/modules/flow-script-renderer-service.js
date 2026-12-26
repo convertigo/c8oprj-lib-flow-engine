@@ -342,6 +342,7 @@
 				refusal.code = "FLOWSCRIPT_V3_RENDER_CHANGED_PROGRAM";
 				refusal.hint = "Edit the text of the Flow: the Code tab of the Studio, code-patch or code-set. Technical reason: " + v3.reason;
 				refusal.details = { reason: v3.reason };
+				if (v3.hint) refusal.details.hint = v3.hint;
 				throw refusal;
 			}
 			return v3.code;

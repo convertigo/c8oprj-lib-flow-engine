@@ -721,14 +721,15 @@
 		var expected = env.comparableDefinition(guardDefinition(definition)), attempts = 0;
 		function attempt(call) {
 			attempts++;
-			var rendered = render(blocks, name, definition, { call: call }, env), actual, reason = "";
+			var rendered = render(blocks, name, definition, { call: call }, env), actual, reason = "", hint = "";
 			try {
 				actual = env.comparableDefinition(guardDefinition(env.readV3Definition(blocks, name, rendered.code)));
 			} catch (error) {
 				reason = String(error && error.code || "READ_FAILED") + ": " + String(error && error.message || error);
+				hint = String(error && error.hint || "");
 			}
 			if (!reason && actual !== expected) reason = difference(expected, actual);
-			return { code: rendered.code, natural: rendered.natural, ok: !reason, reason: reason };
+			return { code: rendered.code, natural: rendered.natural, ok: !reason, reason: reason, hint: hint };
 		}
 		var first = attempt({});
 		if (first.ok) return { ok: true, code: first.code, natural: first.natural.length, called: [], attempts: attempts, naturalCode: first.code };
@@ -737,7 +738,7 @@
 		var none = Object.create(null);
 		all.forEach(function (key) { none[key] = true; });
 		var base = attempt(none);
-		if (!base.ok) return { ok: false, code: base.code, reason: base.reason, firstReason: first.reason, natural: 0, called: all, attempts: attempts, naturalCode: first.code };
+		if (!base.ok) return { ok: false, code: base.code, reason: base.reason, hint: base.hint, firstReason: first.reason, natural: 0, called: all, attempts: attempts, naturalCode: first.code };
 		var accepted = [], refused = [], queue = [all], best = base;
 		while (queue.length) {
 			var chunk = queue.shift(), trial = Object.create(null);

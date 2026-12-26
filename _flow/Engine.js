@@ -3168,6 +3168,56 @@
 		}
 	}
 
+	// What an expression typed in a field leaves open: a bracket, a quote, or "" when all is closed.
+	function openedInExpression(text) {
+		var open = [], closing = { "(": ")", "[": "]", "{": "}" }, quote = "";
+		for (var i = 0; i < text.length; i++) {
+			var c = text.charAt(i);
+			if (quote) {
+				if (c === "\\") i++;
+				else if (c === quote) quote = "";
+			} else if (c === '"' || c === "'" || c === "`") quote = c;
+			else if (closing[c]) open.push(closing[c]);
+			else if (c === open[open.length - 1]) open.pop();
+		}
+		return quote || open.pop() || "";
+	}
+
+	// A value refused in a property of a step is told about this value, as it was typed in its field: neither about the
+	// text of the Flow and its lines, which its author does not see there, nor when the fault is elsewhere in the Flow.
+	function withPropertyRefusal(request, callback) {
+		try {
+			return callback();
+		} catch (error) {
+			var mutation = request && request.mutation || {}, value = mutation.value, code = String(error.code || "");
+			var property = (/\.props\.([\w$]+)$/.exec(String(mutation.path || "")) || [])[1];
+			if (mutation.op !== "replace" || !property || typeof value !== "string" || !request.flowSource
+					|| !/^(?:FLOWSCRIPT_CANONICAL_INVALID|FLOWSCRIPT_V3_RENDER_CHANGED_PROGRAM|FLOWSCRIPT_UNBALANCED_SYNTAX)$/.test(code)) throw error;
+			try { sourceFromFlowScript(loadBlocks(), flowNameFor(request, {}) || "Flow", request.flowSource); } catch (_faultElsewhere) { throw error; }
+			var details = error.details || {}, refused = (Array.isArray(details) ? details : []).filter(function (detail) {
+				return detail && detail.severity === "error" && detail.property === property;
+			})[0];
+			var message = refused ? String(refused.message).replace(/^Invalid FlowScript expression for [\w.$]+: /, "") : "";
+			var embedded = value.lastIndexOf("${") > value.lastIndexOf("}"), opened = openedInExpression(value);
+			if (embedded) {
+				error.message = "This value opens ${ without closing it with }.";
+				error.hint = "Write ${input.name} to use a value in a text, or remove ${ to keep the text as it is.";
+			} else if (code === "FLOWSCRIPT_UNBALANCED_SYNTAX" || /JavaScript syntax error|FLOWSCRIPT_UNBALANCED_SYNTAX/.test(String(details.reason || ""))
+					|| /^Invalid expression near: *$/.test(message)) {
+				error.message = opened ? "This expression is not complete: " + opened + " is missing."
+					: "This expression is not complete, or an operator is missing between two of its parts.";
+				error.hint = "Check its brackets, its quotes and its operators. Example: input.status === \"OPEN\".";
+			} else if (refused) {
+				error.message = message;
+				error.hint = refused.hint || "Choose a value with the source picker of this property, or write an expression such as input.status === \"OPEN\".";
+			} else if (details.hint) {
+				error.message = "This expression cannot be written in a property of a step.";
+				error.hint = details.hint;
+			}
+			throw error;
+		}
+	}
+
 	function projectBlockCodeFile(name) {
 		var dir = projectBlocksDir();
 		if (!dir) {
@@ -15221,7 +15271,9 @@
 
 		authoringMutate: function (requestJson) {
 			return projectCall("authoringMutate", requestJson, function (request) {
-				return withMissingLibrary(function () { return authoringMutateRequest(request, loadBlocks()); });
+				return withPropertyRefusal(request, function () {
+					return withMissingLibrary(function () { return authoringMutateRequest(request, loadBlocks()); });
+				});
 			});
 		},
 
@@ -15233,7 +15285,7 @@
 
 		applyMutation: function (requestJson) {
 			return engineCall("applyMutation", requestJson, function (request) {
-				return applyMutationRequest(request, loadBlocks());
+				return withPropertyRefusal(request, function () { return applyMutationRequest(request, loadBlocks()); });
 			});
 		},
 
