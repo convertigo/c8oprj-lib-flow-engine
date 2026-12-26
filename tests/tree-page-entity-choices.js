@@ -60,6 +60,7 @@ write("_flow/frontbuilder/svelte/components/Pick.flow.svelte", [
 	'    "props": {"entity": {"type": "string", "choices": "entities", "default": "", "description": "Declared model entity name."},',
 	'      "columns": {"type": "array", "default": [], "items": {"type": "object", "properties": {"path": {"kind": "path", "current": "item", "sourceProperty": "entity"}, "sent": {"kind": "path", "current": "item", "sourceProperty": "entity", "computed": false}}}},',
 	'      "sort": {"type": "string", "default": "", "current": "item", "sourceProperty": "entity", "description": "Sort field."},',
+	'      "fixed": {"type": "object", "default": null, "current": "item", "sourceProperty": "entity", "description": "Fixed filter."},',
 	'      "searched": {"type": "array", "default": [], "items": {"type": "string", "current": "item", "sourceProperty": "entity"}, "description": "Fields searched."},',
 	'      "counts": {"type": "array", "default": [], "items": {"type": "object", "properties": {"entity": {"label": "Entity", "choices": "entities"}}}, "description": "Related counts."},',
 	'      "total": {"type": "string", "default": "", "current": "item", "sourceProperty": "entity", "fieldTypes": ["int64", "decimal"], "description": "Field to sum."},',
@@ -155,6 +156,9 @@ assertTrue(tint["enum"] === undefined, "a color keeps its own editor: " + JSON.s
 	var field = definitionOf(tree, "figures", expected[0]);
 	assertTrue(JSON.stringify(field["enum"]) === JSON.stringify(expected[1]) && field.freeText === true, "the fields of the entity which fit " + expected[0] + ": " + JSON.stringify(field));
 });
+var fixed = definitionOf(tree, "figures", "fixed");
+assertTrue(fixed.editorClass === "flow-fields-editor" && Object.keys(fixed.properties).join() === "name,area,owner,open",
+	"an object of a component is edited field by field, with the fields of the entity: " + JSON.stringify(fixed));
 var searched = definitionOf(tree, "figures", "searched").items, counted = definitionOf(tree, "figures", "counts").items.properties.entity;
 assertTrue(JSON.stringify(searched["enum"]) === '["id","name","area","owner","open"]', "a list of names proposes the fields of the entity: " + JSON.stringify(searched));
 assertTrue((counted["enum"] || []).indexOf("Site") >= 0, "an item names one of the entities: " + JSON.stringify(counted));
