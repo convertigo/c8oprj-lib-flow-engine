@@ -438,7 +438,7 @@ public final class FlowScriptV3Reader {
 					continue;
 				}
 				if (!(init instanceof FunctionCall call) || !compact(raw(call.getTarget())).equals("flow.import"))
-					reject("FLOWSCRIPT_V3_IMPORT_SYNTAX", statement, "Use const { name } = flow.import(\"module\").");
+					reject("FLOWSCRIPT_V3_UNSUPPORTED", statement, "Move this constant into the function: outside it stand only _flow, const { name } = flow.import(\"module\") and other functions.");
 				var call = (FunctionCall) init;
 				if (call.getArguments().size() != 1 || !(call.getArguments().get(0) instanceof StringLiteral)) reject("FLOWSCRIPT_V3_IMPORT_SYNTAX", statement, "Use a literal module name.");
 				var module = (StringLiteral) call.getArguments().get(0);
