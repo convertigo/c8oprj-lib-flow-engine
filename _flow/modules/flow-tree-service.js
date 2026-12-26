@@ -10740,6 +10740,7 @@
 			authoringProposedSubtreeFromTreeRequest: authoringProposedSubtreeFromTreeRequest,
 			authoringMutateRequest: authoringMutateRequest,
 			searchFlowRequest: searchFlowRequest,
+			stepText: searchNodeSummary,
 			applyMutationRequest: applyMutationRequest,
 			outputSchemaRequest: outputSchemaRequest,
 			nodeOutputSchemaRequest: nodeOutputSchemaRequest,
@@ -10827,6 +10828,10 @@
 		},
 		authoringProposedSubtreeFromTreeRequest: function (request, tree, env) {
 			return create(env).authoringProposedSubtreeFromTreeRequest(request, tree);
+		},
+		// the text of a step, as the tree shows it
+		stepText: function (node, blocks, env) {
+			return create(env).stepText(node, blocks);
 		},
 		searchFlowRequest: function (request, blocks, env) {
 			return create(env).searchFlowRequest(request, blocks);

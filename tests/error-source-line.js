@@ -40,7 +40,8 @@ assert(inStudio.error.message === "broken here", "the message of a throw is unch
 // An error of the runtime itself (a property of undefined) names the line of its statement too
 var broken = run(studio, "Broken", v3("Broken", "  let n = 1\n  result.x = n.toFixed(200)\n  return result"));
 assert(broken.ok === false && broken.error.sourceLine === 4, "a runtime error names its line: " + JSON.stringify(broken).substring(0, 600));
-assert(/\(line 4\)$/.test(broken.error.message), "the message of a runtime error says the line: " + broken.error.message);
+assert(/ \(step "result\.x = local\.n\.toFixed\(200\)", line 4\)$/.test(broken.error.message),
+	"the message of a runtime error says the step, as the tree shows it, and the line: " + broken.error.message);
 
 // A nested node gives its own line, not the one of its loop
 var nested = run(studio, "Nested", v3("Nested", "  for (const item of [1, 2]) {\n    if (item > 1) {\n      throw { code: \"TOO_BIG\", message: \"too big\" }\n    }\n  }"));

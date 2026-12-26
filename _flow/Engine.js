@@ -1008,9 +1008,11 @@
 			if (line > 0) {
 				error.sourceLine = line;
 				error.path = nodePath(node);
-				// The message of an error of the runtime itself says it too; the message of a throw of the Flow is its own
+				// The message of an error of the runtime itself says it too, with the step as the tree shows it; the message of a
+				// throw of the Flow is its own
 				if (error.code === "FLOW_ENGINE_ERROR" && !/\bline \d+\b/.test(String(error.message || ""))) {
-					error.message = String(error.message || "") + " (line " + line + ")";
+					error.message = String(error.message || "") + " (step \"" +
+						flowTreeService().stepText(node, loadBlocks(), flowTreeServiceEnv()) + "\", line " + line + ")";
 				}
 			}
 		} catch (unreadable) {}
