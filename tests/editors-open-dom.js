@@ -27,7 +27,7 @@ const dom = new JSDOM('<div id="app"></div><script>'
       receive(message) { messages.push(JSON.parse(message)); },
       request(message) {
         const name = JSON.parse(message).name;
-        return JSON.stringify({ ok: true, context: { scopes: { local: { paths: [{ path: 'local.item', type: 'object' }] } } },
+        return JSON.stringify({ ok: true, context: { scopes: { config: { paths: [{ path: 'config.mail', type: 'object' }] }, local: { paths: [{ path: 'local.item', type: 'object' }] } } },
           requestables: { projects: [] }, icons: [], bindingSources: [], name });
       }
     };
@@ -75,5 +75,8 @@ type(shown);
 assert.equal(messages.at(-1).value, object, 'the same object written on other lines is no change');
 type(shown.replace('PENDING', 'DONE').replace(/\n/g, ''));
 assert.match(messages.at(-1).value, /DONE/);
+// what a step reads most comes first, whatever the order of the host
+const picker = open('expression', 'unknown', 'local.item').shadowRoot.textContent;
+assert.ok(picker.indexOf('local.item') < picker.lastIndexOf('config.mail'), 'the variables are before the configuration');
 dom.window.close();
 console.log('editors open DOM: opening or refreshing an editor sends nothing, an equal value is no change');

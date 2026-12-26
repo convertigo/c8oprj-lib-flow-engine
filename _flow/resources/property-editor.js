@@ -464,9 +464,21 @@
         next.context = response.context;
       }
     }
-    next.context = itemCurrentContext(next.context, next);
+    next.context = readFirst(itemCurrentContext(next.context, next));
     if (next.propertyDefinition) next.fieldsOf = wholeEditorTag(currentPropertyKind(), next.propertyDefinition);
     return next;
+  }
+  // What a step reads most comes first: the item of a loop, the variables, the inputs. A host does not keep the order.
+  function readFirst(context) {
+    if (!context || !context.scopes) return context;
+    var first = ["current", "local", "input"].filter(function (scope) {
+      return context.scopes[scope];
+    });
+    var scopes = {};
+    first.concat(keys(context.scopes)).forEach(function (scope) {
+      scopes[scope] = context.scopes[scope];
+    });
+    return Object.assign({}, context, { scopes: scopes });
   }
   function contextScopePaths(context, scope) {
     var bucket = context && context.scopes && context.scopes[scope];

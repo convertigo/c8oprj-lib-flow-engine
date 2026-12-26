@@ -1854,7 +1854,7 @@
 					(nearest ? ". Did you mean local." + nearest + "?" : "."),
 				next: nearest
 					? "Read local." + nearest + " instead, or assign local." + entry.name + " before reading it."
-					: "Assign local." + entry.name + " before reading it (local." + entry.name + " = ..., or $$out of a block), or read the path that holds the value. A helper function or a project block keeps its own local: return the value from it."
+					: "Assign local." + entry.name + " before reading it (local." + entry.name + " = ..., or the Output, $$out, of a step), or read the path that holds the value. A helper function or a project block keeps its own local: return the value from it."
 			};
 			if (nearest) {
 				diagnostic.candidates = ["local." + nearest];

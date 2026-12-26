@@ -92,6 +92,4 @@ var unread = api("describeTree", { target: "flow", flowSource: "const _flow = { 
 var told = [];
 (function walk(nodes) { (nodes || []).forEach(function (node) { (node.diagnostics || []).forEach(function (entry) { told.push([node.path, entry.code, /Did you mean local\.orders\?/.test(entry.message), entry.severity]); }); walk(node.children); }); })(unread.children);
 same(told, [["nodes[1].then[0]", "FLOWSCRIPT_LOCAL_NOT_ASSIGNED", true, "warning"]], "a variable nobody assigns is told on its reader");
-var picked = api("context", { flowSource: "const _flow = { sourceVersion: 3, inputs: { all: { type: \"boolean\" } } }\n\nfunction Reads({ input, config, result }) {\n  local.orders = [1]\n  return { orders: local.orders }\n}\n" });
-same(Object.keys(picked.scopes).slice(0, 3), ["current", "local", "input"], "a picker begins with what a step reads most");
 print("palette-step-to-fill OK (" + checks + " checks)");
