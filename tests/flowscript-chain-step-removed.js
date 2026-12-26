@@ -41,6 +41,19 @@ removed("the list of a loop", "  for (const row of input.items.filter(row => row
 	"  for (const row of input.items) {\n    result.a = row.id\n  }\n  return result", { a: 8 });
 // a list with an operator keeps its brackets
 removed("a list that is an expression", "  const n = (input.items || []).filter(row => row.open).length\n  return { n }", 0, "  const n = (input.items || []).length\n  return { n }", { n: 2 });
+// in a condition, either step
+var asked = "  if (input.items.filter(row => row.open).map(row => row.id).length > 1) {\n    // why\n    result.many = true\n  }\n  return result";
+removed("the first, in a condition", asked, 0, asked.replace(".filter(row => row.open)", ""), { many: true });
+removed("the last, in a condition", asked, 1, asked.replace(".map(row => row.id)", ""), {});
+var single = "  if (input.items.filter(row => row.open).length > 1) {\n    result.many = true\n  }\n  return result";
+removed("the only one, in a condition", single, 0, single.replace(".filter(row => row.open)", ""), { many: true });
+// on several lines, a comment goes with the step it is beside
+var laid = "  const n = input.items\n    .filter(row => row.open) // open ones\n    /* keep map */ .map(row => row.id)\n    // two at most\n    .slice(0, 2)\n  return { n }";
+removed("the first, on its line", laid, 0, laid.replace("\n    .filter(row => row.open) // open ones", ""), { n: [7, 8] });
+removed("the second, on its line", laid, 1, laid.replace("\n    /* keep map */ .map(row => row.id)", ""), { n: [{ id: 7, open: true }] });
+removed("the last, on its line", laid, 2, laid.replace("\n    // two at most\n    .slice(0, 2)", ""), { n: [7] });
+removed("text that looks like a step", "  const n = input.items.filter(row => row.id !== \").map(\").map(row => row.id)\n  return { n }", 0,
+	"  const n = input.items.map(row => row.id)\n  return { n }", { n: [7, 8] });
 // a step that makes the value the next one reads, a call for instance, is not left out alone
 var called = "  const n = date.today({}).slice(0, 1)\n  return { n }", alone = without(called, 0);
 same([alone.ok, (alone.error || {}).code], [false, "FLOW_STEP_READ"], "a call the next step reads");

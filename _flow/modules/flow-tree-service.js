@@ -9182,11 +9182,14 @@
 			: blockName(node) === "set" ? (/^(?:\$\{)?(local\.__chain\d+)\b/.exec(String(props.value)) || [])[1] : undefined;
 		if (!source) return;
 		if (isChained(out)) {
-			var key = next && blockName(next) === "set" ? "value" : "items", read = next && next.props && next.props[key];
+			var key = Object.keys(next && next.props || {}).filter(function (name) { return chainedReads(next.props[name], out).length; })[0], read = key && next.props[key];
 			if (typeof read !== "string" || chainedReads(read, out).length !== 1 || chainedReads(root, out).length !== 2) return;
 			// the comment above the statement is the one of its first step
 			["comment", "__flowBlankBefore"].forEach(function (name) { if (node[name] !== undefined && next[name] === undefined) next[name] = node[name]; });
-			next.props[key] = read.replace(out, function () { return /^[\w$.]+$/.test(source) || bracketed(source) ? source : "(" + source + ")"; });
+			// (local.__chain1).length > 1, as a condition reads it: the brackets are those of a value of a chain
+			var alone = /^[\w$.]+$/.test(source) || bracketed(source), at = read.indexOf("(" + out + ")");
+			if (alone && !isChained(source) && at >= 0 && !/[\w$\])]\s*$/.test(read.substring(0, at))) next.props[key] = read.replace("(" + out + ")", function () { return source; });
+			else next.props[key] = read.replace(out, function () { return alone ? source : "(" + source + ")"; });
 		} else if (out && before && isChained(source) && outputOf(before) === source && chainedReads(root, source).length === 2) {
 			if (before.out === undefined) before.props.path = out;
 			else before.out = out;

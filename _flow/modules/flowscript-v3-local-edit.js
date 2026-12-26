@@ -196,6 +196,66 @@
 		return env.reads(text, definition) ? { code: text, kind: "local", definition: definition } : null;
 	}
 
+	// The calls .name(…) a statement holds, up to the body of an if or a loop, each with its comments: those before it, but
+	// not the one that ends the line above, and the one that ends its own line.
+	function callsOf(code, from, to) {
+		var found = [], open = [], dot = null, last = from - 1;
+		for (var i = from; i < to; i++) {
+			var c = code.charAt(i), two = code.substring(i, i + 2), prior = last < from ? "" : code.charAt(last);
+			if (/\s/.test(c)) continue;
+			if (two === "//" || two === "/*") {
+				i = two === "//" ? code.indexOf("\n", i) : code.indexOf("*/", i + 2) + 1;
+				if (i < 1) return found;
+				continue;
+			}
+			if (c === "\"" || c === "'" || c === "`" || c === "/" && (!prior || /[(,=:[!&|?{};>]/.test(prior))) {
+				for (i++; i < to && code.charAt(i) !== c; i++) if (code.charAt(i) === "\\") i++;
+			} else if (c === ".") dot = { at: i, after: last + 1 };
+			else if (/[([{]/.test(c)) {
+				if (c === "{" && !open.length && prior === ")") return found;
+				open.push(c === "(" && dot && IDENTIFIER.test(code.substring(dot.at + 1, last + 1)) ? dot : null);
+			} else if (/[)\]}]/.test(c)) {
+				var call = open.pop();
+				if (call) {
+					var above = /^[ \t]*(?:\/\/[^\r\n]*|\/\*[^\n]*?\*\/[ \t]*(?=\r?\n))/.exec(code.substring(call.after, call.at));
+					var beside = /^[ \t]*(?:\/\/[^\r\n]*|\/\*[^\n]*?\*\/[ \t]*(?=\r?\n))/.exec(code.substring(i + 1, to));
+					found.push({ start: call.after + (above ? above[0].length : 0), end: i + 1 + (beside ? beside[0].length : 0) });
+				}
+			}
+			last = i;
+		}
+		return found;
+	}
+
+	// Steps removed from a chain leave the text of the others, with the comments between them: the calls are cut out of the
+	// statement. Null when no cut gives the definition back.
+	function cutCalls(code, positioned, before, after, env) {
+		var cut = null;
+		function visit(P, B, A) {
+			if (cut || !Array.isArray(P) || !Array.isArray(B) || !Array.isArray(A) || P.length !== B.length) return;
+			var gone = B.length - A.length;
+			if (gone > 0 && gone < 4) {
+				for (var at = 0; at < A.length && blockOf(B[at]) === blockOf(A[at]) && env.comparable(B[at]) === env.comparable(A[at]); at++);
+				var span = P[at] && (P[at].__flowScriptAt || {}).span, calls = span ? callsOf(code, span[0], span[1]) : [];
+				if (calls.length <= 12) (function choose(from, chosen) {
+					if (chosen.length === gone) {
+						var text = code;
+						if (chosen.some(function (call, i) { return i && call.start < chosen[i - 1].end; })) return;
+						chosen.slice().reverse().forEach(function (call) { text = text.substring(0, call.start) + text.substring(call.end); });
+						if (env.reads(text)) cut = text;
+						return;
+					}
+					for (var i = from; i < calls.length && !cut; i++) choose(i + 1, chosen.concat(calls[i]));
+				})(0, []);
+			} else if (!gone) B.forEach(function (node, i) {
+				slots(node).forEach(function (slot) { visit(P[i][slot], node[slot], A[i][slot]); });
+			});
+		}
+		visit(positioned.nodes, before.nodes || [], after.nodes || []);
+		(before.helpers || []).forEach(function (helper, h) { visit(((positioned.helpers || [])[h] || {}).nodes, helper.nodes || [], ((after.helpers || [])[h] || {}).nodes); });
+		return cut;
+	}
+
 	function edit(code, positioned, before, after, env) {
 		if (positioned.__flowScriptLabelledDeclaration) return null;
 		var eol = code.indexOf("\r\n") >= 0 ? "\r\n" : "\n";
@@ -469,6 +529,8 @@
 		var named = renameDeclared(code, positioned, before, after, env);
 		if (named === false) return null;
 		if (named) return named;
+		var shorter = cutCalls(code, positioned, before, after, env);
+		if (shorter) return { code: shorter, kind: "local" };
 		var first = attempt("local");
 		if (first && env.reads(first.code)) return first;
 		var second = first && first.kind === "statement" ? null : attempt("statement");
