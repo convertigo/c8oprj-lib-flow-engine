@@ -9158,14 +9158,11 @@
 		return String(node && (node.out !== undefined ? node.out : blockName(node) === "set" && node.props && node.props.path) || "");
 	}
 
-	// (a || b), and not (a) || (b)
-	function bracketed(text) {
-		if (!/^\([^"'`]*\)$/.test(text)) return false;
-		for (var i = 0, depth = 0; i < text.length - 1; i++) {
-			depth += text.charAt(i) === "(" ? 1 : text.charAt(i) === ")" ? -1 : 0;
-			if (!depth) return false;
-		}
-		return true;
+	// a.b(c)[0] or (a || b), which another call follows as it is; not a || b
+	function followed(text) {
+		var left = text.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, "s"), before;
+		do { before = left; left = left.replace(/\([^()[\]{}]*\)|\[[^()[\]{}]*\]|\{[^()[\]{}]*\}/g, ""); } while (left !== before);
+		return /^[\w$.]*$/.test(left);
 	}
 
 	function isChained(path) { return path.replace(CHAINED, "") === "" && path !== ""; }
@@ -9175,26 +9172,34 @@
 	}
 
 	// A step removed from a chain leaves the others joined: the next one reads what it read, and when it was the last one,
-	// the one before gives its value under its name.
+	// the one before gives its value under its name. True when what it worked on took its place, input.items.filter(…).slice(0, 1).
 	function leaveChain(root, list, index) {
 		var node = list[index], props = node && node.props || {}, out = outputOf(node), next = list[index + 1], before = list[index - 1];
 		var source = /^list\./.test(blockName(node)) && typeof props.items === "string" ? props.items.replace(/^\$\{([\s\S]*)\}$/, "$1")
 			: blockName(node) === "set" ? (/^(?:\$\{)?(local\.__chain\d+)\b/.exec(String(props.value)) || [])[1] : undefined;
-		if (!source) return;
+		var written = !source && /^list\./.test(blockName(node)) && Array.isArray(props.items) ? props.items : null;
+		if (!source && !written) return false;
 		if (isChained(out)) {
 			var key = Object.keys(next && next.props || {}).filter(function (name) { return chainedReads(next.props[name], out).length; })[0], read = key && next.props[key];
-			if (typeof read !== "string" || chainedReads(read, out).length !== 1 || chainedReads(root, out).length !== 2) return;
+			if (typeof read !== "string" || chainedReads(read, out).length !== 1 || chainedReads(root, out).length !== 2) return false;
+			if (written && read !== out && read !== "${" + out + "}") return false;
 			// the comment above the statement is the one of its first step
 			["comment", "__flowBlankBefore"].forEach(function (name) { if (node[name] !== undefined && next[name] === undefined) next[name] = node[name]; });
+			if (written) { next.props[key] = written; return false; }
 			// (local.__chain1).length > 1, as a condition reads it: the brackets are those of a value of a chain
-			var alone = /^[\w$.]+$/.test(source) || bracketed(source), at = read.indexOf("(" + out + ")");
+			var alone = followed(source), at = read.indexOf("(" + out + ")");
 			if (alone && !isChained(source) && at >= 0 && !/[\w$\])]\s*$/.test(read.substring(0, at))) next.props[key] = read.replace("(" + out + ")", function () { return source; });
 			else next.props[key] = read.replace(out, function () { return alone ? source : "(" + source + ")"; });
-		} else if (out && before && isChained(source) && outputOf(before) === source && chainedReads(root, source).length === 2) {
+		} else if (out && source && before && isChained(source) && outputOf(before) === source && chainedReads(root, source).length === 2) {
 			if (before.out === undefined) before.props.path = out;
 			else before.out = out;
 			if (before.id === before.__flowImplicitId) { before.id = node.id; before.__flowImplicitId = node.__flowImplicitId; }
+		} else if (out && source && chainedReads(source).length) {
+			node = list[index] = Object.assign({}, node, { block: "set", props: { path: out, value: "${" + source + "}" } });
+			delete node.out;
+			return true;
 		}
+		return false;
 	}
 
 	// The names handed over in a chain that a step reads while no step gives them
@@ -9361,8 +9366,7 @@
 		if (Object.prototype.toString.call(parent) === "[object Array]") {
 			var arrayIndex = asArrayIndex(parent, key, false);
 			if (op === "delete") {
-				if (!mutation.moved) leaveChain(root, parent, arrayIndex);
-				parent.splice(arrayIndex, 1);
+				if (mutation.moved || !leaveChain(root, parent, arrayIndex)) parent.splice(arrayIndex, 1);
 			} else if (op === "merge") {
 				parent[arrayIndex] = mergeObjects(parent[arrayIndex], mutation.value);
 			} else if (op === "replace") {

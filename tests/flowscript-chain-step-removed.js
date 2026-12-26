@@ -54,6 +54,27 @@ removed("the second, on its line", laid, 1, laid.replace("\n    /* keep map */ .
 removed("the last, on its line", laid, 2, laid.replace("\n    // two at most\n    .slice(0, 2)", ""), { n: [7] });
 removed("text that looks like a step", "  const n = input.items.filter(row => row.id !== \").map(\").map(row => row.id)\n  return { n }", 0,
 	"  const n = input.items.map(row => row.id)\n  return { n }", { n: [7, 8] });
+// the last one, over more than the step before: what it worked on takes its place
+var sliced = "  const n = input.items.filter(row => row.open).slice(0, 1).map(row => row.id)\n  return { n, size: n.length }";
+removed("the last, after a slice", sliced, 1, sliced.replace(".map(row => row.id)", ""), { n: [{ id: 7, open: true }], size: 1 });
+var joined = "  const n = input.items.filter(row => row.open).concat([]).map(row => row.id)\n  result.ids = n\n  return result";
+removed("the last, after a concat", joined, 1, joined.replace(".map(row => row.id)", ""), { ids: [{ id: 7, open: true }] });
+var parts = "  const n = \"a-b\".split(\"-\").filter(part => part).map(part => part + 1)\n  return { n }";
+removed("the first, over a split", parts, 0, parts.replace(".filter(part => part)", ""), { n: ["a1", "b1"] });
+var split = "  const day = date.today({}).split(\"-\").map(part => part)\n  return { size: day.length }";
+removed("the only one, over a call", split, 1, split.replace(".map(part => part)", ""), { size: 3 });
+var written = "  const n = [1, 2, 3].filter(n => n > 1).map(n => n + 4)\n  return { n }";
+removed("the first, over a written list", written, 0, written.replace(".filter(n => n > 1)", ""), { n: [5, 6, 7] });
+var maps = "  const n = input.items.map(row => row.id).map(id => id + 2)\n  return { n }";
+removed("the last of two alike", maps, 1, maps.replace(".map(id => id + 2)", ""), { n: [7, 8] });
+// the item of a loop, which only the step removed read
+var looped = "  // each\n  for (const item of input.items) {\n    const n = input.items.filter(row => row.id === item.id).map(row => row.id)\n    result.n = n\n  }\n  return result";
+var inside = without(looped, 0).ok && api("applyMutation", { target: "flow", name: "Example", flowSource: program(looped), mutation: { op: "delete", path: "nodes[0].nodes[1]" } });
+same([inside.source, result(inside.source)], [program(looped.replace(".filter(row => row.id === item.id)", "")), { n: [7, 8] }], "the step that read the item of a loop");
+["some(row => row.id > 0)", "find(row => row.id > 0)"].forEach(function (call) {
+	var asked = without("  // kept\n  const n = input.items.filter(row => row.open)." + call + "\n  return { n }", 1);
+	same([asked.sourceEdit, asked.source.indexOf("// kept") > 0 && asked.source.indexOf("// module note") === 0], ["statement", true], call);
+});
 // a step that makes the value the next one reads, a call for instance, is not left out alone
 var called = "  const n = date.today({}).slice(0, 1)\n  return { n }", alone = without(called, 0);
 same([alone.ok, (alone.error || {}).code], [false, "FLOW_STEP_READ"], "a call the next step reads");

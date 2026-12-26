@@ -227,22 +227,38 @@
 		return found;
 	}
 
+	// A loop keeps its item in a local for the steps that read it inside a list, input.items.filter(row => row.id === item.id):
+	// the definition without those no step reads any more, null when there is none.
+	function withoutUnreadItems(definition) {
+		var copy = JSON.parse(JSON.stringify(definition)), text = JSON.stringify(definition), found = false;
+		(function visit(nodes) {
+			(nodes || []).forEach(function (node) {
+				var first = blockOf(node) === "forEach" && (node.nodes || [])[0], path = first && blockOf(first) === "set" && first.props.value === "${current}" ? String(first.props.path) : "";
+				if (/^local\.[\w$]+$/.test(path) && text.split(new RegExp(path.replace(/[.$]/g, "\\$&") + "(?![\\w$])")).length === 2) { node.nodes.shift(); found = true; }
+				slots(node).forEach(function (slot) { visit(node[slot]); });
+			});
+		})(copy.nodes);
+		return found ? copy : null;
+	}
+
 	// Steps removed from a chain leave the text of the others, with the comments between them: the calls are cut out of the
 	// statement. Null when no cut gives the definition back.
 	function cutCalls(code, positioned, before, after, env) {
-		var cut = null;
+		var cut = null, lighter;
 		function visit(P, B, A) {
 			if (cut || !Array.isArray(P) || !Array.isArray(B) || !Array.isArray(A) || P.length !== B.length) return;
-			var gone = B.length - A.length;
-			if (gone > 0 && gone < 4) {
-				for (var at = 0; at < A.length && blockOf(B[at]) === blockOf(A[at]) && env.comparable(B[at]) === env.comparable(A[at]); at++);
+			var gone = B.length - A.length, at = 0;
+			while (at < A.length && at < B.length && env.comparable(B[at]) === env.comparable(A[at])) at++;
+			// (what a step worked on may have taken its place)
+			if (gone > 0 && gone < 4 || !gone && at < A.length && /^list\./.test(blockOf(B[at])) && blockOf(A[at]) === "set") {
 				var span = P[at] && (P[at].__flowScriptAt || {}).span, calls = span ? callsOf(code, span[0], span[1]) : [];
 				if (calls.length <= 12) (function choose(from, chosen) {
-					if (chosen.length === gone) {
+					if (chosen.length === (gone || 1)) {
 						var text = code;
 						if (chosen.some(function (call, i) { return i && call.start < chosen[i - 1].end; })) return;
 						chosen.slice().reverse().forEach(function (call) { text = text.substring(0, call.start) + text.substring(call.end); });
-						if (env.reads(text)) cut = text;
+						if (env.reads(text)) cut = { code: text, kind: "local" };
+						else if ((lighter = lighter === undefined ? withoutUnreadItems(after) : lighter) && env.reads(text, lighter)) cut = { code: text, kind: "local", definition: lighter };
 						return;
 					}
 					for (var i = from; i < calls.length && !cut; i++) choose(i + 1, chosen.concat(calls[i]));
@@ -530,7 +546,7 @@
 		if (named === false) return null;
 		if (named) return named;
 		var shorter = cutCalls(code, positioned, before, after, env);
-		if (shorter) return { code: shorter, kind: "local" };
+		if (shorter) return shorter;
 		var first = attempt("local");
 		if (first && env.reads(first.code)) return first;
 		var second = first && first.kind === "statement" ? null : attempt("statement");
