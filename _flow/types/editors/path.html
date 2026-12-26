@@ -238,7 +238,8 @@
 				// named by what its paths start with: a page keeps its variables under several roots
 				var roots = rows.map(function (row) { return objectPathParts(row.fullPath)[0]; });
 				var sameRoot = roots.every(function (root) { return root === roots[0]; });
-				html += "<div class=\"group\">" + esc(sameRoot ? roots[0] : group.scope) + "</div>";
+				// the paths inside one value need no title, which reads as a path to choose
+				if (!(state && state.insideValue)) html += "<div class=\"group\">" + esc(sameRoot ? roots[0] : group.scope) + "</div>";
 				rows.forEach(function (row) {
 					var isSelected = dotPath(row.value) === selected;
 					html += "<button class=\"" + (isSelected ? "selected" : "") + "\" data-path=\"" + esc(row.value) + "\">" + esc(row.value)
@@ -331,7 +332,7 @@
 				if (!this.shadowRoot) return;
 				this.shadowRoot.querySelector(".validation").textContent = this.validationError;
 				this.shadowRoot.querySelector("input").setAttribute("aria-invalid", String(!this.valid));
-				this.shadowRoot.querySelector(".hint").textContent = isDestination(this._state)
+				this.shadowRoot.querySelector(".hint").textContent = this._state.insideValue ? "" : isDestination(this._state)
 					? "Choose or name a destination under " + ((this._state.context && this._state.context.destinationPolicy || window.FlowDestinationContract && window.FlowDestinationContract.policy() || {}).roots || []).join(" or ")
 						+ ". Use collection blocks to add items or map entries."
 					: "Pick a known scope path or type a source path.";
@@ -350,7 +351,7 @@
 				this.renderValidation();
 				var policy = this._state.context && this._state.context.destinationPolicy
 					|| window.FlowDestinationContract && window.FlowDestinationContract.policy() || {};
-				if (input) input.placeholder = (isDestination(this._state) && (policy.roots || [])[0] || "local") + ".name";
+				if (input) input.placeholder = this._state.insideValue ? "The whole value" : (isDestination(this._state) && (policy.roots || [])[0] || "local") + ".name";
 				var picker = this.shadowRoot.querySelector(".picker");
 				if (picker) {
 					picker.innerHTML = renderPicker(this._state, this.value);

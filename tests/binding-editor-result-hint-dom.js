@@ -48,6 +48,12 @@ assert.ok(pathEditor().querySelector('[data-paths-hint]').compareDocumentPositio
 assert.equal(empty(), '');
 assert.match(hint(), /Choose a property from this source/);
 
+// A single property was listed under a title of the same name: a click on the title chose nothing. The field left empty
+// keeps the whole value, and says it.
+assert.equal(pathEditor().querySelector('.group'), null, 'the properties of a value have no title');
+assert.equal(pathEditor().querySelector('input').placeholder, 'The whole value');
+assert.equal(pathEditor().querySelector('.hint:not([data-paths-hint])').textContent, '', 'one sentence helps, under the list');
+
 // Once the Flow ran, the engine lists the paths and gives no hint: the usual sentence is back.
 editor.setState({ virtualPath: 'frontends.svelte.page.table2', property: 'source',
   value: { mode: 'source', source: replySource, path: [] },
