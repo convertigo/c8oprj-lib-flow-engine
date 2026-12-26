@@ -8,21 +8,21 @@ const _meta = {
     "content": {
       "kind": "value",
       "type": "string",
-      "label": "UTF-8 text content to attach, including a CSV BOM when required",
+      "label": "Content",
       "default": "",
       "description": "UTF-8 text content to attach, including a CSV BOM when required."
     },
     "filename": {
       "kind": "value",
       "type": "string",
-      "label": "Suggested attachment filename; controls and path separators are replaced",
+      "label": "File name",
       "default": "download.txt",
       "description": "Suggested attachment filename; controls and path separators are replaced."
     },
     "mimeType": {
       "kind": "value",
       "type": "string",
-      "label": "Content-Type; CR/LF is refused",
+      "label": "MIME type",
       "default": "text/plain;charset=utf-8",
       "description": "Content-Type; CR/LF is refused.",
       "suggestions": ["text/plain;charset=utf-8", "text/csv;charset=utf-8", "application/json", "text/html;charset=utf-8", "application/xml", "text/markdown;charset=utf-8"]
@@ -30,7 +30,7 @@ const _meta = {
     "maxBytes": {
       "kind": "value",
       "type": "integer",
-      "label": "Maximum UTF-8 bytes, 1 to 104857600",
+      "label": "Maximum size (bytes)",
       "default": 10485760,
       "description": "Maximum UTF-8 bytes, 1 to 104857600."
     },

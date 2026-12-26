@@ -15,8 +15,7 @@ const _meta = {
     "url": {
       "kind": "value",
       "type": "string",
-      "required": true,
-      "label": "HTTP(S) URL, absolute or relative to the page",
+      "label": "URL",
       "default": "",
       "description": "HTTP(S) URL, absolute or relative to the page. Fetched with same-origin credentials.",
     },
@@ -30,7 +29,7 @@ const _meta = {
     "mimeType": {
       "kind": "value",
       "type": "string",
-      "label": "MIME type of the downloaded content",
+      "label": "MIME type",
       "default": "text/plain;charset=utf-8",
       "description": "MIME type of the downloaded content.",
       "suggestions": ["text/plain;charset=utf-8", "text/csv;charset=utf-8", "application/json", "text/html;charset=utf-8", "application/xml", "text/markdown;charset=utf-8"],
@@ -38,7 +37,7 @@ const _meta = {
     "maxBytes": {
       "kind": "value",
       "type": "integer",
-      "label": "Maximum downloaded bytes, 1 to 104857600",
+      "label": "Maximum size (bytes)",
       "default": 10485760,
       "description": "Maximum downloaded bytes, 1 to 104857600. Exceeding it cancels the fetch.",
     },

@@ -43,6 +43,7 @@ test('visible properties have a label and a useful description', () => {
         formulas.test(description) && 'empty formula',
         description.includes('|') && '"|" cuts the description',
         (!property.label || property.label === name) && 'label is the key',
+        String(property.label).length > 28 && 'the label is a sentence: it belongs to the description',
       ].filter(Boolean);
       if (found.length) problems.push(`${path.relative(root, file)} ${name}: ${found.join(', ')}`);
     }
