@@ -1390,7 +1390,7 @@
 		// A step that is not active does not run; in a chain, its list goes through, as if the step was absent.
 		function passOver(ctx, node) {
 			var passed = env.passedOver ? env.passedOver(node) : null;
-			if (passed) ctx.write(passed.props.path, ctx.expr(passed.props.value.slice(2, -1)));
+			if (passed) ctx.write(passed.props.path, ctx.expr(blockName(node) === "set" ? passed.props.value.slice(2, -1) : ctx.props(node).items));
 			return undefined;
 		}
 

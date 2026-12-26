@@ -45,6 +45,9 @@ skipped("in a condition", "  if (input.items.filter(row => row.open).map(row => 
 skipped("the list of a loop", "  for (const row of input.items.filter(row => row.open)) {\n    result.last = row.id\n  }\n  return result", "nodes[0]", { last: 8 });
 skipped("in a block", "  if (input.items.length) {\n    const kept = input.items.filter(row => row.open).map(row => row.id)\n    result.kept = kept\n  }\n  return result", "nodes[0].then[0]", { kept: [7, 8] });
 skipped("a list with an operator", two.replace("input.items", "(input.items || [])"), "nodes[0]", { kept: [7, 8] });
+skipped("a written list", "  const kept = [1, 2, 3].filter(n => n > 1).map(n => n + 4)\n  return { kept }", "nodes[0]", { kept: [5, 6, 7] });
+skipped("after a slice", "  const kept = input.items.filter(row => row.open).slice(0, 1).map(row => row.id)\n  return { kept }", "nodes[1]", { kept: [open] });
+skipped("the item of a loop", "  for (const item of input.items) {\n    result.kept = input.items.filter(row => row.id === item.id).map(row => row.id)\n  }\n  return result", "nodes[0].nodes[1]", { kept: [7, 8] });
 var helper = "\nfunction pick({ rows }) {\n  // helper note\n  return rows.filter(row => row.open).map(row => row.id)\n}\n", asks = "  const kept = pick({ rows: input.items })\n  return { kept }";
 skipped("the first, in a function of the Flow", asks, "helpers[0].nodes[0]", { kept: [7, 8] }, helper);
 skipped("the last, in a function of the Flow", asks, "helpers[0].nodes[1]", { kept: [open] }, helper);

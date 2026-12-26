@@ -94,23 +94,15 @@
 	}
 
 	// The steps of a chain, input.items.filter(…).map(…), hand their value over in a local no author names, local.__chain1.
-	// The list a step of a chain works on, as an expression; undefined for another node.
-	var CHAINED = /^local\.__chain\d+$/;
-	function chainSource(node) {
-		var block = String(node && node.block || ""), props = node && node.props || {}, out = String(block === "set" ? props.path : node && node.out || "");
-		var read = block === "set" ? props.value : /^list\./.test(block) ? props.items : undefined;
-		if (typeof read !== "string") return undefined;
-		read = read.replace(/^\$\{([\s\S]*)\}$/, "$1");
-		if (block === "set") read = (/^local\.__chain\d+(?=\.[A-Za-z_$][\w$]*\([\s\S]*\)$)/.exec(read) || [])[0];
-		return read && (CHAINED.test(out) || CHAINED.test(read)) ? read : undefined;
-	}
-
-	// What runs for a step of a chain that is not active: its list goes through, as if the step was absent. Null for a
-	// node that merely does not run.
+	// What runs for one that is not active: its list goes through, as if the step was absent. Null for a node that merely
+	// does not run.
 	function passedOver(node) {
-		var source = chainSource(node);
-		if (!source) return null;
-		var passed = Object.assign({}, node, { block: "set", props: { path: node.block === "set" ? node.props.path : node.out, value: "${" + source + "}" } });
+		var isSet = !!node && node.block === "set", props = node && node.props || {}, out = String(isSet ? props.path : node && node.out || "");
+		var value = isSet ? props.value : /^list\./.test(String(node && node.block || "")) ? props.items : undefined;
+		if (typeof value === "string") value = value.replace(/^\$\{([\s\S]*)\}$/, "$1");
+		if (isSet) value = (/^local\.__chain\d+(?=\.[A-Za-z_$][\w$]*\([\s\S]*\)$)/.exec(String(value)) || [])[0];
+		if (!value || !out || !/^local\.__chain\d+$/.test(out) && !/\blocal\.__chain\d+\b/.test(JSON.stringify(value))) return null;
+		var passed = Object.assign({}, node, { block: "set", props: { path: out, value: typeof value === "string" ? "${" + value + "}" : value } });
 		delete passed.disabled;
 		delete passed.out;
 		return passed;
