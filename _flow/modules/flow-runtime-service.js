@@ -1901,7 +1901,9 @@
 				}
 			}
 			var plan = hydrateFlowSnapshot(compileFlowSnapshot(request, blocks, identity, compilerFingerprint), blocks);
-			plan = prepareExecutionPlan(plan);
+			// A child run with an explicit catalog can read this cache while another parent is
+			// preparing the same child. Publish only the finished plan in a shared runtime.
+			plan = env.sharedRuntime ? preparePublishedPlan(plan) : prepareExecutionPlan(plan);
 			if (cacheKey && writeRuntimeBoundedCache) {
 				return writeRuntimeBoundedCache(flowPlanCache, cacheKey, compilerFingerprint, plan, "compiled Flow plans");
 			}
@@ -1915,13 +1917,10 @@
 				// Requests resolved by name or authoring helpers may supply another catalog.
 				// Never alias these requests under an empty source identity.
 				if (!identity || blocks) {
-					var uncached = resolveRunPlanUnshared(request, blocks);
-					if (!Object.isFrozen(uncached.plan)) preparePublishedPlan(uncached.plan);
-					return uncached;
+					return resolveRunPlanUnshared(request, blocks);
 				}
 				return env.sharedRuntime.prepare("plan:" + String(projectDir() || "") + ":" + String(request.flowQName || request.name || request.flowName || "") + "\n" + identity, function () {
 					var resolved = resolveRunPlanUnshared(request, blocks);
-					preparePublishedPlan(resolved.plan);
 					// Cold construction is attributed by the allocation profiler. Stored
 					// plans must not report the first caller's timings on every hot call.
 					resolved.headHit = true; resolved.loadBlocksMs = 0; resolved.compilePlanMs = 0;

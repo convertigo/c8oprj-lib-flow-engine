@@ -153,3 +153,35 @@ assert.strictEqual(plan.preparedNodes[0].execute, runnerBefore);
 assert.strictEqual(runnerBuilds, 66);
 signalActive = false;
 console.log("live indicator: same ordinary prepared runners, one read per block detached, nested before/after while attached");
+
+// Two parents can resolve the same child with an explicit catalog. Pause the first preparation
+// inside its block and finish the other call before resuming it, as two worker threads can do.
+{
+	const snapshots = vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../_flow/modules/flow-execution-snapshot-service.js"), "utf8"), {});
+	const cache = new Map();
+	const shared = runtime.create({
+		...env, sharedRuntime: true, flowSnapshotService: snapshots,
+		sourceForFlowRequest: request => request.flowSource, parseSource: JSON.parse, sha256Hex: String,
+		flowPlanCache: cache, readRuntimeBoundedCache: (plans, key) => plans.get(key),
+		writeRuntimeBoundedCache: (plans, key, fingerprint, value) => plans.set(key, value).get(key),
+	});
+	const flowSource = JSON.stringify({ nodes: [{ block: "owner", props: {} }] });
+	const run = owner => shared.runFlowRequest({ flowName: "Child", flowSource, input: { owner }, includeTrace: false }, catalog).result;
+	let interrupted = false;
+	const catalog = {
+		owner: {
+			__flowOrigin: "core",
+			prepareNode() {
+				if (!interrupted) {
+					interrupted = true;
+					assert.strictEqual(run("second"), "second");
+				}
+				return ctx => ctx.returnValue(ctx.scopes.input.owner);
+			}
+		}
+	};
+	assert.strictEqual(run("first"), "first");
+	assert.strictEqual(run("warm"), "warm");
+	assert.strictEqual(cache.size, 1);
+	assert.ok(Object.isFrozen(cache.values().next().value));
+}
