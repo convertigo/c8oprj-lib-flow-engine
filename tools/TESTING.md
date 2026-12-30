@@ -1,7 +1,7 @@
 # Offline Flow library suites
 
-Place the five repositories side by side as `lib_flow_engine`, `lib_flow_mcp`,
-`lib_flow_sql`, `lib_flow_crud_data`, `lib_flow_frontbuilder_svelte`, with a
+Place the six repositories side by side as `lib_flow_engine`, `lib_flow_mcp`,
+`lib_flow_sql`, `lib_flow_crud_data`, `lib_flow_entity`, `lib_flow_frontbuilder_svelte`, with a
 `convertigo` checkout if using automatic classpath discovery. The harness also
 recognizes the `c8oprj-lib-flow-*` directory names. Each library's entry point is:
 
@@ -14,7 +14,9 @@ The other four entry points use this Engine's `tools/run-library-tests.cjs`.
 Apply the Engine runner commit too when importing their incremental bundles.
 No Docker, server, npm global install, or production database is needed.
 
-`tests/block-meta-java-reader.js` compares the Java `_meta` reader with the JavaScript one on every block of the sibling libraries (at least 400 headers); with only this library checked out, it compares its own 150 or so.
+`tests/block-meta-java-reader.js` compares the Java `_meta` reader with the JavaScript one on every block of this library and of the sibling libraries found beside it.
+
+Without their sibling, these programs of the engine suite fail and name the missing file: `flowscript-v3-conformance.js` and `flowscript-v3-guide-examples.js` (`lib_flow_mcp`), `night-platform-config.js` (`lib_flow_sql`), `rhino-disposition-libraries.js` (all of them).
 
 ## Prerequisites
 

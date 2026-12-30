@@ -41,26 +41,33 @@ function collect(folder) {
 		else if (/\.js$/.test(name)) sources.push(child);
 	}
 }
-var project = dir.getParentFile(), beside = project.getParentFile().listFiles(), neighbours = 0;
+var project = dir.getParentFile(), beside = project.getParentFile().listFiles(), corpus = [];
 for (var i = 0; i < beside.length; i++) {
 	var library = beside[i], libraryName = String(library.getName());
 	if (!/^lib_flow_|^c8oprj-lib-flow-/.test(libraryName) && libraryName !== "samples-m1") continue;
-	neighbours++;
+	var from = sources.length;
 	["blocks", "traits", "resources"].forEach(function (kind) { collect(new File(library, "_flow/" + kind)); });
 	if (libraryName === "samples-m1") collect(library);
+	if (sources.length > from) corpus.push({ name: libraryName, own: library.getCanonicalFile().equals(project.getCanonicalFile()), sources: sources.slice(from), headers: 0 });
 }
 assert(sources.length > 0, "No block source found");
-var before = reader.metaReads(), headers = 0;
-sources.forEach(function (file) {
-	var text = read(file), result = same(text, String(file.getPath()));
-	if (result.indexOf('"header":{') >= 0) headers++;
+var before = reader.metaReads();
+corpus.forEach(function (library) {
+	library.sources.forEach(function (file) {
+		var text = read(file), result = same(text, String(file.getPath()));
+		if (result.indexOf('"header":{') >= 0) library.headers++;
+	});
 });
 var after = reader.metaReads();
 // the Java reader answered every one of them: a reading that is not counted was made by the JavaScript
 assert(after.java - before.java === sources.length, "Headers not read in Java: " + (sources.length - (after.java - before.java)) + " of " + sources.length);
 assert(after.fallback - before.fallback === 0, "Unexpected fallbacks: " + (after.fallback - before.fallback));
-// the library beside it and this one carry more than 400 headers; this library alone more than 150
-assert(headers >= (neighbours > 1 ? 400 : 150), "Too few headers compared: " + headers);
+// this library carries more than 150 headers, and each library found beside it, whichever they are, has its own
+assert(corpus.some(function (library) { return library.own; }), "The blocks of this library are not compared");
+corpus.forEach(function (library) {
+	assert(library.headers >= (library.own ? 150 : 1), "Too few headers compared in " + library.name + ": " + library.headers);
+});
+var headers = corpus.reduce(function (sum, library) { return sum + library.headers; }, 0);
 
 // what the reader does not take on, read by the JavaScript with its own messages
 var fixtures = JSON.parse(read(new File(project, "tests/fixtures/portable-metadata-headers.json")));

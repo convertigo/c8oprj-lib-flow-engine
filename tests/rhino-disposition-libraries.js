@@ -25,4 +25,8 @@ try {
 		if (block.ok !== true) throw new Error('Disposition block did not materialize: ' + name + ' ' + JSON.stringify(block.error));
 	});
 	print('Disposition libraries loaded OK (' + names.length + ' references)');
-} finally { new java.lang.ProcessBuilder('/usr/bin/trash', '-s', String(root.getAbsolutePath())).start().waitFor(); }
+} finally {
+	// the links first: the libraries they lead to stay
+	names.forEach(function (name) { java.nio.file.Files.deleteIfExists(new File(root, name).toPath()); });
+	files.deleteDirectory(root);
+}

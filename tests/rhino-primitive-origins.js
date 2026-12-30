@@ -51,4 +51,4 @@ try {
 		assert(run.ok && run.result && run.result.id === expected, block + ' did not run: ' + JSON.stringify(run).substring(0, 600));
 	});
 	print('Rhino primitive origins OK (' + checks + ' checks)');
-} finally { new java.lang.ProcessBuilder('/usr/bin/trash', '-s', String(root.getAbsolutePath())).start().waitFor(); }
+} finally { files.deleteDirectory(root); }
