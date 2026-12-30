@@ -31,6 +31,8 @@
 
 			setState(state) {
 				this._value = state && state.value != null ? String(state.value) : "";
+				// the code of a property is written on several lines, whatever its length
+				this._code = !!(state && state.propertyDefinition) && state.propertyDefinition.kind === "code";
 				this.render();
 			}
 
@@ -58,13 +60,14 @@
 					return;
 				}
 				var container = this.shadowRoot.querySelector("[part=container]");
-				var multiline = this.value.length > 80 || this.value.indexOf("\n") !== -1;
+				var multiline = this._code || this.value.length > 80 || this.value.indexOf("\n") !== -1;
 				var tag = multiline ? "textarea" : "input";
 				var input = container.querySelector(tag);
 				if (!input) {
 					container.innerHTML = multiline ? "<textarea part=\"input\" spellcheck=\"false\"></textarea>" : "<input part=\"input\" spellcheck=\"false\">";
 					input = container.querySelector(tag);
 				}
+				this.shadowRoot.querySelector(".hint").textContent = this._code ? "Code, kept as it is written." : "Plain text, no expression evaluation.";
 				if (input.value !== this.value) {
 					input.value = this.value;
 				}

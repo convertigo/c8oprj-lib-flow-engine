@@ -15253,7 +15253,7 @@
 				try {
 					var written = writtenValue(request.text, definition);
 					if (written === undefined) written = loadEngineModule("property-value-codec.js").decode(request.text, definition, type);
-					return { ok: true, value: String(definition.kind || definition.type) === "object" ? componentObject(written) : written };
+					return { ok: true, value: /^(object|fields)$/.test(definition.kind || definition.type) ? componentObject(written) : written };
 				} catch (error) {
 					raise("INVALID_PROPERTY_VALUE", String(error.message || error));
 				}

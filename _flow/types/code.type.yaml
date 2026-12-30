@@ -1,0 +1,13 @@
+version: 1
+name: "code"
+label: "Code"
+icon: "mdi:code-tags"
+type: "string"
+description: "Code written as in the source, on several lines when needed."
+editor:
+  valueEncoding: text
+  label: "Code editor"
+  kind: "webcomponent"
+  component: "flow-text-editor"
+  file: "editors/text.html"
+  icon: "mdi:application-brackets-outline"

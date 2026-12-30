@@ -420,15 +420,18 @@
 		}
 	}
 
-	// The iterations of a page are its own: its nodes read them, not those of another page of the application.
-	function projectingRoot(node, project) {
-		if (!projectedPage || ["frontendPage", "frontendRouteLayout"].indexOf(String(node && node.kind || "")) < 0) return project();
-		var application = projectedPage;
-		projectedPage = Object.assign({}, application, { root: node, fields: {}, context: null });
+	// The iterations of a page are its own: its nodes read them, not those of another page of the application. What a
+	// component reads (its source) is told to those it holds: the columns of a table name its fields.
+	function projectingInside(node, project) {
+		var outer = projectedPage, page = ["frontendPage", "frontendRouteLayout"].indexOf(String(node && node.kind || "")) >= 0;
+		var source = node && node.props && node.props.source;
+		if (!outer || !page && !source) return project();
+		projectedPage = page ? Object.assign({}, outer, { root: node, fields: {}, context: null }) : Object.assign({}, outer);
+		projectedPage.rows = source;
 		try {
 			return project();
 		} finally {
-			projectedPage = application;
+			projectedPage = outer;
 		}
 	}
 
@@ -513,6 +516,14 @@
 		Object.keys(definitions || {}).forEach(function (key) {
 			var definition = definitions[key];
 			if (!definition || definition.readOnly === true) return;
+			// A field of a row of the enclosing table: the path editor lists what the actions of the page tell of it
+			if (definition.current === "row") {
+				var fields = !definition.editorContext && projectedPage ? itemFieldNames(null, projectedPage.rows) : [];
+				if (!fields.length) return;
+				if (out === definitions) out = Object.assign({}, definitions);
+				out[key] = Object.assign({}, definition, { editorContext: { scopes: { row: { paths: fields } } } });
+				return;
+			}
 			if (Array.isArray(definition["enum"])) {
 				// A closed list which is not set, without a default, shows it: the Studio would take a typed text for it.
 				var unset = valueOf(definition, key);
@@ -3597,7 +3608,7 @@
 		}
 		frontendAuthoringDepth++;
 		try {
-			return projectingRoot(node, function () { return addFrontendAuthoringNodeMeasured(parent, node, path, modelFile, request); });
+			return projectingInside(node, function () { return addFrontendAuthoringNodeMeasured(parent, node, path, modelFile, request); });
 		} finally {
 			frontendAuthoringDepth--;
 			if (rootProjection) {
@@ -3721,11 +3732,11 @@
 			var value = path.indexOf("props.") === 0 ? (props || {})[path.substring(6)] : null;
 			if (!value || typeof value !== "object" || !Object.keys(value).length) return;
 			var step = /^(expression|template|value)$/.test(definition.kind);
-			if (!step && String(definition.kind || definition.type) === "object" && value.mode === "expression" && /^\s*\{/.test(String(value.expression || ""))) {
+			if (!step && /^(object|fields)$/.test(definition.kind || definition.type) && value.mode === "expression" && /^\s*\{/.test(String(value.expression || ""))) {
 				(texts = texts || {})[key] = String(value.expression);
 				return;
 			}
-			if (!step && (!/^(object|array)$/.test(definition.kind || definition.type) || enveloped(value))) return;
+			if (!step && (!/^(object|array|fields)$/.test(definition.kind || definition.type) || enveloped(value))) return;
 			var text = env.flowScriptValueText(value, step);
 			if (text !== null) (texts = texts || {})[key] = text;
 		});

@@ -56,7 +56,8 @@ const _meta = {
       "kind": "value",
       "type": "string",
       "default": "draft",
-      "description": "draft (working copy) or save (the Flow source alone).",
+      "enum": ["draft", "save", "none"],
+      "description": "draft (working copy), save (the Flow source alone) or none (only checked).",
     },
   },
   "outputs": {

@@ -38,7 +38,7 @@ var routes = "_flow/frontbuilder/svelte/model/Choices/src/routes/";
 write(routes + "+page.flow.svelte", [
 	'<script module>export const _flow = { sourceVersion: 2, page: { id: "home", title: "Home" } };</script>',
 	'<FlowComponent $$id="home" label="Home">',
-	'  <Variables><State $$id="kept" type="array" value={[]} /></Variables>',
+	'  <Variables><State $$id="kept" type="array" value={[]} /><DerivedBy $$id="open" calculation="return kept.length;" /></Variables>',
 	'  <Structure>',
 	'    <LinkButton $$id="toList" label="List" page="list" />',
 	'    <LinkButton $$id="toGone" label="Gone" page="gone" />',
@@ -55,6 +55,8 @@ write(routes + "+page.flow.svelte", [
 	'    <Select $$id="unknown" options="@.Nowhere.rows" />',
 	'    <Select $$id="keptList" options="@page.kept" />',
 	'    <ForEach $$id="each" source="@.Countries.countries" context="country"><Children><Select $$id="within" options="@country.regions" /></Children></ForEach>',
+	'    <Table $$id="filledTable" source="@page.kept"><Columns><Column $$id="filledColumn" label="Name" path="name" /></Columns></Table>',
+	'    <Table $$id="calledTable" source="@.Countries.countries"><Columns><Column $$id="calledColumn" label="Name" path="name" /></Columns></Table>',
 	'    <Table $$id="keyed" source="@page.kept" columns={[]} />',
 	'    <Image $$id="photo" fit="cover" />',
 	'  </Structure>',
@@ -170,6 +172,14 @@ assertTrue(definitionOf(tree, "unknown", "labelField")["enum"] === undefined, "a
 	assertTrue(JSON.stringify((field["enum"] || []).filter(String)) === JSON.stringify(["code", "name", "capital", "regions"]) && field.freeText === true && field.editorMode === "choice",
 		entry.join(".") + " is one of the fields of what the State is given: " + JSON.stringify(field));
 });
+["filledColumn", "calledColumn"].forEach(function (id) {
+	var column = definitionOf(tree, id, "path");
+	assertTrue(JSON.stringify(column.editorContext) === '{"scopes":{"row":{"paths":["code","name","capital","regions"]}}}' && column.editorClass === "flow-path-editor",
+		"the path of " + id + " is one of the fields of the rows of its table: " + JSON.stringify(column));
+});
+assertTrue(definitionOf(tree, "plain", "path").editorContext === undefined, "a table that reads nothing leaves the path typed");
+var calculation = definitionOf(tree, "open", "calculation");
+assertTrue(calculation.editorMode === "custom" && calculation.editorClass === "flow-text-editor", "a code has an editor, not a line of text: " + JSON.stringify(calculation));
 var within = definitionOf(tree, "within", "labelField");
 assertTrue(JSON.stringify(within["enum"]) === JSON.stringify(["ref"]), "the items of an iteration give their fields too: " + JSON.stringify(within));
 var elsewhere = definitionOf(tree, "elsewhere", "labelField");

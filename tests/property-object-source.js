@@ -13,6 +13,7 @@ try {
 		'  values: { type: "object", kind: "expression", default: {} },',
 		'  query: { type: "object", kind: "template", default: {} },',
 		'  tags: { type: "array", kind: "expression", default: [] },',
+		'  extra: { type: "object", kind: "fields" },',
 		'}, outputs: { out: { type: "object" } } }',
 		'const _flow = { sourceVersion: 3 }',
 		'',
@@ -56,6 +57,20 @@ try {
 			var changed = out.source.split("\n").filter(function (line, index) { return line !== source.split("\n")[index]; });
 			assert(out.ok && changed.length === 1 && changed[0].indexOf("DONE") > 0, name + " changes its line only (v" + version + "):\n" + out.source);
 		});
+		// the object the fields editor writes is that object, never a text between quotes
+		[['{ status: "OPEN" }', { status: "OPEN" }], ["{ status: input.period }", { mode: "expression", expression: "{ status: input.period }" }]].forEach(function (entry) {
+			var fields = api("propertyValue", { propertyDefinition: definitions.extra, text: entry[0] });
+			assert(fields.ok && typeof fields.value === "object", "an object written field by field is one: " + JSON.stringify(fields));
+			var out = api("applyMutation", { target: "flow", name: "Save", flowSource: source, mutations: [{ op: "replace", path: node.path + ".props.extra", value: fields.value }] });
+			assert(out.ok && !/extra: "/.test(out.source), "it is written as an object (v" + version + "): " + JSON.stringify(out.error || out.source));
+			var shown = api("describeTree", { target: "flow", name: "Save", flowSource: out.source }).children, texts;
+			(function visit(items) { items.forEach(function (item) {
+				if (item.type === "demo.save") texts = (typeof item.info === "string" ? JSON.parse(item.info) : item.info).propertyTexts;
+				visit(item.children || []);
+			}); })(shown);
+			assert(texts.extra === entry[0], "and shown as it was typed: " + JSON.stringify(texts));
+		});
+		assert(!api("propertyValue", { propertyDefinition: definitions.extra, text: "OPEN" }).ok, "a text that is no object is refused");
 		var call = api("propertyValue", { propertyDefinition: definitions.values, text: "{ ...input.item, state: 1 }" });
 		assert(call.ok && call.value === "{ ...input.item, state: 1 }", "a text which is no plain object stays an expression: " + JSON.stringify(call));
 		var typedText = "{\n  item: input.item, // the item\n  state: 1\n}";

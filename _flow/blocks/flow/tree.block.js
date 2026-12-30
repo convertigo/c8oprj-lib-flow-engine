@@ -12,6 +12,7 @@ const _meta = {
       "label": "Tree",
       "kind": "text",
       "type": "string",
+      "enum": ["flow", "engine"],
       "description": "Tree target: flow or engine. Defaults to flow.",
     },
     "name": {
