@@ -269,7 +269,7 @@
 		return Object.assign({}, catalog, { props: props });
 	}
 
-	// A property that names an object of the project (choices: "flows", "fragments" or "entities") gets the list of these
+	// A property that names an object of the project (choices: "flows", "fragments", "entities" or "fullsync") gets the list of these
 	// objects as its choice editor, in both Studios: a human picks a Flow, a fragment or an entity instead of typing its
 	// exact name. The value stays the bare name, so sources do not change, and a value missing from the list (a removed
 	// Flow) is kept in it. The Pages of an application ("pages") are listed by its frontend provider, which knows them.
@@ -289,6 +289,7 @@
 			}
 			else if (source === "fragments") values = (listProjectFragments().fragments || []).map(function (fragment) { return String(fragment.name); });
 			else if (source === "entities") values = projectEntityNames();
+			else if (source === "fullsync") values = env.fullSyncDatabases && env.fullSyncDatabases();
 			else if (source.indexOf("config.") === 0 && env.configNames) values = env.configNames(source.substring(7));
 		} catch (unreadable) {
 			values = null;
@@ -396,12 +397,40 @@
 			}).map(function (entry) { return entry.path; }));
 		}
 		var source = value && value.mode === "source" && value.source || {};
-		if (source.category !== "requestable" || !source.actionId || !env.resultItemFields) return [];
+		if (!env.resultItemFields) return [];
+		// a State or an iteration: the actions of the page being projected tell what it holds
+		if (source.category === "local" || source.category === "iteration") return pageItemFields(value);
+		if (source.category !== "requestable" || !source.actionId) return [];
 		var key = "items:" + JSON.stringify([source.actionId, value.path || []]);
 		if (Object.prototype.hasOwnProperty.call(choiceLists, key)) return choiceLists[key];
 		var names = [];
 		try { names = env.resultItemFields(value); } catch (unreadable) {}
 		return choiceLists[key] = names;
+	}
+
+	// The described page whose nodes are projected, with the fields already read of the lists it binds.
+	var projectedPage = null;
+	function projectingPage(document, request, project) {
+		var previous = projectedPage;
+		projectedPage = document && document.model ? { document: document, request: request, fields: {} } : null;
+		try {
+			return project();
+		} finally {
+			projectedPage = previous;
+		}
+	}
+
+	function pageItemFields(value) {
+		var page = projectedPage;
+		if (!page || !env.bindingItemContext) return [];
+		var key = JSON.stringify([value.source, value.path || []]);
+		if (Object.prototype.hasOwnProperty.call(page.fields, key)) return page.fields[key];
+		var names = [];
+		try {
+			page.context = page.context || env.bindingItemContext(page.document, page.request);
+			names = env.resultItemFields(value, page.context);
+		} catch (unreadable) {}
+		return page.fields[key] = names;
 	}
 
 	// The fields of an object a sibling property gives (sourceProperty): the record (current: "item") or the identity
@@ -465,9 +494,21 @@
 	function withChoices(definitions, values) {
 		definitions = withEntityFields(definitions, values);
 		var out = definitions;
+		function valueOf(definition, key) {
+			var name = String(definition.definitionPath || "").replace(/^props\./, "") || key;
+			return values && Object.prototype.hasOwnProperty.call(values, name) ? values[name] : undefined;
+		}
 		Object.keys(definitions || {}).forEach(function (key) {
 			var definition = definitions[key];
-			if (!definition || definition.readOnly === true || Array.isArray(definition["enum"])) return;
+			if (!definition || definition.readOnly === true) return;
+			if (Array.isArray(definition["enum"])) {
+				// A closed list without a default shows and gives back no value, or the Studio would take a typed text for it.
+				if (definition.editorMode !== "choice" || definition.type === "boolean" || definition.freeText === true || definition.required === true && valueOf(definition, key)
+						|| definition["default"] !== undefined && definition["default"] !== "" || definition["enum"].indexOf("") >= 0) return;
+				if (out === definitions) out = Object.assign({}, definitions);
+				out[key] = Object.assign({}, definition, { "enum": [""].concat(definition["enum"]) });
+				return;
+			}
 			if (definition.type === "object" && (definition.sourceProperty || definition.properties)) {
 				var described = definition.properties ? namedFields(definition.properties, definitions, values)
 					: objectFieldsOf(definition, definitionNamed(definitions, definition.sourceProperty), values && values[definition.sourceProperty]);
@@ -489,8 +530,7 @@
 			if (!definition.choices && !ofItem) return;
 			var list = ofItem ? itemFieldNames(definitionNamed(definitions, ofItem), values && values[ofItem], definition.fieldTypes) : choiceValues(String(definition.choices));
 			if (!list || ofItem && !list.length) return;
-			var name = String(definition.definitionPath || "").replace(/^props\./, "") || key;
-			var current = values && Object.prototype.hasOwnProperty.call(values, name) ? values[name] : undefined;
+			var current = valueOf(definition, key);
 			// a template or a value keeps its own editor while it holds an expression
 			var mode = String(definition.editorMode || "text");
 			if (mode !== "text" && mode !== "choice" && (["template", "value"].indexOf(definition.kind) < 0 || env.templateSyntax.hasExpression(current))) return;
@@ -1416,12 +1456,14 @@
 				dirty: frontendModelDirty(request, modelFile)
 			}));
 			if (document.tree && document.tree.children) {
-				addFrontendAuthoringTree(builder, document.tree, path, modelFile, request);
-				performanceMark("frontend.model.authoringTree");
-				if (catalogNode) {
-					addFrontendAuthoringCatalogMirror(catalogNode, document.tree, path + ".catalog.authoring", modelFile, request);
-					performanceMark("frontend.model.catalogMirror");
-				}
+				projectingPage(document, request, function () {
+					addFrontendAuthoringTree(builder, document.tree, path, modelFile, request);
+					performanceMark("frontend.model.authoringTree");
+					if (catalogNode) {
+						addFrontendAuthoringCatalogMirror(catalogNode, document.tree, path + ".catalog.authoring", modelFile, request);
+						performanceMark("frontend.model.catalogMirror");
+					}
+				});
 			} else {
 				addFrontendModelTree(builder, model, path + ".model", modelFile);
 				performanceMark("frontend.model.modelTree");
@@ -3214,8 +3256,10 @@
 			if (!frontAstRoot) {
 				return false;
 			}
-			addFrontendAuthoringNode(parent, frontAstRoot,
-				path + ".nodes." + safeVirtualName("node", frontAstRoot.id || "component"), sourceFile);
+			projectingPage(document, sourceRequest, function () {
+				addFrontendAuthoringNode(parent, frontAstRoot,
+					path + ".nodes." + safeVirtualName("node", frontAstRoot.id || "component"), sourceFile);
+			});
 		} catch (e) {
 			var source = sourceDefinitionForFile(sourcePath, "flow-svelte");
 			source.error = String(e && e.message || e);
@@ -6167,7 +6211,9 @@
 		// and what its source has to fix now, on the nodes of the tree: the document does not answer its diagnostics here
 		tellFrontendNodeDiagnostics([root], mergeFrontendDiagnostics(document.diagnostics,
 			flowSvelteCallContractDiagnostics(root, request.request || {})));
-		addFrontendAuthoringNode(projected, root, rootPath, sourceFile);
+		projectingPage(document, request.request || {}, function () {
+			addFrontendAuthoringNode(projected, root, rootPath, sourceFile);
+		});
 		return {
 			ok: true,
 			target: "authoringSource",

@@ -23,17 +23,28 @@ function __requestableByQName(qname) {
 var engineCode = String(FileUtils.readFileToString(new java.io.File(engineDir, "Engine.js"), "UTF-8"));
 var anchor = "context: typeof context === \"undefined\" ? null : context\n\t\t};\n\t}\n";
 if (engineCode.split(anchor).length !== 2) throw new Error("Anchor changed: the environment of the requestable service");
-var engine = eval(engineCode.replace(anchor, "requestableByQName: __requestableByQName, " + anchor));
+function __connector(type, name) {
+	return { getClass: function () { return { getName: function () { return "com.twinsoft.convertigo.beans.connectors." + type; } }; }, getName: function () { return name; },
+		getDatabaseName: function () { return name; } };
+}
+var projectAnchor = "function originalProject(name) {\n";
+if (engineCode.split(projectAnchor).length !== 2) throw new Error("Anchor changed: the project of a name");
+function __project() {
+	return { getConnectorsList: function () { return new java.util.ArrayList([__connector("FullSyncConnector", "retaildb"), __connector("HttpConnector", "web"), __connector("FullSyncConnector", "offlinedb")]); } };
+}
+var engine = eval(engineCode.replace(anchor, "requestableByQName: __requestableByQName, " + anchor)
+	.replace(projectAnchor, projectAnchor + "if (name) return __project();\n"));
 function write(relative, lines) { FileUtils.writeStringToFile(new java.io.File(root, relative), lines.join("\n") + "\n", "UTF-8"); }
 var routes = "_flow/frontbuilder/svelte/model/Choices/src/routes/";
 write(routes + "+page.flow.svelte", [
 	'<script module>export const _flow = { sourceVersion: 2, page: { id: "home", title: "Home" } };</script>',
 	'<FlowComponent $$id="home" label="Home">',
+	'  <Variables><State $$id="kept" type="array" value={[]} /></Variables>',
 	'  <Structure>',
 	'    <LinkButton $$id="toList" label="List" page="list" />',
 	'    <LinkButton $$id="toGone" label="Gone" page="gone" />',
 	'    <Button $$id="open" label="Open">',
-	'      <Events><OnClick $$id="openList"><Actions><Navigate $$id="goList" page="list" /><CallSequence $$id="load" requestable=".Load" /></Actions></OnClick></Events>',
+	'      <Events><OnClick $$id="openList"><Actions><CallSequence $$id="countries" requestable=".Countries" /><SetValue $$id="keep" target="page.kept" value="@.Countries.countries" /><UpdateList $$id="blank" target="page.kept" value="" /><FullSyncGet $$id="local" database="gone" /><FullSyncReset $$id="reset" /><FullSyncPost $$id="post" /><Navigate $$id="goList" page="list" /><CallSequence $$id="load" requestable=".Load" /></Actions></OnClick></Events>',
 	'    </Button>',
 	'    <Table $$id="table"><Columns><Column $$id="plain" label="Title" path="title" /><Column $$id="old" header="Title" field="title" /></Columns></Table>',
 	'    <DataTable $$id="cells" columns={[{label:"Title",path:"title",cellSlot:"cell2"}]}><Cell2><Text $$id="cellText" text="@row.title" /></Cell2></DataTable>',
@@ -43,13 +54,16 @@ write(routes + "+page.flow.svelte", [
 	'    <Pick $$id="named" entity="Gone" flows={{list:"Sites"}} />',
 	'    <Select $$id="country" options="@.Countries.countries" labelField="name" />',
 	'    <Select $$id="unknown" options="@.Nowhere.rows" />',
+	'    <Select $$id="keptList" options="@page.kept" />',
+	'    <ForEach $$id="each" source="@.Countries.countries" context="country"><Children><Select $$id="within" options="@country.regions" /></Children></ForEach>',
+	'    <Table $$id="keyed" source="@page.kept" columns={[]} />',
 	'    <Image $$id="photo" fit="cover" />',
 	'  </Structure>',
 	'</FlowComponent>'
 ]);
 write("c8oProject.yaml", ["↓Choices [core.Project]:"]);
 write("_flow/flows/Countries.flow.js", ["const _flow = { sourceVersion: 3 }", "", "function Countries({ input, config, result }) {",
-	'  result.countries = [{ code: "FR", name: "France", capital: { city: "Paris" } }]', "  return result", "}"]);
+	'  result.countries = [{ code: "FR", name: "France", capital: { city: "Paris" }, regions: [{ ref: "IDF" }] }]', "  return result", "}"]);
 write(routes + "list/+page.flow.svelte", [
 	'<script module>export const _flow = { sourceVersion: 2, page: { id: "list", title: "List" } };</script>',
 	'<FlowComponent $$id="listPage" label="List"><Structure><Text $$id="listText" text="List" /></Structure></FlowComponent>'
@@ -145,9 +159,28 @@ function typed(text) { return JSON.parse(engine.propertyValue(JSON.stringify({ p
 assertTrue(JSON.stringify(typed(columnsText).value) === '[{"path":"label","sent":"label"}]', "typed as shown, the same columns: " + JSON.stringify(typed(columnsText)));
 assertTrue(typed("[{ label: page.title }]").ok === false, "a list of a page holds no expression");
 var label = definitionOf(tree, "country", "labelField");
-assertTrue(JSON.stringify(label["enum"]) === JSON.stringify(["code", "name", "capital"]) && label.freeText === true && label.editorMode === "choice",
+assertTrue(JSON.stringify(label["enum"]) === JSON.stringify(["code", "name", "capital", "regions"]) && label.freeText === true && label.editorMode === "choice",
 	"the label of an option is one of the fields of the list the call gives: " + JSON.stringify(label));
 assertTrue(definitionOf(tree, "unknown", "labelField")["enum"] === undefined, "a call that says nothing of its result leaves the field typed");
+// a State holds what an action writes in it: the fields of the result, as the columns of a table list them
+[["keptList", "labelField"], ["keptList", "valueField"], ["keyed", "rowKey"]].forEach(function (entry) {
+	var field = definitionOf(tree, entry[0], entry[1]);
+	assertTrue(JSON.stringify((field["enum"] || []).filter(String)) === JSON.stringify(["code", "name", "capital", "regions"]) && field.freeText === true && field.editorMode === "choice",
+		entry.join(".") + " is one of the fields of what the State is given: " + JSON.stringify(field));
+});
+var within = definitionOf(tree, "within", "labelField");
+assertTrue(JSON.stringify(within["enum"]) === JSON.stringify(["ref"]), "the items of an iteration give their fields too: " + JSON.stringify(within));
+// the databases of the project are its FullSync connectors; a database it does not declare is kept and typed
+[["local", ["", "offlinedb", "retaildb", "gone"]], ["reset", ["", "offlinedb", "retaildb"]]].forEach(function (entry) {
+	var database = definitionOf(tree, entry[0], "database");
+	assertTrue(JSON.stringify(database["enum"]) === JSON.stringify(entry[1]) && database.freeText === true && database.editorMode === "choice",
+		"the FullSync databases are proposed: " + JSON.stringify(database));
+});
+// a closed list which is not set, and has no default, holds the choice of no value
+var policy = definitionOf(tree, "post", "policy");
+assertTrue(JSON.stringify(policy["enum"]) === JSON.stringify(["", "none", "create", "override", "merge"]) && !policy.freeText, "no policy is a choice: " + JSON.stringify(policy));
+assertTrue(definitionOf(tree, "photo", "fit")["enum"].indexOf("") < 0, "a set list stays as declared: " + JSON.stringify(definitionOf(tree, "photo", "fit")));
+assertTrue(definitionOf(tree, "goList", "replace")["enum"].indexOf("") < 0, "a boolean keeps its two values");
 var zone = definitionOf(tree, "chooser", "zone"), tint = definitionOf(tree, "chooser", "tint");
 assertTrue(JSON.stringify(zone["enum"]) === '["Europe/Paris","UTC"]' && zone.freeText === true && zone.editorMode === "choice",
 	"the usual values are proposed, another is typed: " + JSON.stringify(zone));

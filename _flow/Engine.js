@@ -6192,7 +6192,29 @@
 		return configBranches(path).filter(function (branch) { return Object.prototype.hasOwnProperty.call(branch, name); }).map(function (branch) { return branch[name]; })[0] || null;
 	}
 
-	function resultItemFields(value) {
+	function originalProject(name) {
+		var app = Packages.com.twinsoft.convertigo.engine.Engine.theApp;
+		return name && app && app.databaseObjectsManager ? app.databaseObjectsManager.getOriginalProjectByName(String(name), false) : null;
+	}
+
+	// The databases of the FullSync connectors of the project: what a FullSync action of a page may name. Null without any.
+	function fullSyncDatabases() {
+		var project = originalProject(currentProjectName({}) || projectNameForRoot(projectDir())), names = [];
+		for (var connectors = project && project.getConnectorsList().iterator(); connectors && connectors.hasNext();) {
+			var connector = connectors.next();
+			if (String(connector.getClass().getName()) === "com.twinsoft.convertigo.beans.connectors.FullSyncConnector") names.push(String(connector.getDatabaseName()));
+		}
+		return names.length ? names : null;
+	}
+
+	// The schemas the bindings of a described page read: what its actions write in its States, what its iterations give.
+	function bindingItemContext(document, request) {
+		return frontendCatalogService().bindingSchemaContext(document, frontendBindingActionSchemas(document, request, projectDir()));
+	}
+
+	// The fields of the items of a bound list. context (bindingItemContext) knows the States and iterations of the page.
+	function resultItemFields(value, context) {
+		if (context) return (frontendCatalogService().bindingItemPaths(value, [], context, frontendBindingEnv(), false) || []).map(function (entry) { return entry.path; });
 		var actionId = String(value.source.actionId), service = frontendCatalogService(), schemas = {};
 		schemas[actionId] = requestableResultSchema(actionId.split("#")[0], {}).schema;
 		var paths = schemas[actionId] && service.bindingItemPaths(value, [], service.bindingSchemaContext({}, schemas), frontendBindingEnv(), false);
@@ -7142,6 +7164,8 @@
 			detachVirtualDefinitions: detachVirtualDefinitions,
 			resolveVirtualDefinitions: resolveVirtualDefinitions,
 			resultItemFields: resultItemFields,
+			bindingItemContext: bindingItemContext,
+			fullSyncDatabases: fullSyncDatabases,
 			configNames: configNames,
 			configEntry: configEntry,
 			nodeEngineProperties: nodeEngineProperties,
