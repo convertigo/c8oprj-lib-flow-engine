@@ -66,7 +66,7 @@ const _meta = {
       "label": "Detail level",
       "kind": "text",
       "type": "string",
-      "enum": ["normal", "compact", "summary"],
+      "enum": ["", "normal", "compact", "summary"],
       "description": "normal or compact; summary is accepted as compact.",
     },
   },

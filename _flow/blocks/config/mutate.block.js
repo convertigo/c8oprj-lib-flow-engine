@@ -35,7 +35,7 @@ const _meta = {
       "kind": "value",
       "type": "string",
       "default": "set",
-      "enum": ["set", "merge", "remove"],
+      "enum": ["", "set", "merge", "remove"],
       "description": "set, merge (into an object) or remove.",
     },
     "value": {
@@ -64,7 +64,7 @@ const _meta = {
       "kind": "value",
       "type": "string",
       "default": "draft",
-      "enum": ["draft", "save", "none"],
+      "enum": ["", "draft", "save", "none"],
       "description": "draft (working copy), save (engine.yaml alone) or none (only checked).",
     },
   },

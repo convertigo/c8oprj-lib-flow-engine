@@ -54,7 +54,7 @@ write(routes + "+page.flow.svelte", [
 	'    <Select $$id="country" options="@.Countries.countries" labelField="name" />',
 	'    <Select $$id="unknown" options="@.Nowhere.rows" />',
 	'    <Select $$id="keptList" options="@page.kept" />',
-	'    <ForEach $$id="each" source="@.Countries.countries" context="country"><Children><Select $$id="within" options="@country.regions" /></Children></ForEach>',
+	'    <ForEach $$id="each" source="@.Countries.countries" context="country"><Children><Select $$id="within" options="@country.regions" /><Table $$id="unfedTable"><Columns><Column $$id="unfedColumn" label="Name" path="name" /></Columns></Table></Children></ForEach>',
 	'    <Table $$id="filledTable" source="@page.kept"><Columns><Column $$id="filledColumn" label="Name" path="name" /></Columns></Table>',
 	'    <Table $$id="calledTable" source="@.Countries.countries"><Columns><Column $$id="calledColumn" label="Name" path="name" /></Columns></Table>',
 	'    <Table $$id="keyed" source="@page.kept" columns={[]} />',
@@ -178,6 +178,7 @@ assertTrue(definitionOf(tree, "unknown", "labelField")["enum"] === undefined, "a
 		"the path of " + id + " is one of the fields of the rows of its table: " + JSON.stringify(column));
 });
 assertTrue(definitionOf(tree, "plain", "path").editorContext === undefined, "a table that reads nothing leaves the path typed");
+assertTrue(definitionOf(tree, "unfedColumn", "path").editorContext === undefined, "so does one within a list: its rows are not those of the list");
 var calculation = definitionOf(tree, "open", "calculation");
 assertTrue(calculation.editorMode === "custom" && calculation.editorClass === "flow-text-editor", "a code has an editor, not a line of text: " + JSON.stringify(calculation));
 var within = definitionOf(tree, "within", "labelField");

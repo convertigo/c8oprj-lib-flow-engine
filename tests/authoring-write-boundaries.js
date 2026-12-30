@@ -57,7 +57,7 @@ scenario('the closed values of the blocks of the engine are declared',function()
   ['schema.adopt','persist',['draft','save','none'],'name:"A"'],['flow.tree','target',['flow','engine'],'']].forEach(function(entry){
   function issue(value){return JSON.stringify(JSON.parse(engine.flowCodeSet(JSON.stringify({name:'Closed',code:code(entry[0]+'({'+(entry[3]?entry[3]+',':'')+entry[1]+':'+value+'})')}))));}
   assert(/BLOCK_PROPERTY_ENUM_INVALID/.test(issue('"unknown"')),entry[0]+'.'+entry[1]+' takes any text: '+issue('"unknown"'));
-  entry[2].map(function(value){return '"'+value+'"';}).concat('`${input.any}`').forEach(function(value){
+  entry[2].map(function(value){return '"'+value+'"';}).concat('""','`${input.any}`').forEach(function(value){
    assert(!/BLOCK_PROPERTY_ENUM_INVALID/.test(issue(value)),entry[0]+'.'+entry[1]+' refuses '+value+': '+issue(value));
   });
  });

@@ -123,9 +123,14 @@ assert.match(one(editor, '[part=text]').textContent, /stays edited as a text/);
 assert.equal(one(editor, 'flow-value-editor').value, '{ ...local.row }');
 
 // An object of a page that reads its sources is kept as an expression: its fields are shown, not this envelope
-{
-  const page = open(JSON.stringify({ mode: 'expression', expression: '{item:route.params.id}' }), { kind: 'object', editorClass: 'flow-fields-editor' });
+for (const kind of ['object', 'fields']) {
+  const page = open(JSON.stringify({ mode: 'expression', expression: '{item:route.params.id}' }), { kind, editorClass: 'flow-fields-editor' });
   assert.deepEqual(all(page, '[data-row]').map(row => [row.querySelector('[data-name]').value, row.querySelector('[data-value]').value]), [['item', 'route.params.id']]);
+}
+// The object of a step shows its expressions as its source does
+for (const kind of ['object', 'fields']) {
+  const step = open('{"status":"${input.status}","at":"PENDING"}', { kind, editorClass: 'flow-fields-editor' });
+  assert.deepEqual(all(step, '[data-row]').map(row => [row.querySelector('[data-name]').value, row.querySelector('[data-value]').value]), [['status', 'input.status'], ['at', '"PENDING"']], kind);
 }
 // An object of a step with these names, or this envelope with another key, is an object as any other
 for (const [text, kind, names] of [['{"mode":"expression","expression":"{ a: 1 }","extra":false}', 'expression', ['mode', 'expression', 'extra']],

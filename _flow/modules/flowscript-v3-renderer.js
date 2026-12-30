@@ -176,8 +176,8 @@
 		// The text of a property value read with these names (written name -> stored target).
 		function valueWith(node, key, raw, locals, indent, column) {
 			var kind = env.flowScriptPropKind(blocks, blockOf(node), key);
-			if (raw && typeof raw === "object" && ["expression", "template", "value", "binding", "configOverrides"].indexOf(kind) < 0) {
-				// a literal object (a schema, options) is written as JavaScript, its keys unquoted
+			if (raw && typeof raw === "object" && ["expression", "template", "value", "binding", "configOverrides", "object", "fields"].indexOf(kind) < 0) {
+				// a literal object (a schema, a list of a fixed kind) is written as JavaScript, its keys unquoted
 				return v2.flowScriptCompound(env.normalizeTree(raw), indent || "", v2.sourceLiteral, false, column);
 			}
 			return v2.renderFlowScriptValue(blocks, node, key, raw, locals, env, indent, column);

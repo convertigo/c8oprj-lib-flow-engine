@@ -191,6 +191,10 @@
 				return renderFlowScriptTemplateValue(value, locals, env, indent, column);
 			}
 		}
+		// an object holds the expressions its entries are written with
+		if ((kind === "object" || kind === "fields") && value && typeof value === "object") {
+			return renderFlowScriptTemplateValue(value, locals, env, indent, column);
+		}
 		// A fixed value holding an expression (a former template) is written as one so that it reads back unchanged.
 		if (kind !== "text" && kind !== "secret" && kind !== "schema" && typeof value === "string" && env.templateSyntax.hasExpression(value)) {
 			return kind === "path" ? renderFlowScriptTemplateLiteral(value, locals, env) : renderFlowScriptTemplateString(value, locals, env);

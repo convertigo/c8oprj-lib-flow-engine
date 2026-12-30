@@ -101,7 +101,7 @@
 				var definition = this._state.propertyDefinition || {};
 				try {
 					var stored = JSON.parse(this._text);
-					if ((definition.kind || definition.type) === "object" && stored && stored.mode === "expression" && typeof stored.expression === "string"
+					if (/^(object|fields)$/.test(definition.kind || definition.type) && stored && stored.mode === "expression" && typeof stored.expression === "string"
 							&& Object.keys(stored).length === 2) this._text = stored.expression;
 				} catch (error) { /* a text as its author writes it */ }
 				this._fields = window.FlowObjectFields.read(this._text) || [];

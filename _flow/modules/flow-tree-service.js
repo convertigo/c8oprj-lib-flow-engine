@@ -412,7 +412,7 @@
 	var projectedPage = null;
 	function projectingPage(document, request, project) {
 		var previous = projectedPage;
-		projectedPage = document && document.model ? { document: document, request: request, root: null, fields: {}, shared: {} } : null;
+		projectedPage = document && document.model ? { document: document, request: request, root: null, fields: {}, own: {}, shared: {} } : null;
 		try {
 			return project();
 		} finally {
@@ -424,9 +424,10 @@
 	// component reads (its source) is told to those it holds: the columns of a table name its fields.
 	function projectingInside(node, project) {
 		var outer = projectedPage, page = ["frontendPage", "frontendRouteLayout"].indexOf(String(node && node.kind || "")) >= 0;
-		var source = node && node.props && node.props.source;
-		if (!outer || !page && !source) return project();
-		projectedPage = page ? Object.assign({}, outer, { root: node, fields: {}, context: null }) : Object.assign({}, outer);
+		var source = node && node.props && node.props.source, table = node && node.kind !== "frontendColumns" && node.slots && node.slots.columns;
+		// (a table without a source has no fields to name, whatever the list around it)
+		if (!outer || !page && !source && !table) return project();
+		projectedPage = page ? Object.assign({}, outer, { root: node, fields: {}, own: {} }) : Object.assign({}, outer);
 		projectedPage.rows = source;
 		try {
 			return project();
@@ -442,8 +443,9 @@
 		if (Object.prototype.hasOwnProperty.call(page.fields, key)) return page.fields[key];
 		var names = [];
 		try {
-			page.context = page.context || env.bindingItemContext(page.document, page.root, page.request, page.shared);
-			names = env.resultItemFields(value, page.context);
+			// (one for the page, whatever the component which asks first)
+			page.own.context = page.own.context || env.bindingItemContext(page.document, page.root, page.request, page.shared);
+			names = env.resultItemFields(value, page.own.context);
 		} catch (unreadable) {}
 		return page.fields[key] = names;
 	}
@@ -3731,7 +3733,9 @@
 			var definition = definitions[key] || {}, path = String(definition.definitionPath || "props." + key);
 			var value = path.indexOf("props.") === 0 ? (props || {})[path.substring(6)] : null;
 			if (!value || typeof value !== "object" || !Object.keys(value).length) return;
-			var step = /^(expression|template|value)$/.test(definition.kind);
+			// (the object of a step holds expressions, but for an envelope an earlier version wrote)
+			var step = /^(expression|template|value)$/.test(definition.kind)
+				|| definition.catalogProperty !== true && /^(object|fields)$/.test(definition.kind || definition.type) && !enveloped(value);
 			if (!step && /^(object|fields)$/.test(definition.kind || definition.type) && value.mode === "expression" && /^\s*\{/.test(String(value.expression || ""))) {
 				(texts = texts || {})[key] = String(value.expression);
 				return;

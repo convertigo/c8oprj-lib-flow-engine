@@ -14,6 +14,8 @@ try {
 		'  query: { type: "object", kind: "template", default: {} },',
 		'  tags: { type: "array", kind: "expression", default: [] },',
 		'  extra: { type: "object", kind: "fields" },',
+		'  plain: { type: "object", kind: "object" },',
+		'  bare: { type: "object" },',
 		'}, outputs: { out: { type: "object" } } }',
 		'const _flow = { sourceVersion: 3 }',
 		'',
@@ -57,18 +59,22 @@ try {
 			var changed = out.source.split("\n").filter(function (line, index) { return line !== source.split("\n")[index]; });
 			assert(out.ok && changed.length === 1 && changed[0].indexOf("DONE") > 0, name + " changes its line only (v" + version + "):\n" + out.source);
 		});
-		// the object the fields editor writes is that object, never a text between quotes
-		[['{ status: "OPEN" }', { status: "OPEN" }], ["{ status: input.period }", { mode: "expression", expression: "{ status: input.period }" }]].forEach(function (entry) {
-			var fields = api("propertyValue", { propertyDefinition: definitions.extra, text: entry[0] });
-			assert(fields.ok && typeof fields.value === "object", "an object written field by field is one: " + JSON.stringify(fields));
-			var out = api("applyMutation", { target: "flow", name: "Save", flowSource: source, mutations: [{ op: "replace", path: node.path + ".props.extra", value: fields.value }] });
-			assert(out.ok && !/extra: "/.test(out.source), "it is written as an object (v" + version + "): " + JSON.stringify(out.error || out.source));
-			var shown = api("describeTree", { target: "flow", name: "Save", flowSource: out.source }).children, texts;
-			(function visit(items) { items.forEach(function (item) {
-				if (item.type === "demo.save") texts = (typeof item.info === "string" ? JSON.parse(item.info) : item.info).propertyTexts;
-				visit(item.children || []);
-			}); })(shown);
-			assert(texts.extra === entry[0], "and shown as it was typed: " + JSON.stringify(texts));
+		// the object of a step is written as an author writes it, with its expressions, whatever declares it an object
+		["extra", "plain", "bare"].forEach(function (name) {
+			["{ status: \"OPEN\" }", "{ status: input.period, at: \"PENDING\" }", "{ status: `n ${input.period}`, tags: [input.period] }", "{}"].forEach(function (text) {
+				var typed = api("propertyValue", { propertyDefinition: definitions[name], text: text });
+				assert(typed.ok, name + " " + text + ": " + JSON.stringify(typed));
+				var out = api("applyMutation", { target: "flow", name: "Save", flowSource: source, mutations: [{ op: "replace", path: node.path + ".props." + name, value: typed.value }] });
+				assert(out.ok && out.source.replace(/\s+/g, "").indexOf(name + ":" + text.replace(/\s+/g, "")) > 0, name + " is written " + text + " (v" + version + "): " + JSON.stringify(out.error || out.source));
+				var shown = null;
+				(function visit(items) { items.forEach(function (item) {
+					if (item.type === "demo.save") shown = { props: JSON.parse(item.definition).props, texts: (typeof item.info === "string" ? JSON.parse(item.info) : item.info).propertyTexts || {} };
+					visit(item.children || []);
+				}); })(api("describeTree", { target: "flow", name: "Save", flowSource: out.source }).children);
+				assert(JSON.stringify(shown.props[name] || {}) === JSON.stringify(typed.value), name + " is read back: " + JSON.stringify(shown.props[name]) + " for " + JSON.stringify(typed.value));
+				assert(text === "{}" || shown.texts[name] === text, name + " is shown as it is written: " + shown.texts[name] + " for " + text);
+			});
+			assert(!api("propertyValue", { propertyDefinition: definitions[name], text: "{ ...input.item, state: 1 }" }).ok, name + ": a text no source of a step can hold is refused");
 		});
 		assert(!api("propertyValue", { propertyDefinition: definitions.extra, text: "OPEN" }).ok, "a text that is no object is refused");
 		var call = api("propertyValue", { propertyDefinition: definitions.values, text: "{ ...input.item, state: 1 }" });

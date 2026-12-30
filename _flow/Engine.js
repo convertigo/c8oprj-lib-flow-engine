@@ -7082,11 +7082,16 @@
 		return text.split("\n").some(function (line) { return stripFlowScriptComment(line) !== line; });
 	}
 
+	// The object of a step holds its expressions entry by entry, as its source does; the one of a page is one expression.
+	function stepObject(definition) {
+		return definition.catalogProperty !== true && /^(object|fields)$/.test(definition.kind || definition.type);
+	}
+
 	// An object or a list typed as in the code, { id: local.row.key }, is the value the code gives; undefined for a text
 	// the code does not read as one, as { ...input.row }. Only an expression, a template or a value holds expressions.
 	function writtenValue(text, definition) {
 		text = String(text || "").trim();
-		var computed = /^(expression|template|value)$/.test(definition.kind);
+		var computed = /^(expression|template|value)$/.test(definition.kind) || stepObject(definition);
 		if (!(computed ? /^(object|array|unknown|any)?$/ : /^(object|array)$/).test(computed ? definition.type || "" : definition.kind || definition.type || "") ||
 				!isFlowScriptObjectLiteral(text) && !isFlowScriptArrayLiteral(text) || flowScriptComments(text)) return undefined;
 		try { JSON.parse(text); return undefined; } catch (error) {}
@@ -7104,11 +7109,11 @@
 
 	// An object of a component: literal values, or an object that reads sources of the page ({ item: route.params.id }),
 	// which the page keeps as an expression. Anything else is refused, rather than kept as a text.
-	function componentObject(value) {
+	function componentObject(value, definition) {
 		if (value && typeof value === "object" && !Array.isArray(value)) return value;
 		var text = String(value === undefined || value === null || typeof value === "object" ? "[]" : value).trim();
 		if (text === "") return {};
-		if (isFlowScriptObjectLiteral(text) && !flowScriptComments(text)) {
+		if (!stepObject(definition) && isFlowScriptObjectLiteral(text) && !flowScriptComments(text)) {
 			try {
 				new Function("return (" + text + "\n);"); // (compiled only)
 				return { mode: "expression", expression: text };
@@ -15253,7 +15258,7 @@
 				try {
 					var written = writtenValue(request.text, definition);
 					if (written === undefined) written = loadEngineModule("property-value-codec.js").decode(request.text, definition, type);
-					return { ok: true, value: /^(object|fields)$/.test(definition.kind || definition.type) ? componentObject(written) : written };
+					return { ok: true, value: /^(object|fields)$/.test(definition.kind || definition.type) ? componentObject(written, definition) : written };
 				} catch (error) {
 					raise("INVALID_PROPERTY_VALUE", String(error.message || error));
 				}
