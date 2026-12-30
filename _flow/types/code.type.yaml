@@ -1,7 +1,7 @@
 version: 1
 name: "code"
 label: "Code"
-icon: "mdi:code-tags"
+icon: "mdi:code-braces"
 type: "string"
 description: "Code written as in the source, on several lines when needed."
 editor:
