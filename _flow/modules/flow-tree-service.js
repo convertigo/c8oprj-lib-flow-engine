@@ -404,7 +404,7 @@
 		var key = "items:" + JSON.stringify([source.actionId, value.path || []]);
 		if (Object.prototype.hasOwnProperty.call(choiceLists, key)) return choiceLists[key];
 		var names = [];
-		try { names = env.resultItemFields(value); } catch (unreadable) {}
+		try { names = env.resultItemFields(value, null, projectedPage && projectedPage.shared.results); } catch (unreadable) {}
 		return choiceLists[key] = names;
 	}
 
@@ -412,7 +412,7 @@
 	var projectedPage = null;
 	function projectingPage(document, request, project) {
 		var previous = projectedPage;
-		projectedPage = document && document.model ? { document: document, request: request, root: null, fields: {}, own: {}, shared: {} } : null;
+		projectedPage = document && document.model ? { document: document, request: request, root: null, fields: {}, own: {}, shared: { results: {} } } : null;
 		try {
 			return project();
 		} finally {
@@ -3733,10 +3733,12 @@
 			var definition = definitions[key] || {}, path = String(definition.definitionPath || "props." + key);
 			var value = path.indexOf("props.") === 0 ? (props || {})[path.substring(6)] : null;
 			if (!value || typeof value !== "object" || !Object.keys(value).length) return;
-			// (the object of a step holds expressions, but for an envelope an earlier version wrote)
-			var step = /^(expression|template|value)$/.test(definition.kind)
-				|| definition.catalogProperty !== true && /^(object|fields)$/.test(definition.kind || definition.type) && !enveloped(value);
-			if (!step && /^(object|fields)$/.test(definition.kind || definition.type) && value.mode === "expression" && /^\s*\{/.test(String(value.expression || ""))) {
+			// The object of a step holds its expressions entry by entry. One stored as the object of a page is, which the
+			// block receives as such, is left as it is stored: shown as its expression, it would pass for a good one.
+			var page = definition.catalogProperty === true, object = /^(object|fields)$/.test(definition.kind || definition.type);
+			var step = /^(expression|template|value)$/.test(definition.kind) || object && !page;
+			if (object && !page && value.mode === "expression" && value.expression !== undefined && Object.keys(value).length === 2) return;
+			if (page && object && value.mode === "expression" && /^\s*\{/.test(String(value.expression || ""))) {
 				(texts = texts || {})[key] = String(value.expression);
 				return;
 			}

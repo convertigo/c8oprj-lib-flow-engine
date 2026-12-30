@@ -6212,18 +6212,22 @@
 	}
 
 	// The schemas the bindings of one page (root) of a described document read: what the actions write in its States, what
-	// its iterations give. Two pages may name an iteration alike. shared keeps the schemas of the actions of the document.
+	// its iterations give. Two pages may name an iteration alike. shared keeps the schemas of the actions of the document,
+	// and its results those of the requestables already read.
 	function bindingItemContext(document, root, request, shared) {
-		shared.actionSchemas = shared.actionSchemas || frontendBindingActionSchemas(document, request, projectDir());
+		shared.actionSchemas = shared.actionSchemas || frontendBindingActionSchemas(document, request, projectDir(), shared.results);
 		return frontendCatalogService().bindingSchemaContext(root
 			? { tree: root, model: { clientActions: document.model.clientActions } } : document, shared.actionSchemas);
 	}
 
 	// The fields of the items of a bound list. context (bindingItemContext) knows the States and iterations of the page.
-	function resultItemFields(value, context) {
+	function resultItemFields(value, context, results) {
 		if (context) return (frontendCatalogService().bindingItemPaths(value, [], context, frontendBindingEnv(), false) || []).map(function (entry) { return entry.path; });
 		var actionId = String(value.source.actionId), service = frontendCatalogService(), schemas = {};
-		schemas[actionId] = requestableResultSchema(actionId.split("#")[0], {}).schema;
+		var requestable = actionId.split("#")[0], key = "=" + flowTreeService().callTargetKey(requestable, projectNameForRoot(projectDir()) || currentProjectName({}));
+		var result = results && Object.prototype.hasOwnProperty.call(results, key) ? results[key] : requestableResultSchema(requestable, {});
+		if (results) results[key] = result;
+		schemas[actionId] = result && result.schema;
 		var paths = schemas[actionId] && service.bindingItemPaths(value, [], service.bindingSchemaContext({}, schemas), frontendBindingEnv(), false);
 		return (paths || []).map(function (entry) { return entry.path; });
 	}
@@ -8307,7 +8311,7 @@
 		return filePath.toFile();
 	}
 
-	function frontendBindingActionSchemas(document, request, projectRoot) {
+	function frontendBindingActionSchemas(document, request, projectRoot, known) {
 		var model = document && document.model || {};
 		var calls = {};
 		(model.backendCalls || []).forEach(function (call) {
@@ -8319,7 +8323,7 @@
 		var schemas = {};
 		var notes = {};
 		// The result of each requestable is read once: the calls of a page name the same few.
-		var results = {};
+		var results = known || {};
 		function resultOf(requestable) {
 			var key = "=" + flowTreeService().callTargetKey(requestable, projectName);
 			if (!Object.prototype.hasOwnProperty.call(results, key)) {

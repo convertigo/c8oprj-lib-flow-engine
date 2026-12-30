@@ -74,6 +74,12 @@ try {
 				assert(JSON.stringify(shown.props[name] || {}) === JSON.stringify(typed.value), name + " is read back: " + JSON.stringify(shown.props[name]) + " for " + JSON.stringify(typed.value));
 				assert(text === "{}" || shown.texts[name] === text, name + " is shown as it is written: " + shown.texts[name] + " for " + text);
 			});
+			// an object an earlier version stored as a page does: shown as stored, and put right once it is typed
+			var wrong = api("applyMutation", { target: "flow", name: "Save", flowSource: source, mutations: [{ op: "replace", path: node.path + ".props." + name, value: { mode: "expression", expression: "{ a: 1 }" } }] });
+			(function visit(items) { items.forEach(function (item) {
+				if (item.type === "demo.save") assert(!((typeof item.info === "string" ? JSON.parse(item.info) : item.info).propertyTexts || {})[name], name + ": what the block receives is not hidden");
+				visit(item.children || []);
+			}); })(api("describeTree", { target: "flow", name: "Save", flowSource: wrong.source }).children);
 			assert(!api("propertyValue", { propertyDefinition: definitions[name], text: "{ ...input.item, state: 1 }" }).ok, name + ": a text no source of a step can hold is refused");
 		});
 		assert(!api("propertyValue", { propertyDefinition: definitions.extra, text: "OPEN" }).ok, "a text that is no object is refused");
