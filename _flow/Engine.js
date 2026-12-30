@@ -6193,8 +6193,12 @@
 	}
 
 	function originalProject(name) {
-		var app = Packages.com.twinsoft.convertigo.engine.Engine.theApp;
-		return name && app && app.databaseObjectsManager ? app.databaseObjectsManager.getOriginalProjectByName(String(name), false) : null;
+		try {
+			var app = Packages.com.twinsoft.convertigo.engine.Engine.theApp;
+			return name && app && app.databaseObjectsManager ? app.databaseObjectsManager.getOriginalProjectByName(String(name), false) : null;
+		} catch (standalone) {
+			return null;
+		}
 	}
 
 	// The databases of the FullSync connectors of the project: what a FullSync action of a page may name. Null without any.
@@ -6207,9 +6211,12 @@
 		return names.length ? names : null;
 	}
 
-	// The schemas the bindings of a described page read: what its actions write in its States, what its iterations give.
-	function bindingItemContext(document, request) {
-		return frontendCatalogService().bindingSchemaContext(document, frontendBindingActionSchemas(document, request, projectDir()));
+	// The schemas the bindings of one page (root) of a described document read: what the actions write in its States, what
+	// its iterations give. Two pages may name an iteration alike. shared keeps the schemas of the actions of the document.
+	function bindingItemContext(document, root, request, shared) {
+		shared.actionSchemas = shared.actionSchemas || frontendBindingActionSchemas(document, request, projectDir());
+		return frontendCatalogService().bindingSchemaContext(root
+			? { tree: root, model: { clientActions: document.model.clientActions } } : document, shared.actionSchemas);
 	}
 
 	// The fields of the items of a bound list. context (bindingItemContext) knows the States and iterations of the page.
@@ -8119,7 +8126,8 @@
 			})
 				.concat((flows.unsavedSources && flows.unsavedSources.items || []).map(function (item) { return String(item.qname); }));
 			var fragmentNames = (listProjectFragments().fragments || []).map(function (fragment) { return String(fragment.name); });
-			return [flowNames.sort().join(","), fragmentNames.sort().join(","),
+			// a page proposes the FullSync databases of the project, which are none of its files
+			return [flowNames.sort().join(","), fragmentNames.sort().join(","), headers === true ? (fullSyncDatabases() || []).sort().join(",") : "",
 				String(new File(root, sourcePaths().path("data/model.yaml")).lastModified())].join("|");
 		} catch (unreadable) {
 			return "";

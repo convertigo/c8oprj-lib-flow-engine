@@ -29,9 +29,8 @@ function __connector(type, name) {
 }
 var projectAnchor = "function originalProject(name) {\n";
 if (engineCode.split(projectAnchor).length !== 2) throw new Error("Anchor changed: the project of a name");
-function __project() {
-	return { getConnectorsList: function () { return new java.util.ArrayList([__connector("FullSyncConnector", "retaildb"), __connector("HttpConnector", "web"), __connector("FullSyncConnector", "offlinedb")]); } };
-}
+var connectors = [__connector("FullSyncConnector", "retaildb"), __connector("HttpConnector", "web"), __connector("FullSyncConnector", "offlinedb")];
+function __project() { return { getConnectorsList: function () { return new java.util.ArrayList(connectors); } }; }
 var engine = eval(engineCode.replace(anchor, "requestableByQName: __requestableByQName, " + anchor)
 	.replace(projectAnchor, projectAnchor + "if (name) return __project();\n"));
 function write(relative, lines) { FileUtils.writeStringToFile(new java.io.File(root, relative), lines.join("\n") + "\n", "UTF-8"); }
@@ -44,7 +43,7 @@ write(routes + "+page.flow.svelte", [
 	'    <LinkButton $$id="toList" label="List" page="list" />',
 	'    <LinkButton $$id="toGone" label="Gone" page="gone" />',
 	'    <Button $$id="open" label="Open">',
-	'      <Events><OnClick $$id="openList"><Actions><CallSequence $$id="countries" requestable=".Countries" /><SetValue $$id="keep" target="page.kept" value="@.Countries.countries" /><UpdateList $$id="blank" target="page.kept" value="" /><FullSyncGet $$id="local" database="gone" /><FullSyncReset $$id="reset" /><FullSyncPost $$id="post" /><Navigate $$id="goList" page="list" /><CallSequence $$id="load" requestable=".Load" /></Actions></OnClick></Events>',
+	'      <Events><OnClick $$id="openList"><Actions><CallSequence $$id="countries" requestable=".Countries" /><SetValue $$id="keep" target="page.kept" value="@.Countries.countries" /><UpdateList $$id="blank" target="page.kept" value="" /><FullSyncGet $$id="local" database="gone" /><FullSyncReset $$id="reset" /><FullSyncPost $$id="post" /><FullSyncPost $$id="merged" policy="merge" /><Navigate $$id="goList" page="list" /><CallSequence $$id="load" requestable=".Load" /></Actions></OnClick></Events>',
 	'    </Button>',
 	'    <Table $$id="table"><Columns><Column $$id="plain" label="Title" path="title" /><Column $$id="old" header="Title" field="title" /></Columns></Table>',
 	'    <DataTable $$id="cells" columns={[{label:"Title",path:"title",cellSlot:"cell2"}]}><Cell2><Text $$id="cellText" text="@row.title" /></Cell2></DataTable>',
@@ -66,7 +65,7 @@ write("_flow/flows/Countries.flow.js", ["const _flow = { sourceVersion: 3 }", ""
 	'  result.countries = [{ code: "FR", name: "France", capital: { city: "Paris" }, regions: [{ ref: "IDF" }] }]', "  return result", "}"]);
 write(routes + "list/+page.flow.svelte", [
 	'<script module>export const _flow = { sourceVersion: 2, page: { id: "list", title: "List" } };</script>',
-	'<FlowComponent $$id="listPage" label="List"><Structure><Text $$id="listText" text="List" /></Structure></FlowComponent>'
+	'<FlowComponent $$id="listPage" label="List"><Structure><Text $$id="listText" text="List" /><ForEach $$id="each" source={[{zones:[{zone:"A"}]}]} context="country"><Children><Select $$id="elsewhere" options="@country.zones" /></Children></ForEach></Structure></FlowComponent>'
 ]);
 write("_flow/frontbuilder/svelte/components/Pick.flow.svelte", [
 	'<script module>',
@@ -113,9 +112,12 @@ function definitionOf(tree, id, name) {
 	assertTrue(key, id + "." + name + " in " + JSON.stringify(Object.keys(definitions)));
 	return definitions[key];
 }
-var tree = JSON.parse(engine.authoringTree(JSON.stringify({
-	surface: "frontend", builder: "svelte", engineSource: engineSource, projectDir: String(root.getAbsolutePath()), detail: "full"
-})));
+function readTree() {
+	return JSON.parse(engine.authoringTree(JSON.stringify({
+		surface: "frontend", builder: "svelte", engineSource: engineSource, projectDir: String(root.getAbsolutePath()), detail: "full"
+	})));
+}
+var tree = readTree();
 assertTrue(tree.ok !== false, "the front tree is described: " + JSON.stringify(tree.error || tree.diagnostics || "").substring(0, 800));
 
 var link = definitionOf(tree, "toList", "page");
@@ -170,6 +172,8 @@ assertTrue(definitionOf(tree, "unknown", "labelField")["enum"] === undefined, "a
 });
 var within = definitionOf(tree, "within", "labelField");
 assertTrue(JSON.stringify(within["enum"]) === JSON.stringify(["ref"]), "the items of an iteration give their fields too: " + JSON.stringify(within));
+var elsewhere = definitionOf(tree, "elsewhere", "labelField");
+assertTrue(JSON.stringify(elsewhere["enum"]) === JSON.stringify(["zone"]), "an iteration of the same id in another page keeps its own items: " + JSON.stringify(elsewhere));
 // the databases of the project are its FullSync connectors; a database it does not declare is kept and typed
 [["local", ["", "offlinedb", "retaildb", "gone"]], ["reset", ["", "offlinedb", "retaildb"]]].forEach(function (entry) {
 	var database = definitionOf(tree, entry[0], "database");
@@ -179,6 +183,9 @@ assertTrue(JSON.stringify(within["enum"]) === JSON.stringify(["ref"]), "the item
 // a closed list which is not set, and has no default, holds the choice of no value
 var policy = definitionOf(tree, "post", "policy");
 assertTrue(JSON.stringify(policy["enum"]) === JSON.stringify(["", "none", "create", "override", "merge"]) && !policy.freeText, "no policy is a choice: " + JSON.stringify(policy));
+assertTrue(definitionOf(tree, "merged", "policy")["enum"].indexOf("") < 0, "a policy which is set is not given an empty text");
+connectors.push(__connector("FullSyncConnector", "stockdb"));
+assertTrue(definitionOf(readTree(), "reset", "database")["enum"].indexOf("stockdb") >= 0, "a connector added since is proposed");
 assertTrue(definitionOf(tree, "photo", "fit")["enum"].indexOf("") < 0, "a set list stays as declared: " + JSON.stringify(definitionOf(tree, "photo", "fit")));
 assertTrue(definitionOf(tree, "goList", "replace")["enum"].indexOf("") < 0, "a boolean keeps its two values");
 var zone = definitionOf(tree, "chooser", "zone"), tint = definitionOf(tree, "chooser", "tint");

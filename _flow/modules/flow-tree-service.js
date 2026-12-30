@@ -412,11 +412,23 @@
 	var projectedPage = null;
 	function projectingPage(document, request, project) {
 		var previous = projectedPage;
-		projectedPage = document && document.model ? { document: document, request: request, fields: {} } : null;
+		projectedPage = document && document.model ? { document: document, request: request, root: null, fields: {}, shared: {} } : null;
 		try {
 			return project();
 		} finally {
 			projectedPage = previous;
+		}
+	}
+
+	// The iterations of a page are its own: its nodes read them, not those of another page of the application.
+	function projectingRoot(node, project) {
+		if (!projectedPage || ["frontendPage", "frontendRouteLayout"].indexOf(String(node && node.kind || "")) < 0) return project();
+		var application = projectedPage;
+		projectedPage = Object.assign({}, application, { root: node, fields: {}, context: null });
+		try {
+			return project();
+		} finally {
+			projectedPage = application;
 		}
 	}
 
@@ -427,7 +439,7 @@
 		if (Object.prototype.hasOwnProperty.call(page.fields, key)) return page.fields[key];
 		var names = [];
 		try {
-			page.context = page.context || env.bindingItemContext(page.document, page.request);
+			page.context = page.context || env.bindingItemContext(page.document, page.root, page.request, page.shared);
 			names = env.resultItemFields(value, page.context);
 		} catch (unreadable) {}
 		return page.fields[key] = names;
@@ -502,9 +514,10 @@
 			var definition = definitions[key];
 			if (!definition || definition.readOnly === true) return;
 			if (Array.isArray(definition["enum"])) {
-				// A closed list without a default shows and gives back no value, or the Studio would take a typed text for it.
-				if (definition.editorMode !== "choice" || definition.type === "boolean" || definition.freeText === true || definition.required === true && valueOf(definition, key)
-						|| definition["default"] !== undefined && definition["default"] !== "" || definition["enum"].indexOf("") >= 0) return;
+				// A closed list which is not set, without a default, shows it: the Studio would take a typed text for it.
+				var unset = valueOf(definition, key);
+				if (definition.editorMode !== "choice" || definition.type === "boolean" || definition.freeText === true || definition["default"]
+						|| unset !== undefined && unset !== null && unset !== "" || definition["enum"].indexOf("") >= 0) return;
 				if (out === definitions) out = Object.assign({}, definitions);
 				out[key] = Object.assign({}, definition, { "enum": [""].concat(definition["enum"]) });
 				return;
@@ -3584,7 +3597,7 @@
 		}
 		frontendAuthoringDepth++;
 		try {
-			return addFrontendAuthoringNodeMeasured(parent, node, path, modelFile, request);
+			return projectingRoot(node, function () { return addFrontendAuthoringNodeMeasured(parent, node, path, modelFile, request); });
 		} finally {
 			frontendAuthoringDepth--;
 			if (rootProjection) {
