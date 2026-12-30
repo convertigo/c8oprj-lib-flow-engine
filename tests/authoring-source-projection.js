@@ -14,6 +14,8 @@ const project = vm.runInNewContext('(' + source.slice(start, end) + ')', {
   mergeFrontendDiagnostics: (existing, additions) => (existing || []).concat(additions || []),
   // and what its source has to fix, on its nodes
   tellFrontendNodeDiagnostics(roots, diagnostics) { roots[0].told = diagnostics.map(diagnostic => diagnostic.code); },
+  // the nodes are projected within the page which tells the choices of their properties
+  projectingPage: (document, request, projected) => projected(),
   addFrontendAuthoringNode(parent, node, rootPath) { parent.children.push({...node, path: rootPath}); }
 });
 const target = '/fixture/Source.flow.svelte';
