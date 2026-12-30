@@ -5,7 +5,8 @@ const vm = require('node:vm');
 const source = fs.readFileSync(path.join(__dirname, '../_flow/modules/flow-tree-service.js'), 'utf8');
 const start = source.indexOf('function authoringSourceTreeRequest(');
 const end = source.indexOf('\n\tfunction authoringBuilderName(', start);
-const project = vm.runInNewContext('(' + source.slice(start, end) + ')', {
+let asked;
+const projection = vm.runInNewContext('(' + source.slice(start, end) + ')', {
   File: class { constructor(value) { this.path = value; } getAbsoluteFile() { return this; }
     toPath() { return {normalize: () => path.resolve(this.path)}; } },
   normalizeTree: value => JSON.parse(JSON.stringify(value)),
@@ -15,9 +16,13 @@ const project = vm.runInNewContext('(' + source.slice(start, end) + ')', {
   // and what its source has to fix, on its nodes
   tellFrontendNodeDiagnostics(roots, diagnostics) { roots[0].told = diagnostics.map(diagnostic => diagnostic.code); },
   // the nodes are projected within the page which tells the choices of their properties
-  projectingPage: (document, request, projected) => projected(),
+  projectingPage(document, request, projected) {
+    assert.equal(document, asked, 'the choices are those of the document asked for');
+    return projected();
+  },
   addFrontendAuthoringNode(parent, node, rootPath) { parent.children.push({...node, path: rootPath}); }
 });
+const project = request => { asked = request.document; return projection(request); };
 const target = '/fixture/Source.flow.svelte';
 const root = {kind: 'provider.CustomSource', sourcePath: target, sourceMutationPath: 'document',
   label: 'My source', children: [{sourcePath: target, sourceMutationPath: 'document.items[0]'}]};

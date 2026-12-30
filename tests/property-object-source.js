@@ -82,6 +82,13 @@ try {
 			}); })(api("describeTree", { target: "flow", name: "Save", flowSource: wrong.source }).children);
 			assert(!api("propertyValue", { propertyDefinition: definitions[name], text: "{ ...input.item, state: 1 }" }).ok, name + ": a text no source of a step can hold is refused");
 		});
+		// a declaration that tells the kind or the type alone takes the same texts
+		[{ kind: "fields" }, { type: "fields" }, { kind: "object" }, { type: "object" }].forEach(function (declared) {
+			[["{ status: \"OPEN\" }", { status: "OPEN" }], ["{\"status\":\"OPEN\"}", { status: "OPEN" }], ["{ a: input.period }", { a: "${input.period}" }], ["", {}]].forEach(function (entry) {
+				var typed = api("propertyValue", { propertyDefinition: declared, text: entry[0] });
+				assert(typed.ok && JSON.stringify(typed.value) === JSON.stringify(entry[1]), JSON.stringify(declared) + " " + entry[0] + ": " + JSON.stringify(typed));
+			});
+		});
 		assert(!api("propertyValue", { propertyDefinition: definitions.extra, text: "OPEN" }).ok, "a text that is no object is refused");
 		var call = api("propertyValue", { propertyDefinition: definitions.values, text: "{ ...input.item, state: 1 }" });
 		assert(call.ok && call.value === "{ ...input.item, state: 1 }", "a text which is no plain object stays an expression: " + JSON.stringify(call));

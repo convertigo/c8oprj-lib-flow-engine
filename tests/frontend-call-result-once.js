@@ -59,9 +59,11 @@ write("_flow/flows/ListOrders.flow.js", [
 	''
 ].join("\n"));
 write("_flow/flows/Ping.flow.js", 'const _flow = { sourceVersion: 3 }\n\nfunction Ping({ input }) {\n  return { pong: "pong" }\n}\n');
+write("_flow/flows/Stock.flow.js", 'const _flow = { sourceVersion: 3 }\n\nfunction Stock({ input, config, result }) {\n  result.rows = [{ ref: "A", amount: 2 }]\n  return result\n}\n');
 var model = new java.io.File(root, "_flow/frontbuilder/svelte/model/OrdersDesk/src/routes/+page.flow.svelte");
 // A page whose calls name ListOrders `count` times, using both spellings when repeated, and Ping twice.
-function writePage(count) {
+// With lists, a Select reads the result of a Flow of its own and two tables the State it fills.
+function writePage(count, lists) {
 	var states = [], calls = [];
 	for (var i = 0; i < count + 2; i++) {
 		var ping = i >= count;
@@ -70,9 +72,14 @@ function writePage(count) {
 		calls.push('    <CallSequence $$id="c' + i + '" $$out="page.s' + i + '" requestable="' + requestable + '">' +
 			(ping ? '' : '<Variables><Variable $$id="v' + i + '" name="minTotal" type="number" value={10} /></Variables>') + '</CallSequence>');
 	}
+	if (lists) {
+		states.push('    <State $$id="stock" type="array" value={[]} />');
+		calls.push('    <CallSequence $$id="readStock" requestable=".Stock" /><SetValue $$id="keepStock" target="page.stock" value="@.Stock.rows" />');
+	}
 	FileUtils.writeStringToFile(model, ['<script module>export const _flow = { sourceVersion: 2 };</script><FlowComponent $$id="home" label="Orders">',
 		'  <Variables>'].concat(states, ['  </Variables>', '  <Events><OnMount $$id="load"><Actions>'], calls, ['  </Actions></OnMount></Events>',
-		'  <Structure><Text $$id="title" text="Orders" /></Structure>', '</FlowComponent>', '']).join("\n"), "UTF-8");
+		'  <Structure><Text $$id="title" text="Orders" />' + (lists ? '<Select $$id="pick" options="@.Stock.rows" labelField="ref" />' +
+			['a', 'b'].map(function (id) { return '<Table $$id="' + id + '" source="@page.stock"><Columns><Column $$id="' + id + 'c" label="A" path="amount" /></Columns></Table>'; }).join("") : '') + '</Structure>', '</FlowComponent>', '']).join("\n"), "UTF-8");
 }
 var engineSource = ["version: 1", "config:", "  frontbuilder:", "    svelte:", "      target: svelte5", "      resourceRoot: " + resourceRoot,
 	"      modelPath: " + String(model.getAbsolutePath()), ""].join("\n");
@@ -116,11 +123,16 @@ function counted() {
 }
 // The reads of one description of the page, and of one change of a property of the page, as the Studio sends it: with
 // the path of the root of the page in its tree (authoringRootPath), whose answer gives back the objects of the page.
-function readsOf(count) {
-	writePage(count);
+function readsOf(count, lists) {
+	writePage(count, lists);
 	reads = [];
 	var described = tree();
 	var ofTree = counted();
+	if (lists) {
+		var pick = nodeInfo(findNode(described, "pick")).propertyDefinitions.labelField, column = nodeInfo(findNode(described, "ac")).propertyDefinitions.path;
+		assertTrue((pick["enum"] || []).indexOf("amount") >= 0 && column.editorContext && column.editorContext.scopes.row.paths.indexOf("amount") >= 0,
+			"the lists propose the fields of the result: " + JSON.stringify([pick, column]));
+	}
 	assertTrue(shownSchema(described, "c0") && shownSchema(described, "c" + (count - 1)) && shownSchema(described, "c" + (count + 1)),
 		"a call of the page does not show the result of its Flow");
 	var info = nodeInfo(findNode(described, "title"));
@@ -158,6 +170,10 @@ try {
 	// A change of the page reads each Flow its calls name once.
 	assertTrue(JSON.stringify(six.change) === JSON.stringify({ ".ListOrders": 1, ".Ping": 1 }),
 		"a change of the page reads a Flow for each of its calls: " + JSON.stringify(six.change));
+	// The lists of a page share one reading, whatever they read (the result, or the State it fills); its call shows another.
+	var lists = readsOf(6, true);
+	assertTrue(lists.change[".Stock"] === 2 && lists.tree[".Stock"] === six.tree[".Ping"] + 1,
+		"the lists of a page read a Flow each: " + JSON.stringify([lists.tree, lists.change]) + ", a Flow without a list: " + JSON.stringify(six.tree));
 	// Six calls to a Flow read it as often as one call, for the description of the page and for its change.
 	assertTrue(one.tree[".ListOrders"] >= 1 && JSON.stringify(six.tree) === JSON.stringify(one.tree),
 		"the description of a page reads a Flow for each of its calls: one call " + JSON.stringify(one.tree) + ", six calls " + JSON.stringify(six.tree));

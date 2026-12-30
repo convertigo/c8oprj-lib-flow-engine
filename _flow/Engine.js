@@ -15259,10 +15259,13 @@
 			return engineCall("propertyValue", requestJson, function (request) {
 				var definition = request.propertyDefinition || {};
 				var type = loadTypes()[String(definition.kind || definition.type || "")] || {};
+				var object = /^(object|fields)$/.test(definition.kind || definition.type);
+				// (an object, whatever of its kind and its type tells it)
+				if (object) definition = Object.assign({}, definition, { type: "object" });
 				try {
 					var written = writtenValue(request.text, definition);
 					if (written === undefined) written = loadEngineModule("property-value-codec.js").decode(request.text, definition, type);
-					return { ok: true, value: /^(object|fields)$/.test(definition.kind || definition.type) ? componentObject(written, definition) : written };
+					return { ok: true, value: object ? componentObject(written, definition) : written };
 				} catch (error) {
 					raise("INVALID_PROPERTY_VALUE", String(error.message || error));
 				}

@@ -7,6 +7,7 @@ var resourceRoot = String(Packages.java.lang.System.getenv("FLOW_FRONTBUILDER_RE
 if (!resourceRoot) throw new Error("FLOW_FRONTBUILDER_RESOURCE_ROOT is required");
 var FileUtils = Packages.org.apache.commons.io.FileUtils;
 var root = java.nio.file.Files.createTempDirectory("flow-page-entity-choices-").toFile().getCanonicalFile();
+var __flowProjectDir = String(root.getAbsolutePath());
 // Standalone there are no Convertigo objects: the Flow a page calls is given from its source.
 function __requestableByQName(qname) {
 	var name = String(qname).split(".")[1], file = new java.io.File(root, "_flow/flows/" + name + ".flow.js");
@@ -222,4 +223,21 @@ function object(text) { var out = JSON.parse(engine.propertyValue(JSON.stringify
 var searched = definitionOf(tree, "figures", "searched").items, counted = definitionOf(tree, "figures", "counts").items.properties.entity;
 assertTrue(JSON.stringify(searched["enum"]) === '["id","name","area","owner","open"]', "a list of names proposes the fields of the entity: " + JSON.stringify(searched));
 assertTrue((counted["enum"] || []).indexOf("Site") >= 0, "an item names one of the entities: " + JSON.stringify(counted));
+// The page a change gives back proposes what the described tree does
+function nodeInfo(node) { return (typeof node.info === "string" ? JSON.parse(node.info || "{}") : node.info) || {}; }
+var model = new java.io.File(root, routes + "+page.flow.svelte"), home = null, photo = findNode(tree, "photo");
+(function visit(node) {
+	if (!home && nodeInfo(node).sourceMutationPath === "frontAst" && findNode(node, "photo")) home = node;
+	(node.children || []).forEach(visit);
+})(tree);
+assertTrue(home && home.path, "the page in the tree");
+var changed = JSON.parse(engine.applySourceMutation(JSON.stringify({ sourceFile: String(model.getCanonicalPath()), source: String(FileUtils.readFileToString(model, "UTF-8")),
+	engineSource: engineSource, projectDir: String(root.getAbsolutePath()), authoringRootPath: home.path,
+	mutation: { op: "replace", path: nodeInfo(photo).sourceMutationPath + ".props.fit", value: "contain" } })));
+assertTrue(changed.ok === true && changed.authoringTree && changed.authoringTree.ok === true, "the page is changed: " + JSON.stringify(changed.error || changed).substring(0, 400));
+[["country", "labelField"], ["keptList", "labelField"], ["within", "valueField"], ["keyed", "rowKey"], ["filledColumn", "path"], ["calledColumn", "path"], ["figures", "sort"]].forEach(function (entry) {
+	var before = definitionOf(tree, entry[0], entry[1]), after = definitionOf(changed.authoringTree.children[0], entry[0], entry[1]);
+	assertTrue((before["enum"] || before.editorContext) && JSON.stringify(after) === JSON.stringify(before),
+		entry.join(".") + " keeps its choices after a change: " + JSON.stringify(after) + " for " + JSON.stringify(before));
+});
 print("tree-page-entity-choices OK (" + checks + " checks)");
