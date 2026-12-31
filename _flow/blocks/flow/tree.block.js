@@ -13,6 +13,7 @@ const _meta = {
       "kind": "text",
       "type": "string",
       "enum": ["", "flow", "engine"],
+      "keepOtherValues": true,
       "description": "Tree target: flow or engine. Defaults to flow.",
     },
     "name": {

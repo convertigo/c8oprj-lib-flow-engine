@@ -275,9 +275,15 @@
 						var descriptor = props[key], value = flowScriptPropertyValue(node, key);
 						if (descriptor && Array.isArray(descriptor.enum) && descriptor.enum.every(function(choice){return choice === null || typeof choice !== "object";}) && descriptor.kind !== "expression" &&
 							!(typeof value === "string" && env.templateSyntax.hasExpression(value)) && descriptor.enum.indexOf(value) < 0) {
-							diagnostics.push({severity:"error",code:"BLOCK_PROPERTY_ENUM_INVALID",line:line,block:name,property:key,
-								message:name+"."+key+" received "+JSON.stringify(value)+"; allowed values: "+descriptor.enum.map(function(choice){return JSON.stringify(choice);}).join(", ")+".",
-								hint:"Set "+key+" to one of "+descriptor.enum.map(function(choice){return JSON.stringify(choice);}).join(", ")+" from the block contract."});
+							var listed = descriptor.enum.map(function(choice){return JSON.stringify(choice);}).join(", ");
+							// keepOtherValues: the list came after Flows were written; another value they hold is told, and never closes the Flow.
+							diagnostics.push(descriptor.keepOtherValues === true
+								? {severity:"warning",code:"BLOCK_PROPERTY_ENUM_INVALID",line:line,block:name,property:key,
+									message:name+"."+key+" holds "+JSON.stringify(value)+", which is not in its list: "+listed+". It is kept as it is written.",
+									hint:"Set "+key+" to one of "+listed+" unless this value is meant."}
+								: {severity:"error",code:"BLOCK_PROPERTY_ENUM_INVALID",line:line,block:name,property:key,
+									message:name+"."+key+" received "+JSON.stringify(value)+"; allowed values: "+listed+".",
+									hint:"Set "+key+" to one of "+listed+" from the block contract."});
 						}
 						if (name === "throw" && !props[key] && /^(path|stack|operation)$|^__|^convertigo\./.test(key)) {
 							diagnostics.push({severity: "error", code: "RESERVED_ERROR_FIELD", line: line, block: name, property: key,

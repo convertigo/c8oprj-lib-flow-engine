@@ -528,9 +528,15 @@
 			}
 			if (Array.isArray(definition["enum"])) {
 				// A closed list which is not set, without a default, shows it: the Studio would take a typed text for it.
-				var unset = valueOf(definition, key);
+				var held = valueOf(definition, key);
+				// The list stays closed, with the value the Flow already holds: the editor shows it and does not replace it.
+				if (definition.keepOtherValues === true && typeof held === "string" && definition["enum"].indexOf(held) < 0 && !env.templateSyntax.hasExpression(held)) {
+					if (out === definitions) out = Object.assign({}, definitions);
+					out[key] = Object.assign({}, definition, { "enum": definition["enum"].concat([held]) });
+					return;
+				}
 				if (definition.editorMode !== "choice" || definition.type === "boolean" || definition.freeText === true || definition["default"]
-						|| unset !== undefined && unset !== null && unset !== "" || definition["enum"].indexOf("") >= 0) return;
+						|| held !== undefined && held !== null && held !== "" || definition["enum"].indexOf("") >= 0) return;
 				if (out === definitions) out = Object.assign({}, definitions);
 				out[key] = Object.assign({}, definition, { "enum": [""].concat(definition["enum"]) });
 				return;

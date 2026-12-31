@@ -67,6 +67,7 @@ const _meta = {
       "kind": "text",
       "type": "string",
       "enum": ["", "normal", "compact", "summary"],
+      "keepOtherValues": true,
       "description": "normal or compact; summary is accepted as compact.",
     },
   },
