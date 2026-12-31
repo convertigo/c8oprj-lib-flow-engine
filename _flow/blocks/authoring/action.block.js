@@ -12,6 +12,7 @@ const _meta = {
       "label": "Action id",
       "kind": "text",
       "type": "string",
+      "suggestions": ["generate", "build", "openBuilt", "dev.start", "dev.stop", "dev.open", "dev.sync"],
       "description": "Action id or shortcut: generate, build, openBuilt, dev.ensure, dev.start, dev.stop, dev.open, dev.sync.",
     },
     "action": {

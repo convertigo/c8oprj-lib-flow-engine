@@ -42,6 +42,8 @@ const _meta = {
       "label": "Schema source",
       "kind": "text",
       "type": "string",
+      "enum": ["", "effective", "declared", "static", "learned"],
+      "keepOtherValues": true,
       "description": "Schema source to read or adopt: effective, declared, static, learned.",
     },
     "action": {

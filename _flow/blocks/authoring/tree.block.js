@@ -39,7 +39,9 @@ const _meta = {
       "kind": "text",
       "type": "string",
       "default": "compact",
-      "description": "Tree detail: compact, summary or full.",
+      "enum": ["", "compact", "summary", "inspect", "full"],
+      "keepOtherValues": true,
+      "description": "Tree detail: compact, summary, inspect or full.",
     },
     "maxDepth": {
       "label": "Maximum depth",
@@ -83,6 +85,10 @@ const _meta = {
 				args[key] = props[key];
 			}
 		});
+		// The empty choice is the default of the property, not the full tree
+		if (args.detail === "") {
+			args.detail = "compact";
+		}
 		return args;
 	}
 

@@ -39,6 +39,8 @@ const _meta = {
       "kind": "text",
       "type": "string",
       "default": "inside",
+      "enum": ["", "inside", "before", "after"],
+      "keepOtherValues": true,
       "description": "Insertion position: inside, before or after.",
     },
     "query": {
@@ -51,7 +53,9 @@ const _meta = {
       "label": "Detail level",
       "kind": "text",
       "type": "string",
-      "description": "Optional response detail level, for example compact.",
+      "enum": ["", "normal", "compact"],
+      "keepOtherValues": true,
+      "description": "Response detail: normal (default) or compact.",
     },
     "limit": {
       "label": "Limit",

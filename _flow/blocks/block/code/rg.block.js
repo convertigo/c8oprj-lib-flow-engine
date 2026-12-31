@@ -64,7 +64,9 @@ const _meta = {
       "label": "Origin",
       "kind": "text",
       "type": "string",
-      "description": "Optional origin filter, for example project.",
+      "enum": ["", "all", "project", "reference", "core"],
+      "keepOtherValues": true,
+      "description": "Optional origin filter: all, project, reference or core.",
     },
     "provider": {
       "label": "Provider",

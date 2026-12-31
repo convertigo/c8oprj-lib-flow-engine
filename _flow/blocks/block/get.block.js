@@ -19,6 +19,8 @@ const _meta = {
       "kind": "text",
       "type": "string",
       "default": "compact",
+      "enum": ["", "compact", "summary", "full"],
+      "keepOtherValues": true,
       "description": "Response detail: compact (default), summary or full. Full includes descriptor and implementation sources.",
     },
     "includeMeta": {

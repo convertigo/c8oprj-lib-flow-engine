@@ -54,6 +54,8 @@ const _meta = {
       "label": "Picker mode",
       "kind": "text",
       "type": "string",
+      "enum": ["", "read", "write"],
+      "keepOtherValues": true,
       "description": "Picker mode: read or write.",
     },
     "include": {

@@ -63,6 +63,7 @@ const _meta = {
       "kind": "template",
       "type": "string",
       "default": "uid",
+      "suggestions": ["uid", "mail", "sAMAccountName", "userPrincipalName"],
       "description": "Attribute holding the login: uid, mail, sAMAccountName or userPrincipalName for Active Directory.",
     },
     "attributes": {

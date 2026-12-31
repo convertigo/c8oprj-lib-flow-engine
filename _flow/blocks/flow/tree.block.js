@@ -50,7 +50,9 @@ const _meta = {
       "label": "Detail level",
       "kind": "text",
       "type": "string",
-      "description": "Tree detail: compact, summary or full.",
+      "enum": ["", "compact", "summary", "inspect", "full"],
+      "keepOtherValues": true,
+      "description": "Tree detail: compact, summary, inspect or full. Defaults to full.",
     },
     "maxDepth": {
       "label": "Maximum depth",

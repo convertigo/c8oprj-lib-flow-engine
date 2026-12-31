@@ -30,6 +30,8 @@ const _meta = {
       "kind": "text",
       "type": "string",
       "default": "backend",
+      "enum": ["", "backend", "frontend"],
+      "keepOtherValues": true,
       "description": "Implementation target: backend or frontend. Frontend code is one browser-compatible function expression.",
     },
     "revision": {

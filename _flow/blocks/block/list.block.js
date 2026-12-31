@@ -36,7 +36,9 @@ const _meta = {
       "label": "Origin",
       "kind": "text",
       "type": "string",
-      "description": "Optional origin filter: core or project.",
+      "enum": ["", "core", "project", "reference"],
+      "keepOtherValues": true,
+      "description": "Optional origin filter: core, project or reference.",
     },
     "limit": {
       "label": "Limit",
@@ -55,6 +57,8 @@ const _meta = {
       "kind": "text",
       "type": "string",
       "default": "signature",
+      "enum": ["", "summary", "signature", "compact", "full"],
+      "keepOtherValues": true,
       "description": "Palette detail: summary, signature, compact or full. Use signature for discovery.",
     },
     "mode": {

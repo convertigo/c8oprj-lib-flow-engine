@@ -22,6 +22,20 @@ var DYNAMIC='${input.any}';
 function step(entry,value){return entry[0]+'({ '+(entry[3]?entry[3]+', ':'')+entry[1]+': '+(value===DYNAMIC?'`'+value+'`':JSON.stringify(value))+' })';}
 function issues(source){return (call('flowSourceValidate',{code:source}).diagnostics||[]).filter(function(item){return item.code==='BLOCK_PROPERTY_ENUM_INVALID';});}
 var CLOSED=[
+ ['authoring.palette','position',['inside','before','after']],
+ ['authoring.palette','detail',['normal','compact']],
+ ['authoring.tree','detail',['compact','summary','inspect','full']],
+ ['flow.tree','detail',['compact','summary','inspect','full']],
+ ['block.code.get','target',['backend','frontend'],'name: "a.b"'],
+ ['block.code.set','target',['backend','frontend'],'name: "a.b", code: "x"'],
+ ['block.code.patch','target',['backend','frontend'],'name: "a.b"'],
+ ['block.get','detail',['compact','summary','full'],'name: "a.b"'],
+ ['block.list','detail',['summary','signature','compact','full']],
+ ['block.list','origin',['core','project','reference']],
+ ['block.code.rg','origin',['all','project','reference','core'],'pattern: "x"'],
+ ['flow.apply','target',['flow','engine']],
+ ['flow.context','mode',['read','write']],
+ ['flow.outputSchema','source',['effective','declared','static','learned']],
  ['flow.context','detail',['normal','compact','summary']],
  ['flow.tree','target',['flow','engine']],
  ['config.mutate','op',['set','merge','remove'],'path: "a.b"'],
@@ -53,10 +67,10 @@ CLOSED.forEach(function(entry){
  });
 });
 scenario('a Flow which holds a value written before the list is saved, read again and run',function(){
- var source=code('  if (input.never) {\n    local.t = flow.tree({ name: "Old", target: "former" })\n  }\n  result.a = 1');
+ var source=code('  if (input.never) {\n    local.t = flow.tree({ name: "Old", detail: "former" })\n  }\n  result.a = 1');
  var set=call('flowCodeSet',{name:'Old',code:source});
  assert(set.ok && /former/.test(JSON.stringify(set.warnings||set.diagnostics||[])),'save: '+text(set));
- assert(/target: "former"/.test(call('flowCodeGet',{name:'Old'}).code),'the saved text lost it');
+ assert(/detail: "former"/.test(call('flowCodeGet',{name:'Old'}).code),'the saved text lost it');
  var run=call('flowCodeRun',{name:'Old',code:source,includeTrace:false});
  assert(run.ok && /"a":1/.test(JSON.stringify(run)),'run: '+text(run));
 });
@@ -64,6 +78,23 @@ scenario('a list without this rule still refuses another value',function(){
  IO.writeStringToFile(new File(__flowProjectDir,'_flow/blocks/probe/policy.block.js'),
   'const _meta={sourceVersion:2,properties:{onError:{kind:"template",type:"string",enum:["throw","return"]}},runtime:"rhino"};\n(function(){return {run:function(){return {};}};}())','UTF-8');
  assert(!call('flowCodeSet',{name:'Policy',code:code('  probe.policy({ onError: "raise" })')}).ok,'accepted');
+});
+scenario('no value for the detail of authoring.tree gives the compact tree, as when it is not set',function(){
+ function size(detail){
+  var run=call('flowCodeRun',{name:'Tree',code:'const _flow = { sourceVersion: 3 }\nfunction Tree({ input, config, result }) {\n  local.t = authoring.tree({ surface: "virtual"'+detail+' })\n  result.size = JSON.stringify(local.t).length\n}\n',includeTrace:false});
+  assert(run.ok,'run: '+text(run));
+  return Number((/"size":(\d+)/.exec(JSON.stringify(run))||[])[1]);
+ }
+ var unset=size(''),none=size(', detail: ""');
+ assert(unset>0 && none===unset,'not set: '+unset+', no value: '+none);
+});
+[['authoring.action','actionId',['generate','build','openBuilt','dev.start','dev.stop','dev.open','dev.sync']],
+ ['ldap.authenticate','loginAttribute',['uid','mail','sAMAccountName','userPrincipalName']]].forEach(function(entry){
+ scenario(entry[0]+'.'+entry[1]+' proposes values and takes any other',function(){
+  var source=code('  local.t = '+step(entry,'own-value')),shown=definitions(source,entry[0])[entry[1]];
+  assert(JSON.stringify(shown['enum'])===JSON.stringify(entry[2]) && shown.freeText===true,text(shown));
+  assert(!issues(source).length,'another value is told as wrong');
+ });
 });
 if(failures.length)throw Error(failures.length+' of '+checks+'\n'+failures.join('\n'));
 print('closed-list-other-values OK ('+checks+' checks)');

@@ -12,6 +12,8 @@ const _meta = {
       "label": "Tree",
       "kind": "text",
       "type": "string",
+      "enum": ["", "flow", "engine"],
+      "keepOtherValues": true,
       "description": "Mutation target: flow or engine. Defaults to flow.",
     },
     "name": {
